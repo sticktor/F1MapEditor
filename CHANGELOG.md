@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Pit wall at the pit exit: the last wall panel took the widest wall offset of the whole pit wall and could stick out up
+  to 20 m sideways into the exit, blocking the car. It now follows the wall. The build and check BO-02
+  also remove wall triangles that cross the pit driving line. Rebuild tracks with a pit wall; only the wall end
+  changes. Contributed by fb41974-lang (PR #10)
+
 ## 0.7.1
 
 - Per-corner settings `kurven.einzeln` (range in metres from the finish, matched to the corner apex): kerbs, gravel bed,
