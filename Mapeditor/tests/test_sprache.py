@@ -35,6 +35,17 @@ def test_tabelle_vollstaendig_und_ohne_luecken():
     assert any(i18n.MEHRZAHL_TRENNER in z["de"] for z in zeilen)
 
 
+def test_tabelle_mit_crlf_gleiche_schluessel(tmp_path):
+    """Windows-Klon mit core.autocrlf: mehrzeilige Felder kommen als CRLF und müssen trotzdem zu den Schlüsseln passen."""
+    lf, cr = "\n".encode(), "\r\n".encode()
+    roh = i18n.TABELLE.read_bytes().replace(cr, lf)
+    crlf = tmp_path / "texte.csv"
+    crlf.write_bytes(roh.replace(lf, cr))
+    lf_zeilen, crlf_zeilen = lade_tabelle(), lade_tabelle(crlf)
+    assert any("\n" in z["en"] for z in lf_zeilen)
+    assert [(z["en"], z["de"]) for z in crlf_zeilen] == [(z["en"], z["de"]) for z in lf_zeilen]
+
+
 def test_platzhalter_gleich():
     for zeile in lade_tabelle():
         for de, en in zip(zeile["de"].split("|"), zeile["en"].split("|")):

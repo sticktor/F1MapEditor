@@ -39,10 +39,18 @@ def N_(text):
     return text
 
 
+def _csv_zeilen(pfad):
+    """CSV mit Semikolon als Liste von Dicts. Zeilenumbrüche in Feldern immer als LF: Ein Windows-Klon ohne
+    ``.gitattributes`` (core.autocrlf) macht aus mehrzeiligen Feldern CRLF, dann passen sie nicht zu den Schlüsseln
+    im Code und bleiben unübersetzt."""
+    with open(pfad, encoding="utf-8-sig", newline="") as datei:
+        return [{k: v.replace("\r\n", "\n") if isinstance(v, str) else v for k, v in zeile.items()}
+                for zeile in csv.DictReader(datei, delimiter=";")]
+
+
 def lade_tabelle(pfad=TABELLE):
     """Zeilen der Übersetzungstabelle als Liste von Dicts (Spalten ``en``, ``de``, ``ort``)."""
-    with open(pfad, encoding="utf-8-sig", newline="") as datei:
-        return [dict(zeile) for zeile in csv.DictReader(datei, delimiter=";")]
+    return _csv_zeilen(pfad)
 
 
 def schreibe_tabelle(zeilen, pfad=TABELLE):
@@ -141,8 +149,7 @@ REGELN = HIER / "regeln.csv"
 
 def lade_regeln(pfad=REGELN):
     """Übersetzte Titel der Prüfregeln des Werkzeugkastens (Spalten ``id``, ``kurz``, ``en``, ``de``)."""
-    with open(pfad, encoding="utf-8-sig", newline="") as datei:
-        return [dict(zeile) for zeile in csv.DictReader(datei, delimiter=";")]
+    return _csv_zeilen(pfad)
 
 
 def rule_title(regel_id):

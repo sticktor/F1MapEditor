@@ -1,0 +1,7 @@
+# LF in the repository and in every checkout: multi-line texts in the translation tables (i18n/*.csv) must match
+# the keys in the code, also on Windows with core.autocrlf
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.zip binary
