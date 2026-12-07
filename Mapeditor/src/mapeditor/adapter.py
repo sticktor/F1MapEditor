@@ -19,7 +19,7 @@ from .i18n import N_, STANDARD, setze_sprache, sprache, tr
 
 #: Umgebungsvariable, mit der Arbeiterprozesse die Sprache der Oberfläche bekommen
 SPRACHE_ENV = "MAPEDITOR_SPRACHE"
-from .paths import writable_path
+from .paths import werkzeug_arbeitsordner, writable_path
 from .process_group import ProcessGroup
 
 
@@ -363,7 +363,10 @@ def run_tool_cli(root, script, arguments):
     sys.argv = [str(root / script)] + list(arguments)
     if script == "paket_tool.py":
         namespace = runpy.run_path(str(root / script), run_name="__mapeditor_werkzeug__")
-        work = writable_path(os.environ.get("MAPEDITOR_WERKZEUG_ARBEIT", Path.cwd()))
+        # Ohne Bauordner (z. B. Grundpaket aus dem Spiel extrahieren) nie das aktuelle Verzeichnis: beim Doppelklick auf
+        # die EXE ist das der schreibgeschützte Programmordner (Forum 7.12.2026, „Write-protected folder“ in 1.0.0)
+        arbeit = os.environ.get("MAPEDITOR_WERKZEUG_ARBEIT")
+        work = writable_path(arbeit) if arbeit else werkzeug_arbeitsordner()
         namespace["main"].__globals__["HIER"] = str(work / "werkzeug-pruefung")
         return namespace["main"](arguments)
     original_popen = subprocess.Popen

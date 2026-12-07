@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+- Extracting a base package from your game (first build on Spa, Suzuka, … or *Set up base package*) failed with
+  "Write-protected folder: …\Mapeditor" when Mapeditor was started by double-clicking the EXE: the tool used the
+  program folder as its working folder. It now works in your local app data folder
+
+- Hairpins with *No barrier* on the inside: the run-off areas of the two legs now meet (only a narrow seam is left
+  for the ground in case the legs lie at different heights). Before, a 2 m strip and a tongue in front of the apex
+  stayed empty between them
+
 ## 1.0.0
 
 - Bridges: a track may now cross itself, like Suzuka's figure eight. Where the centre line crosses, the higher part is

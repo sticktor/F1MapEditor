@@ -28,6 +28,11 @@ from .mittellinie import freiraum, periodisch_mittel, periodisch_minimum
 SEITEN = (("links", 1.0), ("rechts", -1.0))
 
 PIT_AUSFAHRT_MIN_BREITE_M = 5.0
+#: Abschnitte ohne Barriere (Forum 7.12.2026): Fuge zwischen den Ausläufen benachbarter Äste (statt ``barriere.luecke_m``),
+#: Anteil des Kurvenradius, bis zu dem der Auslauf auf der Kurveninnenseite reicht (mit Barriere 0,85), Glättung der Kante
+LUECKE_OFFEN_M = 0.4
+GRENZE_OFFEN = 0.95
+GLAETTUNG_OFFEN_M = 3.0
 PIT_AUSFAHRT_NACHLAUF_M = 30.0
 PIT_ENTRY_INSET_M = 5.0
 #: Asphaltstreifen neben der Fahrbahn hinter der weißen Ausfahrtslinie (PR #9: bis zum Ende der KI-Einfädelstrecke). Seit
@@ -314,7 +319,7 @@ def querprofil_berechnen(ml, param, kurven):
     # B2: auf der Brücke schmaler Querschnitt (Barriere bei schulter_m, davor/danach mit verjuengung auslaufend)
     bruecke_kappe, auf_bruecke = kreuzung.kappe_oben(ml, kreuzungen, param)
     fl, fr, gl, gr = freiraum(ml, max_abstand=2 * (pb["abstand"] + 40.0), ignorieren=ueber)
-    frei = {}
+    frei, frei_offen = {}, {}
     for (name, vz), D, wg in ((SEITEN[0], fl, gl), (SEITEN[1], fr, gr)):
         w = st.wl if vz > 0 else st.wr
         e = np.where(np.isfinite(D), (D - w - wg) / 2.0 - pb["luecke_m"] / 2.0, np.inf)
@@ -323,6 +328,12 @@ def querprofil_berechnen(ml, param, kurven):
             grenze = np.where(innen, 0.85 / np.abs(st.kappa) - w, np.inf)
         e = np.minimum(e, grenze)
         frei[name] = e
+        # ohne Barriere (Forum 7.12.2026, Haarnadel): Ausläufe benachbarter Äste stoßen fast aneinander (schmale Fuge
+        # für die Grundfläche, falls die Äste verschieden hoch liegen), Innenseite enger Kurven bis nah an den Mittelpunkt
+        e_offen = np.where(np.isfinite(D), (D - w - wg) / 2.0 - LUECKE_OFFEN_M / 2.0, np.inf)
+        with np.errstate(divide="ignore"):
+            grenze_offen = np.where(innen, GRENZE_OFFEN / np.abs(st.kappa) - w, np.inf)
+        frei_offen[name] = np.minimum(e_offen, grenze_offen)
 
     # ---- Randsteine und Kiesbetten aus den Kurven
     kerb = {name: np.zeros(n) for name, _ in SEITEN}
@@ -573,7 +584,15 @@ def querprofil_berechnen(ml, param, kurven):
                              "next part of the track is closer – set no barrier there for an open area"
                              % (name, int(gekappt.sum()), float(e_bar[gekappt].min()), float(gewuenscht[gekappt].max())))
         h = int(round(15.0 / ds))
-        e_bar = periodisch_mittel(periodisch_minimum(e_bar, h), h)
+        e_glatt = periodisch_mittel(periodisch_minimum(e_bar, h), h)
+        if np.any(ohne):
+            # offener Auslauf: bis an den Auslauf des Nachbarasts, nur leicht geglättet (das Minimum über 15 m ließ in
+            # Haarnadeln eine Zunge frei); Barrierenabstand als Wunschbreite bleibt die Obergrenze
+            h_o = max(1, int(round(GLAETTUNG_OFFEN_M / ds)))
+            e_off = np.minimum(gewuenscht, np.maximum(frei_offen[name], pb["mindestabstand"]))
+            e_off = np.minimum(periodisch_mittel(periodisch_minimum(e_off, h_o), h_o), np.maximum(frei_offen[name], 0.0))
+            e_glatt = np.where(ohne, e_off, e_glatt)
+        e_bar = e_glatt
         if bruecke_kappe is not None:
             e_bar = np.minimum(e_bar, bruecke_kappe)
         e1 = keil[name]

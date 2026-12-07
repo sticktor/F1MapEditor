@@ -454,3 +454,22 @@ def test_ki_profile_option_in_command(tmp_path):
                         ki_profil=True)
     assert ohne[-2:] == ["--ki-daten", "vorlage"]
     assert mit[-2:] == ["--ki-daten", "profil"]
+
+
+def test_package_cli_without_build_folder_never_uses_current_folder(tmp_path):
+    """Forum 7.12.2026: Grundpaket extrahieren (``paket_tool.py`` ohne Bauordner) aus einem schreibgeschützten
+    aktuellen Verzeichnis (EXE per Doppelklick) – der Arbeitsordner liegt dann unter LOCALAPPDATA."""
+    toolkit = tmp_path / "werkzeug"
+    (toolkit / "strecke").mkdir(parents=True)
+    (toolkit / "strecke" / "definition.py").write_text("# Attrappe", encoding="utf-8")
+    (toolkit / "paket_tool.py").write_text(
+        "HIER = ''\n\ndef main(argv=None):\n    print('HIER=' + HIER)\n    return 0\n", encoding="utf-8")
+    geschuetzt = tmp_path / "Downloads"
+    geschuetzt.mkdir()
+    appdata = tmp_path / "appdata"
+    env = {k: v for k, v in os.environ.items() if k != "MAPEDITOR_WERKZEUG_ARBEIT"}
+    env.update(LOCALAPPDATA=str(appdata), USERPROFILE=str(tmp_path), HOME=str(tmp_path))
+    result = subprocess.run([sys.executable, "-B", "-m", "mapeditor", "--werkzeug-cli", str(toolkit / "paket_tool.py"),
+                             "spieltraeger"], capture_output=True, cwd=geschuetzt, env=env, timeout=20)
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert "HIER=" + str(appdata / "Mapeditor" / "werkzeug" / "werkzeug-pruefung") in result.stdout.decode("utf-8")

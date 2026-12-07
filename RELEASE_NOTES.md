@@ -1,5 +1,10 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.0.1
+
+- **Fixed:** extracting a base package from your own game (first build on Spa, Suzuka and the other calendar tracks, or *Tools → Set up base package …*) failed with "Write-protected folder: …\Mapeditor" when Mapeditor was started by double-clicking `Mapeditor.exe`. It now uses a working folder in your local app data
+- **Fixed:** open hairpins: with *No barrier* on the inside of a hairpin, the run-off areas of both legs now meet. Before, a 2 m strip and a tongue in front of the apex stayed empty between them. Tested in the game
+
 ## New in 1.0.0
 
 - **Bridges and crossings:** a track may now cross itself, like Suzuka's figure eight. The higher part becomes a bridge with deck, barriers, abutments and embankments, and the ground follows both levels. Deck thickness, clearance and the other bridge values can be set for all bridges or for each one. Lap timing is right on tracks that cross themselves (the build keeps sector boundaries away from the crossing, new check BR-05). Suzuka can now be loaded as a game track. Tested in the game with the AI driving under and over the bridge
@@ -129,7 +134,7 @@ Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
 ## Download
 
-`Mapeditor-1.0.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.0.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need

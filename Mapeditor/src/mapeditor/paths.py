@@ -1,7 +1,9 @@
 """Schreibziele vor jeder Editor-Mutation prüfen (auch aufgelöste Verknüpfungen)."""
 
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 from .i18n import tr
 
@@ -19,3 +21,9 @@ def writable_path(value):
         if path == root or root in path.parents:
             raise ValueError(tr("Write-protected folder: {root}. Please save outside it.", root=root))
     return path
+
+
+def werkzeug_arbeitsordner():
+    """Beschreibbarer Arbeitsordner für Werkzeugaufrufe ohne eigenen Bauordner (LOCALAPPDATA/Mapeditor/werkzeug)."""
+    basis = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    return writable_path(Path(basis) / "Mapeditor" / "werkzeug")
