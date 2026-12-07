@@ -7,6 +7,8 @@ Windows desktop editor for designing your own race tracks for **F1 25** and buil
 
 German version: [README.de.md](README.de.md)
 
+If you wanna help fund further development or just say thank you: https://www.paypal.com/paypalme/timroethel
+
 ![Main window](Mapeditor/docs/screenshots/hauptansicht_en.png)
 
 ## What it does
