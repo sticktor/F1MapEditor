@@ -22,7 +22,7 @@ import math
 
 import numpy as np
 
-from .definition import OBERFLAECHE
+from .definition import BARRIERENARTEN, OBERFLAECHE
 from .mittellinie import freiraum, periodisch_mittel, periodisch_minimum
 
 SEITEN = (("links", 1.0), ("rechts", -1.0))
@@ -133,6 +133,8 @@ class Querprofil:
             erg[name] = {"e": ei, "band": self.seiten[name]["band"][idx]}
             bar = self.seiten[name].get("barriere")
             erg[name]["barriere"] = np.ones(len(idx), bool) if bar is None else bar[idx]
+            art = self.seiten[name].get("barriere_art")
+            erg[name]["barriere_art"] = np.zeros(len(idx), np.int16) if art is None else art[idx]
             teile = self.seiten[name].get("teile")
             if teile is not None:                    # Randsteinarten: Breiten/Höhen linear, Klasse nach Station
                 t_ext = np.vstack([teile, teile[:1]])
@@ -303,7 +305,15 @@ def querprofil_berechnen(ml, param, kurven):
                            param["barriere"], param["boxengasse"])
 
     # ---- freier Platz je Seite
-    fl, fr, gl, gr = freiraum(ml, max_abstand=2 * (pb["abstand"] + 40.0))
+    # Brücken (docs/bruecken.md): der Ast über bzw. unter einer Kreuzung begrenzt den Seitenraum nicht
+    from . import kreuzung
+    rand = kreuzung.RAND_M
+    kreuzungen = kreuzung.kreuzungen(ml, param)
+    ueber = [((kr["zone_oben"][0] - rand, kr["zone_oben"][1] + rand), (kr["zone_unten"][0] - rand, kr["zone_unten"][1] + rand))
+             for kr in kreuzungen if kr["ok"] and kr["zone_oben"] and kr["zone_unten"]]
+    # B2: auf der Brücke schmaler Querschnitt (Barriere bei schulter_m, davor/danach mit verjuengung auslaufend)
+    bruecke_kappe, auf_bruecke = kreuzung.kappe_oben(ml, kreuzungen, param)
+    fl, fr, gl, gr = freiraum(ml, max_abstand=2 * (pb["abstand"] + 40.0), ignorieren=ueber)
     frei = {}
     for (name, vz), D, wg in ((SEITEN[0], fl, gl), (SEITEN[1], fr, gr)):
         w = st.wl if vz > 0 else st.wr
@@ -548,6 +558,12 @@ def querprofil_berechnen(ml, param, kurven):
         for maske, ab in abschnitte[name]:
             if ab.get("barriere") is False:
                 ohne |= maske
+        if auf_bruecke is not None:
+            ohne &= bruecke_kappe > float(pb["abstand"])      # auf der Brücke und im Übergang immer eine Barriere
+        art = np.zeros(n, dtype=np.int16)            # I8-15: Barrierenart je Station (Index in BARRIERENARTEN)
+        for maske, ab in abschnitte[name]:
+            if ab.get("barriere_art"):
+                art[maske] = BARRIERENARTEN.index(ab["barriere_art"])
         gewuenscht = e_bar.copy()
         e_bar = np.minimum(e_bar, np.maximum(verfuegbar, pb["mindestabstand"]))
         gekappt = (gewuenscht - e_bar > 5.0) & ~ohne & (eigene is not None)
@@ -558,6 +574,8 @@ def querprofil_berechnen(ml, param, kurven):
                              % (name, int(gekappt.sum()), float(e_bar[gekappt].min()), float(gewuenscht[gekappt].max())))
         h = int(round(15.0 / ds))
         e_bar = periodisch_mittel(periodisch_minimum(e_bar, h), h)
+        if bruecke_kappe is not None:
+            e_bar = np.minimum(e_bar, bruecke_kappe)
         e1 = keil[name]
         e2 = e1 + boxb[name]
         if pbox.get("aktiv") and name == pbox["seite"]:
@@ -601,6 +619,9 @@ def querprofil_berechnen(ml, param, kurven):
         band[:, 4] = np.where(asphalt[name], OBERFLAECHE["auslauf"],
                               np.where(kies[name], OBERFLAECHE["kies"], OBERFLAECHE["gras"]))
         band[:, 4] = np.where(kunstrasen[name], OBERFLAECHE["kunstrasen"], band[:, 4])
+        if auf_bruecke is not None:                    # auf der Brücke Asphalt bis zur Barriere
+            band[auf_bruecke, 3] = OBERFLAECHE["auslauf"]
+            band[auf_bruecke, 4] = OBERFLAECHE["auslauf"]
         rs_klasse = _randstein_klassen(k, ds, rs_param)
         band[:, 2] = rs_klasse
         if pbox.get("aktiv") and name == pbox["seite"]:
@@ -609,6 +630,7 @@ def querprofil_berechnen(ml, param, kurven):
             band[pit_entry_surface_mask, 0] = OBERFLAECHE["boxengasse"]
             band[pit_exit_surface_mask, 0] = OBERFLAECHE["boxengasse"]
         seiten[name] = {"e": e, "band": band, "frei": verfuegbar, "kies": kies[name], "barriere": ~ohne,
+                        "barriere_art": np.where(ohne, 0, art).astype(np.int16),
                         "teile": np.column_stack([k, tief_b, hoehe, tief_t]), "rs_klasse": rs_klasse,
                         "randstein": k, "wulst": _wulst_werte(param, abschnitte[name], n,
                                                               box_bereich if (pbox.get("aktiv") and name == pbox["seite"])
@@ -619,7 +641,8 @@ def querprofil_berechnen(ml, param, kurven):
         e1 = seiten[pbox["seite"]]["e"][:, 1]
         abst = e1 - pbox["mauer_abstand_m"]
         mauer = np.where(box_bereich & (abst > pg["breite"] * 0.5 + 1.0), abst, np.nan)
-    qp = Querprofil(s=st.s, ds=ds, seiten=seiten, boxenmauer=mauer, box=box_info, warnungen=warnungen)
+    qp = Querprofil(s=st.s, ds=ds, seiten=seiten, boxenmauer=mauer, box=box_info, warnungen=warnungen,
+                    auf_bruecke=auf_bruecke)
     qp.wulst = wulst_stuecke(qp, param, L)
     weg = sum(1 for w in qp.wulst if w.get("kein_platz"))
     if weg:

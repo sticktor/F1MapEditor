@@ -114,8 +114,11 @@ def test_build_journey_progress_result_snapshot_and_playtest(builder, tmp_path):
     wait_until(lambda: isinstance(d.job, BuildJob) and d.progress.value() == 250)
     assert not d.fields.isEnabled() and d.close_button.text() == __import__("mapeditor.i18n", fromlist=["tr"]).tr("Hide") and d.state == "building"
     assert "Generator läuft" in d.phase.text()
-    assert "Attrappe" in d.issue_list.item(0).text()
+    assert "KO-01" in d.issue_list.item(0).text()
     d.issue_list.setCurrentRow(0)
+    assert "Attrappe" in d.issue_details.text.text()                       # UX M3: voller Text im Detailbereich
+    assert [k.text() for k in d.issue_details.knoepfe][:1] == [
+        __import__("mapeditor.i18n", fromlist=["tr"]).tr("Set game world offset …")]
     QTest.mouseClick(d.issue_list.viewport(), Qt.LeftButton, pos=d.issue_list.visualItemRect(d.issue_list.item(0)).center())
     assert w.height.station == w.map.station == w.cross.station == 123
     screenshot(d, "bauen_fortschritt.png")
@@ -202,6 +205,14 @@ def test_real_check_journey_click_filter_and_location(app, example_preview):
     # gleicher Stand: erneutes Prüfen kommt aus dem Zwischenspeicher, ohne neuen Prozess
     w.request_check()
     assert w.analysis_job is None and w.analysis_key == w.current_key()
+    # 5 km daneben: KO-02 mit Versatzvorschlag und Knopf; KO-01 (gleiche Ursache) entfällt (UX M7, 2.12.2026)
+    ids = {issue["id"] for issue in w.validation_issues}
+    assert "LAGE_AUSSERHALB_LOCH" in ids and "LAGE_AUSSERHALB_AO" not in ids and not w.issue_fix_button.isHidden()
+    # Klick springt zur Stelle: Meldung mit Station dazu (die Beispielstrecke hat sonst keine mit Ort)
+    report = w.validation_report
+    w.set_issues(w.validation_issues + [{"id": "LAGE_AUSSERHALB_AO", "kurz": "KO-01", "level": "Warnung",
+                                         "text": "Track edge outside", "s": 989.0,
+                                         "ort": {"spline": "mittellinie", "station_m": 989.0}}], report)
     w.issue_filter.setCurrentText("Warnung")   # LAGE_AUSSERHALB_AO ist seit 27.10.2026 eine Warnung
     w.issue_search.setText("LAGE_AUSSERHALB_AO")
     assert w.issues.count() >= 1

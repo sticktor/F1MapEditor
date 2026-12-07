@@ -11,25 +11,27 @@ import math
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QDateTime, QEvent, QRectF, QSize, Qt, QTimer, Slot, QItemSelection, QItemSelectionModel
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence, QPalette, QColor
+from PySide6.QtCore import QDateTime, QEvent, QRectF, QSize, Qt, QTimer, QUrl, Slot, QItemSelection, QItemSelectionModel
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QKeySequence, QPalette, QColor
 from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QComboBox, QDialog, QDockWidget, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
-    QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMenuBar, QMessageBox,
+    QApplication, QAbstractItemView, QComboBox, QDialog, QDockWidget, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+    QHeaderView,
+    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+    QMenu, QMenuBar, QMessageBox,
     QPushButton, QScrollArea, QSizePolicy, QSplitter, QStatusBar, QTabBar, QTabWidget, QTableWidget, QTableWidgetItem,
     QToolBar,
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QLineEdit,
 )
 
-from .adapter import (ProcessJob, camera_auto, camera_plan, camera_station, carrier_path, check_key, env_cache_folder, import_template, spielstrecken,
-                      suggest_track, toolkit_path,
+from .adapter import (ProcessJob, build_grid, camera_auto, camera_plan, camera_station, carrier_path, check_key,
+                      env_cache_folder, generator_raw, import_template, spielstrecken, suggest_track, toolkit_path,
                       worker_command)
 from .appearance import ensure_fonts
 from .document import Document
-from .i18n import N_, SPRACHEN, meldung, rule_title, setze_sprache, sprache, tr, trn
+from .i18n import N_, SPRACHEN, meldung, setze_sprache, sprache, tr, trn
 from . import spielordner
 from .input_geometry import input_geometry
-from .project import Project, point_xyz, read_json, set_point
+from .project import KI_RANDSTEIN_NEU, Project, point_xyz, read_json, set_point
 from .boxenverlauf import PitGapView
 
 #: wie ``querprofil.LIMITER_MIN_LAENGE_M`` im Werkzeugkasten (Tempolimit mindestens so lang)
@@ -43,7 +45,7 @@ from .livemap import LiveMap
 from .querschnitt import CrossPanel
 from .umgebung_ui import EnvironmentPanel
 from .ux import (BOOL_WORDS, CHOICES, ChoiceDelegate, HelpDialog, Section, WelcomePanel, choice_text, choice_value, edit_text,
-                 has_icons, icon, zahl)
+                 has_icons, icon, level_text, zahl, LEVEL_NAMES)
 
 
 #: Erklärung je Feld der Eigenschaften (Tooltip am Namen; I8-7, Muster für I8-17)
@@ -56,7 +58,7 @@ FIELD_TIPS = {
                            "asphalt, e.g. 0.5. The AI's limits then reach the white line as on the game's tracks, so it "
                            "can use the kerbs like a player. 0 = off (AI keeps 1.5 m from the edge). Not yet tested in "
                            "the game."),
-    "farbe": N_("Colour of the coloured kerb stripes, white stays white. Red is the carrier's kerb, other colours are "
+    "farbe": N_("Colour of the coloured kerb stripes, white stays white. Red is the base package's kerb, other colours are "
                 "made from it when building. Not yet tested in the game."),
     "einfahrt_spur_m": N_("Metres before the open end of the white entry line in which AI cars heading for the pits "
                           "move gently from the racing line to the pit side of the track. Never starts in the corner "
@@ -64,6 +66,15 @@ FIELD_TIPS = {
     "ausfahrt_spur_m": N_("Metres after the end of the white exit line in which AI cars first reach the pit side of the "
                           "track and then merge gently onto the racing line. Ends at least 120 m before the next corner, "
                           "0 = off."),
+    "dicke_m": N_("Thickness of the concrete deck under the upper road. The upper road must lie at least deck "
+                          "plus clearance above the lower one (check BR-01). Suzuka: 1.78 m."),
+    "lichte_hoehe_m": N_("Free height between the lower road and the underside of the deck. Suzuka: 4.41 m."),
+    "schulter_m": N_("On the bridge the barriers stand this close to the road edge instead of the usual "
+                             "distance, so the bridge stays narrow."),
+    "verjuengung": N_("How gently the barrier moves from its usual distance to the bridge: 0.25 = 1 m sideways "
+                              "per 4 m along the track. Smaller values give a longer transition."),
+    "boeschung_grad": N_("The walls beside the lower road (abutments) run out along the upper road at this slope "
+                                 "down to the ground."),
     "pit_entry_boundary_m": N_("Length of the white line that separates the pit entry from the track. It ends where the "
                                "run-up ends, its open end lies on the track. The pit entry starts this much earlier."),
     "limiter_release_m": N_("Distance of the line at the end of the speed limit before the end of the pit lane."),
@@ -79,11 +90,12 @@ FIELD_TIPS = {
     "pit_exit_boundary_m": N_("Length of the white line from the end of the speed limit along the pit exit. Crossing it "
                               "counts as leaving the pit lane. Empty = speed limit line + run-up + 40 m."),
     "kurven_einzeln.name": N_("Your name for this corner, shown in the list. Not used in the game."),
-    "randstein": N_("Kerbs of this corner: automatic = by the curvature threshold under Kerb, or both sides, inside "
+    "bruecken_einzeln.name": N_("Your name for this bridge, shown in the list. Not used in the game."),
+    "randstein": N_("Kerbs of this corner: auto = by the curvature threshold under Kerb, or both sides, inside "
                     "only, outside only, off. Cross-section ranges still override it."),
-    "kiesbett": N_("Gravel bed outside this corner: automatic = by the settings under Gravel bed, on = always, off = "
+    "kiesbett": N_("Gravel bed outside this corner: auto = by the settings under Gravel bed, on = always, off = "
                    "none. Cross-section ranges still override it."),
-    "bremsmarker": N_("Distance boards before this corner: automatic = from the speed loss, on = also with little "
+    "bremsmarker": N_("Distance boards before this corner: auto = from the speed loss, on = also with little "
                       "speed loss (the straight before must be long enough), off = none."),
     "ki_faktor": N_("How fast the AI takes this corner (corner speed factor of its braking lines, 0.8–1.5, higher = "
                     "faster). Empty = from the corner radius (1.00 for fast corners up to 1.30 for tight ones). Only "
@@ -139,8 +151,8 @@ FIELD_TIPS = {
     "glaettung_m": N_("Smoothing in metres."),
     "mittellinie.glaettung_m": N_("Gaussian smoothing of the input points (sigma in metres), 0 = off."),
     "kurven.glaettung_m": N_("Smoothing of the curvature before corners are detected, in metres."),
-    "schliessen": N_("What happens if the segments do not end exactly at the start: verteilen = spread the error over "
-                     "the lap, fehler = stop with an error."),
+    "schliessen": N_("What happens if the segments do not end exactly at the start: spread the gap over the lap, or "
+                     "stop with an error."),
     "max_schliessfehler_m": N_("Largest closing error in metres that is still spread over the lap."),
     "umkehren": N_("Yes = drive the track in the opposite direction."),
     "approximation_m": N_("Smooths a line made of many points (sigma in metres): resample, smooth and fit a spline through "
@@ -155,7 +167,7 @@ FIELD_TIPS = {
     "boxengasse.aktiv": N_("Yes = the track gets a pit lane with boxes and garages. The build for the game needs one (check "
                            "BO-00)."),
     "kameras.aktiv": N_("Yes = this camera group is used. No = its replay cameras are switched off."),
-    "mitfuehren": N_("Yes = the carrier's replay and TV cameras are moved to your track. No = they are not moved."),
+    "mitfuehren": N_("Yes = the base package's replay and TV cameras are moved to your track. No = they are not moved."),
     "verschiebung_m": N_("Moves this camera group along the track in metres."),
     "seitlich_m": N_("Moves the cameras of this group further away from the track in metres."),
     "hoehe_m": N_("Raises the cameras of this group by this many metres."),
@@ -167,9 +179,9 @@ FIELD_TIPS = {
     "anlauf_m": N_("Length over which the pit lane widens to its full width at the entry and narrows at the exit, in"
                    " metres. The speed limit starts at its end unless you set it yourself."),
     "hinter_box_m": N_("Space between the pit lane and the garage wall in metres."),
-    "boxen": N_("Number of pit boxes. At least 11: the carrier uses boxes 1–11 for the teams and one more for "
+    "boxen": N_("Number of pit boxes. At least 11: the base package uses boxes 1–11 for the teams and one more for "
                 "MyTeam (check BO-07)."),
-    "box_abstand_m": N_("Distance between neighbouring pit boxes in metres. 13.2 m matches the carrier's garage modules."),
+    "box_abstand_m": N_("Distance between neighbouring pit boxes in metres. 13.2 m matches the base package's garage modules."),
     "tempolimit_kmh": N_("Speed limit in the pit lane. The game's tracks use 60 or 80 km/h, the build writes it into the "
                          "race data."),
     "mauer_hoehe": N_("Height of the pit wall between track and pit lane in metres."),
@@ -182,7 +194,9 @@ FIELD_TIPS = {
     "gebaeude_hoehe_m": N_("Height of the garages in metres."),
     "gebaeude_wand_m": N_("Wall thickness of the garages in metres."),
     "anzahl": N_("Number."),
-    "startaufstellung.anzahl": N_("Number of grid slots, 22 for a normal field."),
+    "startaufstellung.anzahl": N_("Number of grid slots. Empty = as many as cars in the build grid (24, or 26 with "
+                                  "the 26-car grid). With fewer slots than cars the build adds the missing ones "
+                                  "straight behind the last slot."),
     "sektoren.anzahl": N_("Number of sectors. The game needs exactly 3."),
     "drs.anzahl": N_("Number of automatic DRS zones on the longest straights."),
     "abstand_m": N_("Distance between consecutive grid slots in metres."),
@@ -235,7 +249,11 @@ FIELD_TIPS = {
     "partial": N_("Yes = the zone also gets a partial part as on the game's tracks, from Partial starts after to "
                   "the end of the zone."),
     "partial_versatz_m": N_("The partial part starts this many metres after the zone start (game tracks: 60 m)."),
-    "uebergang": N_("Clothoid transition at the start and end of this segment: yes, no or a length in metres."),
+    "uebergang.art": N_("Clothoid transition at the start and end of this segment: auto = the rule under Centreline, "
+                        "on or off."),
+    "uebergang.laenge_m": N_("Fixed length of the transition in metres; empty = from the rule under Centreline."),
+    "gebaeude_modell": N_("Where the garages come from: traeger = the garage modules of the base package (team "
+                          "colours, boards, pit wall stands), generiert = plain concrete shells of the generator."),
     "min_abbau_kmh": N_("A corner gets boards when the car loses at least this much speed in its braking zone."),
     "abstaende_m": N_("Which boards are used, in metres before the corner (50, 100, 150, 200, 250)."),
     "rand_m": N_("Distance of the boards from the track edge in metres, at most up to 1.2 m before the barrier."),
@@ -270,10 +288,10 @@ LABELS = {
     "querneigung_grad": N_("Banking · ° (+ = left higher)"), "uebergang_m": N_("Transition · m"),
     "randlinie_breite": N_("Edge line · m"), "abtastung_m": N_("Sampling · m"), "glaettung_m": N_("Smoothing · m"),
     "hoehen_glaettung_m": N_("Height smoothing · m"), "hoehe_monoton": N_("Height without overshoot"),
-    "schliessen": N_("Closing rule (verteilen/fehler)"),
+    "schliessen": N_("Closing gap"),
     "max_schliessfehler_m": N_("Max. closing error · m"), "umkehren": N_("Reverse direction"),
     "s": N_("Start/finish from input origin · m"), "punkt": N_("Start/finish at point [X,Z]"), "linienbreite": N_("Finish line width · m"),
-    "aktiv": N_("Active"), "mitfuehren": N_("Move carrier cameras to this track"),
+    "aktiv": N_("Active"), "mitfuehren": N_("Move base package cameras to this track"),
     "verschiebung_m": N_("Shift along the track · m"), "seitlich_m": N_("Cameras further out · m"),
     "hoehe_m": N_("Cameras higher · m"), "seite": N_("Side in driving direction"), "einfahrt_vor_start_m": N_("Entry before finish · m"),
     "ausfahrt_nach_start_m": N_("Exit after finish · m"), "abstand_fahrbahn": N_("Distance to track · m"),
@@ -284,6 +302,9 @@ LABELS = {
     "pit_exit_boundary_m": N_("Pit exit boundary length · m"),
     "verlauf": N_("Distance to track along the pit lane [[m, m], …]"),
     "randstein": N_("Kerbs"), "kiesbett": N_("Gravel bed"), "bremsmarker": N_("Distance boards"),
+    "dicke_m": N_("Deck thickness · m"), "lichte_hoehe_m": N_("Clearance below · m"),
+    "schulter_m": N_("Barrier on the bridge from the road edge · m"), "verjuengung": N_("Barrier taper (1 : x)"),
+    "boeschung_grad": N_("Abutment slope · °"),
     "ki_faktor": N_("AI corner speed factor"),
     "poller": N_("Bollards (number)"), "poller_seite": N_("Bollard side"),
     "ausfahrt_spur_m": N_("AI exit merge after boundary · m"),
@@ -313,7 +334,8 @@ LABELS = {
     "ende_m": N_("DRS open until · m from finish"), "von_m": N_("Straight Mode from · m from finish"), "bis_m": N_(("Straight Mode until · m "
                                                                                                          "from finish")),
     "partial": N_("Partial zone"), "partial_versatz_m": N_("Partial starts after · m"),
-    "uebergang": N_("Clothoid transition (yes/no/length m)"),
+    "uebergang.art": N_("Clothoid transition"), "uebergang.laenge_m": N_("Transition length · m (empty = automatic)"),
+    "gebaeude_modell": N_("Garage model"),
     "min_abbau_kmh": N_("Boards from speed loss · km/h"), "abstaende_m": N_("Boards · m before the corner"),
     "rand_m": N_("Distance from the track edge · m"),
     "schritt_m": N_("Sample spacing · m"), "sicherheitsabstand_m": N_("Distance car centre – edge · m"),
@@ -350,22 +372,21 @@ LISTS = {
 }
 ZONE_CATEGORY = {"drs": "drs_zonen", "xmode": "xmode_zonen"}
 
-#: Stufen der Meldungen (deutsche Werte aus dem Werkzeugkasten; angezeigt wird tr(stufe))
-ISSUE_LEVELS = [N_("Alle"), N_("Fehler"), N_("Warnung"), N_("Hinweis"), N_("Nicht geprüft")]
+#: Werkzeugtasten (Karte, Menü „Map“, fensterweit): Taste → Werkzeug, Reihenfolge wie in der Leiste
+TOOL_KEYS_MODES = (("auswahl", "V"), ("punkte", "P"), ("umgebung", "U"), ("streuen", "B"), ("nachzeichnen", "N"),
+                   ("kameras", "K"))
+TOOL_KEYS = {getattr(Qt, "Key_" + taste): mode for mode, taste in TOOL_KEYS_MODES}
+#: Spielweltversatz der Beispielstrecke (Werkzeugkasten ``platzierung.STANDARD_VERSATZ``, so im Spiel gefahren).
+#: Ohne ihn öffnete „View example“ mit [0, 0, 0] und scheiterte an KO-02 (UX E1, 2.12.2026).
+EXAMPLE_OFFSET = [-591.0, 0.0, -473.0]
+#: Mindestbreite der rechten Spalte beim Aufteilen nach Anteilen: Inhalt 300 px (L14) plus senkrechter Rollbalken
+RIGHT_COLUMN_MIN = 320
+#: Stufen der Meldungen (deutsche Werte aus dem Werkzeugkasten; angezeigt wird ``level_text(stufe)``, UX T8)
+ISSUE_LEVELS = list(LEVEL_NAMES)
 #: Prüfstufen des Werkzeugkastens (Bericht „stufen“, Meldung „stufe“)
 #: Eingabegrenze der Querneigung in Grad (wie das Querneigungsfeld)
 BANK_LIMIT = neigung.MAX_GRAD
 CHECK_STAGES = [N_("eingabe"), N_("generator"), N_("profil"), N_("logik"), N_("bau"), N_("paket"), N_("Eingabe")]
-
-
-def issue_texts(issue):
-    """(Kürzel, Text) einer Prüfmeldung. Der Werkzeugkasten liefert nur deutsche Texte; auf Englisch steht der
-    übersetzte Regeltitel (``i18n/regeln.csv``) vor dem Originaltext."""
-    short, text = issue.get("kurz", issue["id"]), meldung(issue.get("text", ""))
-    title = rule_title(issue.get("id"))
-    if title:
-        text = f"{title} – {text}" if text else title
-    return short, text
 
 
 def issue_order(issue):
@@ -379,9 +400,8 @@ def issue_order(issue):
 
 def german_numbers(text):
     """Dezimalpunkt in Zahlen von Werkzeugmeldungen als Komma anzeigen („989.0 m“ → „989,0 m“); englisch unverändert."""
-    if sprache() != "de":
-        return str(text)
-    return re.sub(r"(?<![\w.])(-?\d+)\.(\d+)(?![\w.])", r"\1,\2", str(text))
+    from .meldungen_ui import deutsche_zahlen
+    return deutsche_zahlen(text)
 
 
 def lap_text(seconds):
@@ -408,6 +428,56 @@ def field_tip(key, category=None):
     return FIELD_TIPS.get(key)
 
 
+#: Felder mit besserer Eingabe als die Tabelle (UX P5, 2.12.2026): Verlauf der Boxengasse im Diagramm, fester
+#: Zielpunkt über den Stationscursor
+HIDDEN_FIELDS = {"boxengasse": {"verlauf"}, "start_ziel": {"punkt"}}
+#: Grundwerte je Kategorie (UX A10, 2.12.2026): stehen oben, der Rest ist eingeklappte Feinabstimmung
+BASIC_FIELDS = {
+    "boxengasse": ("aktiv", "seite", "einfahrt_vor_start_m", "ausfahrt_nach_start_m", "abstand_fahrbahn", "boxen",
+                   "tempolimit_kmh", "breite", "gebaeude", "linien"),
+    "mittellinie": ("glaettung_m", "approximation_m", "hoehen_glaettung_m", "hoehe_monoton", "uebergaenge.aktiv",
+                    "uebergaenge.laenge_m"),
+    "randstein": ("breite", "farbe", "profil_hoehe_m", "enden", "kruemmung_schwelle"),
+    "ideallinie": ("sicherheitsabstand_m", "randstein_nutzen", "mindestzeit"),
+}
+
+
+def split_basic(category, entries):
+    """(Einträge mit Grundwerten zuerst, Zeilen der Feinabstimmung); ohne Aufteilung (Einträge, [])."""
+    basic = BASIC_FIELDS.get(category)
+    if not basic:
+        return entries, []
+    order = {key: i for i, key in enumerate(basic)}
+    grund = sorted((e for e in entries if e[0] in order), key=lambda e: order[e[0]])
+    fein = [e for e in entries if e[0] not in order]
+    if not grund or not fein:
+        return entries, []
+    return grund + fein, list(range(len(grund), len(grund) + len(fein)))
+
+
+def transition_fields(wert):
+    """Übergang eines Segments als (Auswahl, Länge) für die Tabelle (UX P5): None → (None, None), also „auto“ nach der
+    Regel der Mittellinie; True → („an“, None); False → („aus“, None); Zahl oder {anfang, ende} → („an“, Wert)."""
+    if wert is None:
+        return None, None
+    if wert is False:
+        return "aus", None
+    if wert is True:
+        return "an", None
+    return "an", wert
+
+
+def transition_value(art, laenge):
+    """Rückweg zu ``uebergang``: „aus“ → False, Länge → Länge, „an“ → True, sonst None (Regel der Mittellinie)."""
+    if art == "aus":
+        return False
+    if laenge is not None:
+        return laenge
+    if art == "an":
+        return True
+    return None
+
+
 def parse_bool(text):
     word = text.strip().lower()
     if word not in BOOL_WORDS:
@@ -425,6 +495,13 @@ def parse_value(text, template, key):
         return text
     if isinstance(template, (dict, list)) or key in ("punkt", "verlauf"):
         return json.loads(text)
+    if key == "uebergang.laenge_m":
+        if text.startswith("{"):
+            return json.loads(text)
+        number = float(text.replace(",", "."))
+        if not math.isfinite(number) or number <= 0:
+            raise ValueError(tr("Transition length: a number greater than 0, or empty for automatic."))
+        return number
     if key == "uebergang":
         # ja / nein / Länge in m / {"anfang": …, "ende": …}
         if text.lower() in BOOL_WORDS:
@@ -500,24 +577,52 @@ class PropertyTable(QTableWidget):
         self.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed |
                              QAbstractItemView.AnyKeyPressed | QAbstractItemView.SelectedClicked)
         self.setAlternatingRowColors(True)
-        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        # UX L15 (3.12.2026): Bezeichnungen nach Inhalt, aber höchstens so breit, dass die Wertspalte MIN_WERT behält;
+        # vorher nahm „Pit entry boundary length · m“ den Platz, die Werte standen als „ri…“, „5…“ da
+        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.Interactive)
         self.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.verticalHeader().hide()
         self.setWordWrap(False)
+        self.setTextElideMode(Qt.ElideRight)
         self.entries = []
+        self._haken_stand = {}                  # UX P7: letzter Stand der Häkchen je Zeile
+        self._haken_aktiv = False
+        self.itemChanged.connect(self._haken_geaendert)
         self.setMinimumWidth(300)
+        # UX 7b (2.12.2026): so hoch wie die sichtbaren Zeilen (höchstens MAX_HOEHE), nicht über die ganze Spalte
+        # gestreckt; Knöpfe und Umschalter stehen direkt darunter, in schmalen Fenstern rollt die Tabelle selbst
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+
+    MAX_HOEHE = 420
+    MIN_WERT = 110
+
+    def _spalten_anpassen(self):
+        breite = self.viewport().width()
+        inhalt = self.sizeHintForColumn(0) if self.rowCount() else 120
+        self.setColumnWidth(0, max(90, min(inhalt, breite - self.MIN_WERT)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._spalten_anpassen()
+
+    def sizeHint(self):
+        hoehe = (self.horizontalHeader().sizeHint().height() + self.verticalHeader().length()
+                 + 2 * self.frameWidth() + 2)
+        return QSize(super().sizeHint().width(), max(60, min(hoehe, self.MAX_HOEHE)))
 
     def populate(self, entries, readonly=False, category=None):
         self.category = category                     # für Erklärtexte je Kategorie (field_tip)
         self.blockSignals(True)
         self.entries = entries
+        self._haken_stand = {}
         self.setRowCount(len(entries))
         for row, (key, actual, fallback, label) in enumerate(entries):
             value = actual if actual is not None else fallback
             label_item = QTableWidgetItem(tr(label or LABELS.get(key, key)))
             label_item.setFlags(label_item.flags() & ~Qt.ItemIsEditable)
             tip = field_tip(key, self.category)
-            label_item.setToolTip((tr(tip) + "\n" if tip else "")
+            # volle Bezeichnung zuerst: in schmalen Spalten endet sie mit „…“ (UX L15)
+            label_item.setToolTip(label_item.text() + "\n" + (tr(tip) + "\n" if tip else "")
                                   + (tr("Custom value") if actual is not None else
                                    tr("Default value (italic) – only saved once you change it"))
                                   + tr("\nField in the definition: {key}", key=key))
@@ -532,10 +637,42 @@ class PropertyTable(QTableWidget):
             if readonly:
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 item.setToolTip(tr("Unknown project version: opened read-only."))
+            elif self._ist_jein(key, value):
+                # UX P7 (3.12.2026): ein Klick oder die Leertaste schaltet um (vorher Doppelklick, Liste, Wahl, Enter)
+                item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+                item.setCheckState(Qt.Checked if self._ist_ja(shown) else Qt.Unchecked)
+                self._haken_stand[row] = self._ist_ja(shown)
+                item.setToolTip(tr("Click the box or press Space to switch; clear the field to restore the default."))
             self.setItem(row, 0, label_item)
             self.setItem(row, 1, item)
         self.resizeRowsToContents()
+        self._spalten_anpassen()
         self.blockSignals(False)
+
+    @staticmethod
+    def _ist_jein(key, value):
+        return isinstance(value, bool) or key.endswith(".aktiv") or key in ("aktiv", "umkehren", "partial")
+
+    @staticmethod
+    def _ist_ja(text):
+        return str(text).strip().casefold() in {w for w, wert in BOOL_WORDS.items() if wert} | {tr("yes").casefold()}
+
+    def _haken_geaendert(self, item):
+        """Häkchen und Text „yes/no“ gleich halten: Klick aufs Häkchen ändert den Text (das übernimmt
+        ``cellChanged``), eine Wahl in der Klappliste setzt das Häkchen nach."""
+        if self._haken_aktiv or item.column() != 1 or not item.flags() & Qt.ItemIsUserCheckable:
+            return
+        self._haken_aktiv = True
+        try:
+            row, haken = item.row(), item.checkState() == Qt.Checked
+            if haken != self._haken_stand.get(row, haken):
+                self._haken_stand[row] = haken
+                item.setText(tr("yes") if haken else tr("no"))
+            elif item.text().strip() and self._ist_ja(item.text()) != haken:
+                self._haken_stand[row] = self._ist_ja(item.text())
+                item.setCheckState(Qt.Checked if self._haken_stand[row] else Qt.Unchecked)
+        finally:
+            self._haken_aktiv = False
 
     def pending(self):
         return any(self.item(row, 1).text() != self.item(row, 1).data(Qt.UserRole) for row in range(len(self.entries)))
@@ -548,6 +685,15 @@ class PropertyTable(QTableWidget):
                 template = actual if actual is not None else fallback
                 changes[key] = parse_value(item.text(), 0. if template == "—" else template, key)
         return changes
+
+
+class StatusZeile(QLabel):
+    """Statuszeile unten: der ganze Text steht auch im Tooltip (lange Texte werden umbrochen oder abgeschnitten), und
+    es bleibt kein Tooltip eines älteren Textes stehen (UX L20, 3.12.2026)."""
+
+    def setText(self, text):
+        super().setText(text)
+        self.setToolTip(text)
 
 
 class MainWindow(QMainWindow):
@@ -630,6 +776,7 @@ class MainWindow(QMainWindow):
         self._after_build()
         self.map.fit_track()
         self._remember_current()
+        self._report_grid_migration()
         if auto_preview:
             self.autosave_timer.start()
             QTimer.singleShot(0, self.offer_recovery)
@@ -664,19 +811,19 @@ class MainWindow(QMainWindow):
         return action
 
     def _build_ui(self):
+        # UX A2 (Paket 8, 3.12.2026): Project enthält nur Dateibefehle, ein Öffnen-Befehl; Bildvorlage → Map,
+        # Live-Karte → View, Projektordner öffnen → Tools ▸ Advanced
         file_menu = self.menuBar().addMenu(tr("&Project"))
         self.action(file_menu, tr("New"), self.new_project, "Ctrl+N")
         self.action(file_menu, tr("New from template …"), self.new_from_template)
         self.action(file_menu, tr("Generate suggestion …"), self.new_from_suggestion)
-        self.action(file_menu, tr("Load reference image …"), self.load_bildvorlage)
-        self.action(file_menu, tr("Reference image from clipboard"), self.paste_bildvorlage)
-        self.action(file_menu, tr("Live map …"), self.open_livemap)
-        self.action(file_menu, tr("Open definition / manifest …"), self.open_dialog, "Ctrl+O")
-        self.action(file_menu, tr("Open project folder …"), self.open_folder_dialog)
-        self.action(file_menu, tr("Save"), self.save_project, "Ctrl+S")
-        self.action(file_menu, tr("Save as …"), lambda: self.save_project(True), "Ctrl+Shift+S")
+        file_menu.addSeparator()
+        self.action(file_menu, tr("Open project …"), self.open_dialog, "Ctrl+O")
         self.recent_menu = file_menu.addMenu(tr("Recently opened"))
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
+        file_menu.addSeparator()
+        self.action(file_menu, tr("Save"), self.save_project, "Ctrl+S")
+        self.action(file_menu, tr("Save as …"), lambda: self.save_project(True), "Ctrl+Shift+S")
         file_menu.addSeparator()
         self.action(file_menu, tr("Exit"), self.close, "Alt+F4")
         edit_menu = self.menuBar().addMenu(tr("&Edit"))
@@ -706,6 +853,8 @@ class MainWindow(QMainWindow):
         self.action(edit_menu, tr("Align to line"), self.align_to_line)
         edit_menu.addSeparator()
         self.action(edit_menu, tr("Scale track …"), self.scale_track)
+        self.switch_action = self.action(edit_menu, tr("Straight ↔ arc"), self.document.switch_segment)
+        self.convert_action = self.action(edit_menu, tr("Convert to control points"), self.convert_to_points)
         edit_menu.addSeparator()
         self.action(edit_menu, tr("Banking: all corners automatically"), lambda: self.auto_bank(self.bank_panel.amount.value() or 4.0))
         self.action(edit_menu, tr("Banking: whole track flat"), self.flatten_bank)
@@ -744,6 +893,7 @@ class MainWindow(QMainWindow):
         self.action(view_menu, tr("Show everything"), self.show_all_features)
         self.action(view_menu, tr("Maximise / restore lower area"), self.toggle_results_maximized, "Ctrl+M")
         self.action(view_menu, tr("3D view in its own window …"), self.open_3d_view, "Ctrl+Shift+3")
+        self.action(view_menu, tr("Live map …"), self.open_livemap)
         view_menu.addSeparator()
         self.language_menu = view_menu.addMenu(tr("Sprache / Language"))
         self.language_actions = {}
@@ -757,17 +907,22 @@ class MainWindow(QMainWindow):
             language_group.addAction(action)
             self.language_menu.addAction(action)
             self.language_actions[code] = action
+        # UX A8 (Paket 8, 3.12.2026): Tools = tägliche Arbeit und Pflege; Einrichtung im Dialog Settings,
+        # Projekt- und Entwicklerbefehle unter Advanced (vorher 12 Einträge aus vier Welten)
         tools = self.menuBar().addMenu(tr("&Tools"))
-        self.action(tools, tr("Choose toolkit …"), self.choose_toolkit)
-        self.action(tools, tr("Set game world offset …"), self.choose_shift)
-        self.action(tools, tr("Open generator output read-only …"), self.open_output)
         self.action(tools, tr("Check current draft"), self.request_check, "Ctrl+Return")
         self.action(tools, tr("Build / package …"), self.open_build)
-        self.action(tools, tr("Set up carrier package …"), self.setup_carrier)
-        self.action(tools, tr("Set F1 25 game folder …"), self.choose_game_folder)
         self.action(tools, tr("Playtest log …"), self.open_playtests)
-        self.action(tools, tr("Clean up old builds …"), self.open_cleanup)
         self.action(tools, tr("Swofty add-ons …"), self.open_swofty_addons)
+        tools.addSeparator()
+        self.action(tools, tr("Clean up old builds …"), self.open_cleanup)
+        tools.addSeparator()
+        self.action(tools, tr("Settings …"), self.open_settings, "Ctrl+,")
+        advanced = tools.addMenu(tr("Advanced"))
+        self.action(advanced, tr("Open project folder …"), self.open_folder_dialog)
+        self.action(advanced, tr("Set game world offset …"), self.choose_shift)
+        self.action(advanced, tr("Choose toolkit …"), self.choose_toolkit)
+        self.action(advanced, tr("Open generator output read-only …"), self.open_output)
         help_menu = self.menuBar().addMenu(tr("&Help"))
         self.action(help_menu, tr("How to use"), self.show_help, "F1")
         help_menu.addSeparator()
@@ -810,8 +965,13 @@ class MainWindow(QMainWindow):
             self.mode_actions[mode] = action
             toolbar.addAction(action)
         self._trenner_runde = toolbar.addSeparator()
-        self.close_action = tool(tr("Close lap"), "runde", self.toggle_closed, "")
-        toolbar.widgetForAction(self.close_action).setObjectName("runde")
+        # Leiste: nur „Close lap“, solange die Runde offen ist; Öffnen/Schließen immer im Menü Edit (UX E4, 2.12.2026:
+        # „Open lap“ stand sonst dauerhaft neben Undo und trennt eine fertige Runde auf)
+        self.close_tool = tool(tr("Close lap"), "runde", self.toggle_closed, "")
+        toolbar.widgetForAction(self.close_tool).setObjectName("runde")
+        self.close_action = QAction(icon("runde"), tr("Close lap"), self)
+        self.close_action.triggered.connect(self.toggle_closed)
+        self._runde_erlaubt = True
         toolbar.addSeparator()
         undo.setIcon(icon("undo"))
         redo.setIcon(icon("redo"))
@@ -821,22 +981,49 @@ class MainWindow(QMainWindow):
             toolbar.widgetForAction(action).setToolButtonStyle(compact)
         toolbar.addSeparator()
         fit = tool(tr("Fit"), "einpassen", lambda: self.map.fit_track(), tr("Show whole track"), tr("Home"))
-        zoom_in = tool(tr("Zoom in"), "zoom_in", lambda: self.map.scale(1.2, 1.2), tr("Zoom into the map"), tr("Mouse wheel"))
-        zoom_out = tool(tr("Zoom out"), "zoom_out", lambda: self.map.scale(1 / 1.2, 1 / 1.2), tr("Zoom out of the map"), tr("Mouse wheel"))
-        # Zoomen geht mit dem Mausrad: im Menü statt in der Werkzeugleiste
+        zoom_in = tool(tr("Zoom in"), "zoom_in", lambda: self.map.zoom_step(1), tr("Zoom into the map"), tr("Mouse wheel"))
+        zoom_out = tool(tr("Zoom out"), "zoom_out", lambda: self.map.zoom_step(-1), tr("Zoom out of the map"), tr("Mouse wheel"))
+        # Zoomen geht mit dem Mausrad und der Zoomleiste der Karte: im Menü statt in der Werkzeugleiste
         for action in (zoom_in, zoom_out):
             toolbar.removeAction(action)
-        view_menu.insertSeparator(self.language_menu.menuAction())
-        view_menu.insertActions(self.language_menu.menuAction(), [zoom_in, zoom_out])
         zoom_in.setShortcut(QKeySequence.ZoomIn)
         zoom_out.setShortcut(QKeySequence.ZoomOut)
+        # Menü „Map“ (UX A4, 2.12.2026): alle Werkzeuge mit ihrer Taste, auch wenn die Leiste sie im Arbeitsbereich
+        # nicht zeigt (eigene Aktionen: ausgeblendete Leistenaktionen lassen sich nicht wählen). Die Tasten wirken
+        # fensterweit über ``keyPressEvent``, solange kein Feld sie verbraucht (Textfelder, Listen, Tabellen).
+        map_menu = QMenu(tr("&Map"), self)
+        self.menuBar().insertMenu(tools.menuAction(), map_menu)
+        self.tool_menu = QMenu(tr("Tool"), self)          # auch im Kontextmenü der Karte
+        self.tool_menu_actions = {}
+        werkzeuge = QActionGroup(self)
+        werkzeuge.setExclusive(True)
+        for mode, taste in TOOL_KEYS_MODES:
+            quelle = self.mode_actions[mode]
+            a = QAction(quelle.icon(), f"{quelle.text()}\t{taste}", self)
+            a.setCheckable(True)
+            a.setChecked(quelle.isChecked())
+            a.setToolTip(quelle.toolTip())
+            a.triggered.connect(lambda _c=False, mode=mode: self.set_mode(mode))
+            werkzeuge.addAction(a)
+            self.tool_menu.addAction(a)
+            map_menu.addAction(a)
+            self.tool_menu_actions[mode] = a
+        map_menu.addSeparator()
+        self.action(map_menu, tr("Show whole track") + "\t" + tr("Home"), lambda: self.map.fit_track())
+        self.focus_action = self.action(map_menu, tr("Centre on selection") + "\tF", lambda: self.map.focus_selection())
+        map_menu.addActions([zoom_in, zoom_out])
+        map_menu.addSeparator()
+        self.action(map_menu, tr("Load reference image …"), self.load_bildvorlage)
+        self.action(map_menu, tr("Reference image from clipboard"), self.paste_bildvorlage)
+        map_menu.setToolTipsVisible(True)
         edit_menu.insertAction(edit_menu.actions()[2], self.close_action)
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         toolbar.addWidget(spacer)
         self.check_action = tool(tr("Check"), "pruefen", self.request_check,
                                  tr("Check the track against all rules; result below under “Check”"), tr("Ctrl+Enter"))
-        self.build_action = tool(tr("Build"), "bauen", self.open_build, tr("Build the package for the Track Installer"))
+        self.build_action = tool(tr("Build"), "bauen", self.open_build, tr("Build the track and install it in Swofty Launcher"))
+        self._check_tip, self._build_tip = self.check_action.toolTip(), self.build_action.toolTip()
         toolbar.widgetForAction(self.build_action).setObjectName("primary")
         self.playtest_action = tool(tr("Playtest"), "spieltest", self.open_playtests,
                                     tr("Record the results of your playtests"))
@@ -887,36 +1074,42 @@ class MainWindow(QMainWindow):
         section_layout = self.point_section.layout_body
         self.objects = QListWidget()
         self.objects.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.objects.setWordWrap(True)
+        # UX L6 (2.12.2026): eine Zeile je Objekt (vorher brach ein Segment bei 1.366 px auf 3–4 Zeilen um)
+        self.objects.setWordWrap(False)
+        self.objects.setTextElideMode(Qt.ElideRight)
+        self.objects.setUniformItemSizes(True)
         self.objects.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.objects.setAccessibleName(tr("Centreline objects; selection synchronised with map and profile"))
         self.objects.itemSelectionChanged.connect(self._list_selected)
         self.objects.currentRowChanged.connect(self._list_current_selected)
         section_layout.addWidget(self.objects, 1)
-        row = QHBoxLayout()
+        # UX L6 (2.12.2026): zwei Zeilen à zwei Knöpfen statt fünf gestapelter (Segmente: + Gerade, + Bogen / Teilen,
+        # Löschen; Kontrollpunkte: + Punkt, Löschen). „Gerade ↔ Bogen“ (auch Feld „Type“) und „In Kontrollpunkte
+        # umwandeln“ stehen im Menü Edit und im Kontextmenü eines Segments.
+        self.object_buttons = QGridLayout()
+        self.object_buttons.setHorizontalSpacing(6)
+        self.object_buttons.setVerticalSpacing(6)
         self.add_button = add = QPushButton(tr("+ Point"))
         add.clicked.connect(self.add_object)
         self.remove_button = remove = QPushButton(tr("Delete"))
         remove.clicked.connect(self.remove_object)
-        row.addWidget(add)
-        row.addWidget(remove)
-        section_layout.addLayout(row)
-        self.segment_buttons = []
-        for title, callback in ((tr("+ Arc"), lambda: self.document.insert_segment("bogen")),
-                                (tr("Split segment"), self.document.split_segment),
-                                (tr("Straight ↔ arc"), self.document.switch_segment),
-                                (tr("Convert to control points"), self.convert_to_points)):
-            button = QPushButton(title)
-            button.setToolTip(title)
-            button.clicked.connect(callback)
-            section_layout.addWidget(button)
-            self.segment_buttons.append(button)
+        self.arc_button = QPushButton(tr("+ Arc"))
+        self.arc_button.clicked.connect(lambda: self.document.insert_segment("bogen"))
+        self.split_button = QPushButton(tr("Split segment"))
+        self.split_button.clicked.connect(self.document.split_segment)
+        self.segment_buttons = [self.arc_button, self.split_button]
+        for button in (add, remove, self.arc_button, self.split_button):
+            button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)     # gleich breit, auch in schmaler Spalte
+        self._knopf_lage = None                          # neu aufgebaut (auch beim Sprachwechsel): neu anordnen
+        self._object_buttons_layout("kontrollpunkte")
+        section_layout.addLayout(self.object_buttons)
         self.gap_button = QPushButton(tr("Fill gaps"))              # außerhalb: bleibt bei eingeklappter Liste sichtbar
         self.gap_button.clicked.connect(self.fill_gaps)
         left_layout.addWidget(self.gap_button)
         self.left_layout = left_layout
 
         self.map = MapView(self.document)
+        self.map.context_provider = self._map_context_menu    # Rechtsklick (UX K1)
         self.map.trace = self.werkzeug_bild
         self.map.livemap = self.livemap
         self.bild_panel = NachzeichnenPanel(self.werkzeug_bild)
@@ -966,6 +1159,10 @@ class MainWindow(QMainWindow):
         page_layout.setSpacing(2)
         bar = QHBoxLayout()
         self.height_info = QLabel(tr("Drag horizontally to select a range A→B."))
+        # wie beim Querneigungs-Reiter: langer Text weitet das Fenster nicht (UX 7a, 2.12.2026: die Infozeile setzte
+        # die Mindestbreite der Mitte auf 866 px, bei 1.366 px blieben beiden Seitenspalten nur ihr Minimum)
+        self.height_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.height_info.setWordWrap(True)           # UX L18: bei 1.366 px zwei Zeilen statt „… to chang“
         bar.addWidget(self.height_info, 1)
         self.height_buttons = {}
         for key, text, tip in (
@@ -1002,6 +1199,7 @@ class MainWindow(QMainWindow):
         bank_bar = QHBoxLayout()
         self.bank_info = QLabel(tr("Drag horizontally to select a range A→B · drag vertically to change the banking."))
         self.bank_info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # langer Text weitet das Fenster nicht
+        self.bank_info.setWordWrap(True)
         bank_bar.addWidget(self.bank_info, 1)
         self.bank_buttons = {}
         for key, text, tip in (
@@ -1048,7 +1246,12 @@ class MainWindow(QMainWindow):
         self.speed.station_changed.connect(self.set_station)
         self.results.addTab(self.speed, tr("Speed"))
         self.issues = QListWidget()
-        self.issues.setWordWrap(True)
+        # UX M3 (2.12.2026): eine Zeile je Meldung (Symbol, Titel, Ort, Regel); lange Zeilen enden mit „…“ statt
+        # eines waagerechten Rollbalkens. Alles Weitere steht im Detailbereich daneben.
+        self.issues.setWordWrap(False)
+        self.issues.setTextElideMode(Qt.ElideRight)
+        self.issues.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.issues.setUniformItemSizes(True)
         self.issues.itemClicked.connect(self.jump_issue)
         self.issues.itemActivated.connect(self.jump_issue)
         self.issue_panel = QWidget()
@@ -1057,7 +1260,7 @@ class MainWindow(QMainWindow):
         self.issue_filter = QComboBox()
         self.issue_filter.setToolTip(tr('Show messages of this severity only.'))
         for level in ISSUE_LEVELS:
-            self.issue_filter.addItem(tr(level), level)
+            self.issue_filter.addItem(level_text(level), level)
         self.issue_search = QLineEdit()
         self.issue_search.setPlaceholderText(tr("Search message, rule ID or build ID …"))
         self.issue_search.setToolTip(tr('Filter the list: part of a message, a rule ID (e.g. BO-07) or a build ID.'))
@@ -1065,10 +1268,31 @@ class MainWindow(QMainWindow):
         self.issue_search.textChanged.connect(self.render_issues)
         filter_row.addWidget(self.issue_filter)
         filter_row.addWidget(self.issue_search, 1)
+        # KO-02 nennt den passenden Versatz: mit einem Klick übernehmen statt ihn abzutippen (UX M7, 2.12.2026)
+        self.suggested_shift = None
+        self.issue_fix_button = QPushButton(tr("Centre track in the play area"))
+        self.issue_fix_button.setToolTip(tr("Sets the game world offset that the check suggests (KO-02), so the track "
+                                            "lies inside the hole of the outer terrain. Undo with Ctrl+Z."))
+        self.issue_fix_button.clicked.connect(self.apply_suggested_shift)
+        self.issue_fix_button.hide()
+        filter_row.addWidget(self.issue_fix_button)
         self.issue_summary = QLabel(tr("Not checked yet"))
+        self.issue_summary.linkActivated.connect(lambda _l: self.issue_filter.setCurrentIndex(
+            max(0, self.issue_filter.findData("Nicht geprüft"))))
         issue_layout.addLayout(filter_row)
         issue_layout.addWidget(self.issue_summary)
-        issue_layout.addWidget(self.issues)
+        from .meldungen_ui import MeldungsDetails
+        self.issue_details = MeldungsDetails(self._issue_actions)          # Was / Folge / Was tun / Knöpfe (UX M1, M7)
+        self.issues.currentItemChanged.connect(
+            lambda aktuell, _vorher: self.issue_details.zeigen(aktuell.data(Qt.UserRole) if aktuell is not None else None))
+        meldungen_teiler = QSplitter(Qt.Horizontal)
+        meldungen_teiler.addWidget(self.issues)
+        meldungen_teiler.addWidget(self.issue_details)
+        meldungen_teiler.setStretchFactor(0, 3)
+        meldungen_teiler.setStretchFactor(1, 2)
+        meldungen_teiler.setSizes([550, 450])            # Gewichte: Details etwa 45 % (sonst nur ein Viertel)
+        self.issue_split = meldungen_teiler
+        issue_layout.addWidget(meldungen_teiler, 1)
         self.issue_tab = self.results.addTab(self.issue_panel, tr("Checks"))
         self.analysis_page = QWidget()
         analysis_layout = QVBoxLayout(self.analysis_page)
@@ -1097,7 +1321,7 @@ class MainWindow(QMainWindow):
         self.results.addTab(self.analysis_page, tr("Analysis"))
         self.results.setTabToolTip(self.results.indexOf(self.analysis_page),
                                    tr("Lap time, speeds and corner table from the racing-line run; raw data of a "
-                                      "generator output via Tools → Open generator output read-only"))
+                                      "generator output via Tools → Advanced → Open generator output read-only"))
         # Umgebung-Reiter: Katalog, Bepflanzen, Eigenschaften der gewählten Objekte (zuletzt, damit die Reiterindizes bleiben)
         self.env_panel = EnvironmentPanel()
         self.env_panel.model_chosen.connect(self._env_model_chosen)
@@ -1160,28 +1384,33 @@ class MainWindow(QMainWindow):
         self.inspector_title = self._heading(tr("PROPERTIES"))
         right_layout.addWidget(self.inspector_title)
         self.category = QComboBox()
-        self.category.setToolTip(tr("Which settings are shown"))
-        self.category.setMaxVisibleItems(24)
-        for group in (((tr("Selected object"), "object"),),
-                      ((tr("Road (whole track)"), "fahrbahn"), (tr("Sections: width / banking"), "sections"),
-                       (tr("Centreline: smoothing, transitions"), "mittellinie"), (tr("Segment start"), "start"),
-                       (tr("Start / finish"), "start_ziel")),
-                      ((tr("Kerb"), "randstein"), (tr("Grass strip"), "gruenstreifen"), (tr("Gravel bed"), "kiesbett"),
-                       (tr("Barrier"), "barriere"), (tr("Distance boards (braking points)"), "bremsmarker")),
-                      ((tr("Pit lane"), "boxengasse"), (tr("Starting grid"), "startaufstellung"),
-                       (tr("Sectors (automatic)"), "sektoren"), (tr("DRS (automatic)"), "drs"), (tr("DRS: own zones"), "drs_zonen"),
-                       (tr("Straight Mode: zones"), "xmode_zonen"), (tr("Cameras (replays)"), "kameras"),
-                       (tr("Corner detection"), "kurven"), (tr("Corners (each)"), "kurven_einzeln"),
-                       (tr("Racing line"), "ideallinie"))):
-            if self.category.count():
-                self.category.insertSeparator(self.category.count())
-            for title, key in group:
-                self.category.addItem(title, key)
+        self.category.setToolTip(tr("Which settings are shown · ● = own values in this project"))
+        self.category.setMaxVisibleItems(28)
+        from .uebersicht_ui import GRUPPEN, Uebersicht
+        self.category.addItem(tr("Selected object"), "object")
+        for _ueberschrift, eintraege in GRUPPEN:          # UX P1 (2.12.2026): dieselben Gruppen wie die Übersicht
+            self.category.insertSeparator(self.category.count())
+            for key, title, _satz in eintraege:
+                self.category.addItem(tr(title), key)
+        self._markiert = None                            # Punkte ● der Klappliste (_mark_categories)
         self.category.currentIndexChanged.connect(self._refresh_properties)
         right_layout.addWidget(self.category)
+        # „← Overview“ (UX A9): zurück zum Leerzustand bzw. zum gewählten Objekt
+        self.overview_back = QPushButton()
+        self.overview_back.setFlat(True)
+        self.overview_back.setCursor(Qt.PointingHandCursor)
+        self.overview_back.setStyleSheet("QPushButton { text-align: left; padding: 2px 0; color: #63BFCF; }")
+        self.overview_back.setToolTip(tr("Back to the overview of all settings, or to the selected object"))
+        self.overview_back.clicked.connect(lambda: self.category.setCurrentIndex(self.category.findData("object")))
+        self.overview_back.hide()
+        right_layout.addWidget(self.overview_back)
         self.scope_hint = QLabel(tr("Italic: default/inherited. An empty field removes the setting."))
         self.scope_hint.setWordWrap(True)
         right_layout.addWidget(self.scope_hint)
+        self.overview = Uebersicht()                     # Leerzustand: alle Einstellungen auf einen Blick (UX A9)
+        self.overview.linkActivated.connect(lambda key: self.category.setCurrentIndex(self.category.findData(key)))
+        self.overview.hide()
+        right_layout.addWidget(self.overview)
         self.section_choice = QComboBox()
         self.section_choice.setToolTip(tr('Which entry of the list is shown and edited below.'))
         self.section_choice.currentIndexChanged.connect(self._refresh_properties)
@@ -1194,6 +1423,20 @@ class MainWindow(QMainWindow):
         self.properties = PropertyTable()
         self.properties.cellChanged.connect(lambda row, col: self.apply_properties() if col == 1 else None)
         right_layout.addWidget(self.properties, 1)
+        # UX A10 (2.12.2026): Feinabstimmung unter den Grundwerten ein- und ausklappen (wie „Advanced“ im Baudialog)
+        self.fine_toggle = QPushButton()
+        self.fine_toggle.setFlat(True)
+        self.fine_toggle.setCursor(Qt.PointingHandCursor)
+        self.fine_toggle.setStyleSheet("QPushButton { text-align: left; padding: 2px 0; color: #63BFCF; }")
+        self.fine_toggle.setToolTip(tr("Show or hide the fine-tuning settings; most tracks do not need them."))
+        self.fine_toggle.clicked.connect(self._toggle_fine)
+        self.fine_toggle.hide()
+        right_layout.addWidget(self.fine_toggle)
+        self._fein_offen, self._fein = set(), (None, [])
+        from .aussehen_ui import LookPanel
+        self.look_panel = LookPanel(self.document)              # Kategorie „Look and identity“ (UX A7, 2.12.2026)
+        self.look_panel.hide()
+        right_layout.addWidget(self.look_panel)
         # I8-4: Abstand der Boxengasse mit der Maus formen (boxengasse.verlauf)
         self.pit_gap = PitGapView()
         self.pit_gap.profile_changed.connect(self.apply_pit_gap)
@@ -1214,14 +1457,25 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(self.scale_button)
         self.camera_auto_button = QPushButton(tr("Calculate cameras automatically"))
         self.camera_auto_button.setToolTip(tr("New layout for the current track: trigger zones before the corners, "
-                                              "their cameras behind them on the outside of the corner. Ctrl+Z undoes it."))
+                                              "their cameras behind them on the outside of the corner, at bridges "
+                                              "high cameras that show both levels. Ctrl+Z undoes it."))
         self.camera_auto_button.clicked.connect(self.camera_auto)
         right_layout.addWidget(self.camera_auto_button)
         self.camera_reset_button = QPushButton(tr("Discard camera changes"))
-        self.camera_reset_button.setToolTip(tr("Back to the carrier's cameras moved to this track (no automatic and "
+        self.camera_reset_button.setToolTip(tr("Back to the base package's cameras moved to this track (no automatic and "
                                                "no manual positions)."))
         self.camera_reset_button.clicked.connect(self.camera_reset)
         right_layout.addWidget(self.camera_reset_button)
+        # UX P5: Ziellinie am Stationscursor statt Koordinaten „[X,Z]“ tippen
+        self.finish_cursor_button = QPushButton(tr("Finish line at the station cursor"))
+        self.finish_cursor_button.setToolTip(tr("Puts the finish line where the station cursor is: click the track in "
+                                                "the map or in a profile first. Ctrl+Z undoes it."))
+        self.finish_cursor_button.clicked.connect(self.finish_at_cursor)
+        right_layout.addWidget(self.finish_cursor_button)
+        self.finish_clear_button = QPushButton(tr("Remove fixed finish point"))
+        self.finish_clear_button.setToolTip(tr("Use the distance from the input origin again. Ctrl+Z undoes it."))
+        self.finish_clear_button.clicked.connect(self.finish_clear)
+        right_layout.addWidget(self.finish_clear_button)
         self.right_layout, self.right_stretch = right_layout, right_layout.count()
         right_layout.addStretch(0)                  # hält alles oben, solange die Tabelle ausgeblendet ist
         # Rechte Spalte scrollt, statt Auswahl/Gelände/Eigenschaften unter ihre Mindesthöhe zu quetschen (I8-9, Issue #8:
@@ -1230,7 +1484,10 @@ class MainWindow(QMainWindow):
         right_scroll.setWidget(right)
         right_scroll.setWidgetResizable(True)
         right_scroll.setFrameShape(QFrame.NoFrame)
-        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # waagerecht nur bei Bedarf (UX L14, 2.12.2026): im schmalen Fenster (halbe Bildschirmbreite) drückt der Splitter
+        # die Spalte unter ihre 300 px, ohne Rollbalken waren Text und Klappliste dann unsichtbar abgeschnitten. Eine
+        # feste Mindestbreite der Spalte machte das Fenster für 1366 px bei 125 % zu breit.
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         right.setMinimumWidth(300)
         horizontal = QSplitter()
         horizontal.addWidget(left)
@@ -1239,6 +1496,10 @@ class MainWindow(QMainWindow):
         horizontal.setSizes([240, 840, 360])
         horizontal.setStretchFactor(1, 1)
         self.horizontal_split, self.left_panel, self.right_panel = horizontal, left, right_scroll
+        # UX L17 (3.12.2026): Beim Verkleinern klappte Qt den unteren Bereich auf 0 zu, gespeichert als „635, 0“;
+        # danach fehlten Profile und Prüfliste dauerhaft. Unten nie zuklappen; die Karte darf es (Strg+M).
+        center.setCollapsible(1, False)
+        horizontal.splitterMoved.connect(lambda *args: self._anteile_merken())
         for splitter in (horizontal, center, self.karten_split):
             splitter.splitterMoved.connect(lambda *args: self._save_layout())
         content = QWidget()
@@ -1275,7 +1536,7 @@ class MainWindow(QMainWindow):
         self.welcome.chosen.connect(self._welcome_choice)
         self.map.installEventFilter(self)
         self.setCentralWidget(content)
-        self.status_label = QLabel()
+        self.status_label = StatusZeile()
         self.status_label.setWordWrap(True)
         self.status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.statusBar().addWidget(self.status_label, 1)
@@ -1308,6 +1569,7 @@ class MainWindow(QMainWindow):
         self.map.camera_moved.connect(self._camera_moved)
         self.map.zone_restore.connect(self._update_zone_overlay)
         self.map.turn_clicked.connect(self.show_turn)
+        self.map.issue_clicked.connect(self.select_issue)
         self.curve_table.cellDoubleClicked.connect(lambda row, column: self._curve_clicked(row, column, zoom=True))
         self.mode_hint = QLabel()
         self.mode_hint.setToolTip(tr("Active tool (V: select, P: points)"))
@@ -1366,7 +1628,9 @@ class MainWindow(QMainWindow):
         panel = self.welcome
         size = panel.sizeHint()
         width = min(max(size.width(), 560), self.map.width() - 40)
-        height = min(size.height(), self.map.height() - 40)
+        # Höhe für diese Breite: sizeHint kennt keine umbrechenden Zeilen, sie wurden abgeschnitten (UX L4)
+        need = panel.layout().totalHeightForWidth(width) if panel.layout().hasHeightForWidth() else size.height()
+        height = min(max(size.height(), need), self.map.height() - 40)
         panel.setGeometry(max(20, (self.map.width() - width) // 2), max(20, (self.map.height() - height) // 2),
                           width, height)
 
@@ -1382,6 +1646,14 @@ class MainWindow(QMainWindow):
             self._place_welcome()
             self.welcome.raise_()
         self.welcome.setVisible(show)
+
+    def _entwurf_text(self):
+        """Statuszeile einer offenen Runde (UX T13, 3.12.2026): ohne Punkte ein Einstieg, sonst was fehlt."""
+        if self.document.ml.get("art", "kontrollpunkte") == "kontrollpunkte" and not self.document.points:
+            if self.map.mode in ("punkte", "nachzeichnen"):
+                return tr("New track · click into the map to set the first point")
+            return tr("New track · choose above how to start")
+        return tr("Lap not closed yet · close it (at least four points) to see the track")
 
     def _welcome_choice(self, key):
         if key.startswith("zuletzt:"):
@@ -1399,7 +1671,7 @@ class MainWindow(QMainWindow):
         elif key == "beispiel":
             try:
                 root = toolkit_path(self.document.project.manifest.get("werkzeugkasten"))
-                self.load_project(root / "strecke" / "beispiele" / "teststrecke.json")
+                self.load_project(root / "strecke" / "beispiele" / "teststrecke.json", shift=EXAMPLE_OFFSET)
             except (ValueError, OSError) as error:
                 self.error(tr("Example not found: {error}", error=error))
 
@@ -1428,10 +1700,16 @@ class MainWindow(QMainWindow):
         p = self.document.project
         unsaved = not self.document.undo.isClean() or not p.folder
         name = p.raw.get("name", tr("Track"))
-        self.setWindowTitle(f"{name}{' *' if unsaved else ''} – Mapeditor" + (tr(" (read-only)") if p.readonly else ""))
+        # UX V8: „*“ nur bei Änderungen; ein frisches, unberührtes Projekt ist nicht „geändert“ (Statuszeile: not saved yet)
+        stern = " *" if not self.document.undo.isClean() else ""
+        self.setWindowTitle(f"{name}{stern} – Mapeditor" + (tr(" (read-only)") if p.readonly else ""))
         state = ("<span style='color:#D6A94A'>● " + tr("unsaved changes") + "</span>" if unsaved and p.folder else
                  "<span style='color:#D6A94A'>● " + tr("not saved yet") + "</span>" if unsaved else
                  "<span style='color:#5BD08A'>● " + tr("saved") + "</span>")
+        sicherung = getattr(self, "_sicherung_zeit", None)
+        if sicherung and unsaved and p.folder and not self.document.undo.isClean():
+            state += ("<span style='color:#8D9BA9'>&nbsp;" + tr("(recovery copy {time})", time=sicherung)
+                      + "</span>")
         ordner = str(p.folder) if p.folder else ""
         if len(ordner) > 40:                 # Statusleiste: lange Pfade gekürzt, der volle steht im Tooltip
             teile = Path(ordner).parts
@@ -1535,10 +1813,13 @@ class MainWindow(QMainWindow):
                     measure += tr(" · height {hoehe_ende}", hoehe_ende=zahl(segment['hoehe_ende'], 1))
                 if isinstance(segment.get("querneigung_grad"), (int, float)) and abs(segment["querneigung_grad"]) >= .05:
                     measure += f" · ∠ {zahl(abs(segment['querneigung_grad']), 1)}°"
-                title = segment.get("name") or kinds.get(kind, kind)
+                name = segment.get("name")
                 where = self._object_place(i).strip(" ·")
-                self.objects.addItem(f"{i + 1:02}  {title}{'  ·  ' + where if where else ''}\n      "
-                                     f"{kinds.get(kind, kind) + ' · ' if segment.get('name') else ''}{measure}")
+                text = (f"{i + 1:02}  " + (f"{name}  ·  " if name else "") + f"{kinds.get(kind, kind)} · {measure}"
+                        + (f"  ·  {where}" if where else ""))
+                item = QListWidgetItem(text)                 # eine Zeile (UX L6); der Tooltip zeigt alles
+                item.setToolTip(text)
+                self.objects.addItem(item)
         self._sync_list_selection()
         state = tr("Lap closed") if self.document.project.closed else tr("Lap open")
         what = {"kontrollpunkte": tr("Control points"), "segmente": tr("Segments")}.get(art, art)
@@ -1550,6 +1831,7 @@ class MainWindow(QMainWindow):
         editable = art in ("segmente", "kontrollpunkte") and not readonly
         reason = tr("Unknown project version: read-only.") if readonly else tr("CSV geometry is read-only.")
         self.add_button.setText(tr("+ Straight") if art == "segmente" else tr("+ Point"))
+        self._object_buttons_layout(art)
         if hasattr(self, "close_action"):
             self._update_close_action(art, editable, reason)
         for button in (self.add_button, self.remove_button):
@@ -1558,7 +1840,7 @@ class MainWindow(QMainWindow):
                                                                                                                              "Ctrl+Z undoes.")))
         for i, button in enumerate(self.segment_buttons):
             button.setVisible(art == "segmente")
-            button.setEnabled(editable and (i in (0, 3) or self.document.selected >= 0))
+            button.setEnabled(editable and (i == 0 or self.document.selected >= 0))
             button.setToolTip(reason if readonly else tr("Select a segment first.") if not button.isEnabled() else tr(("Takes effect immediately; "
                                                                                                                           "Ctrl+Z undoes.")))
         self._update_gap_button()
@@ -1611,8 +1893,7 @@ class MainWindow(QMainWindow):
         editable = not self.document.project.readonly and self.document.ml.get("art") in ("segmente", "kontrollpunkte")
         self.remove_button.setEnabled(editable and index >= 0)
         self.remove_button.setToolTip(tr("Takes effect immediately; Ctrl+Z undoes.") if self.remove_button.isEnabled() else tr("Select an object first."))
-        for i in (1, 2):
-            button = self.segment_buttons[i]
+        for button in (self.split_button,):
             button.setEnabled(editable and index >= 0)
             button.setToolTip(tr("Takes effect immediately; Ctrl+Z undoes.") if button.isEnabled() else tr("Select a segment first."))
         self._group_status()
@@ -1629,9 +1910,14 @@ class MainWindow(QMainWindow):
         defaults = self.defaults.get(category, {})
         values = raw.get(category, {})
         keys = list(defaults)
+        autos = build_grid(self.document.project.manifest)              # Raster des Baus (UX A11)
         if category == "boxengasse":
             defaults = dict(defaults)
             defaults["pit_exit_boundary_m"] = self._pit_settings()["pit_exit_boundary_m"]
+            if autos == 26:
+                defaults["boxen"] = 13
+        if category == "startaufstellung" and autos == 26:
+            defaults = dict(defaults, anzahl=26)
         if category == "object":
             index = self.document.selected
             if len(self.document.selected_indices) > 1:
@@ -1651,7 +1937,9 @@ class MainWindow(QMainWindow):
                 shape_keys = {"gerade": ["laenge"], "bogen": ["radius", "winkel", "richtung"] if values.get("winkel") is not None else ["radius", "laenge", "richtung"], "klothoide": ["laenge", "richtung", "radius_anfang", "radius_ende"]}
                 keys = ["typ", "name"] + shape_keys.get(values.get("typ"), []) + ["hoehe_ende", "steigung_prozent"] + self._width_keys(values)
                 if values.get("typ") != "klothoide":
-                    keys.append("uebergang")
+                    # UX P5 (2.12.2026): Auswahl auto/an/aus und Länge statt Mischfeld „ja/nein/Länge“
+                    keys += ["uebergang.art", "uebergang.laenge_m"]
+                    values["uebergang.art"], values["uebergang.laenge_m"] = transition_fields(values.get("uebergang"))
             else:
                 values, keys = {}, []
             if keys and len(self.document.selected_indices) <= 1:
@@ -1659,7 +1947,8 @@ class MainWindow(QMainWindow):
                     keys.append("querneigung_grad")
                 values["asymmetrisch"] = True if "breite_links" in keys else None
                 halves = self._current_halves(index)               # Breite hier (auch aus Profilabschnitten)
-                defaults = dict(defaults, asymmetrisch=False, breite=round(sum(halves), 2) if halves else None)
+                defaults = dict(defaults, asymmetrisch=False, breite=round(sum(halves), 2) if halves else None,
+                                **{"uebergang.art": "auto"})
         elif category == "mittellinie":
             keys = ["abtastung_m", "approximation_m", "glaettung_m", "hoehen_glaettung_m", "hoehe_monoton", "schliessen",
                     "max_schliessfehler_m"]
@@ -1681,6 +1970,8 @@ class MainWindow(QMainWindow):
             keys, values, defaults = self._camera_properties(raw)
         elif category == "kurven_einzeln":
             keys, values, defaults = self._corner_properties(raw)
+        elif category == "bruecken_einzeln":
+            keys, values, defaults = self._bridge_properties(raw)
         elif category in LISTS:
             spec = LISTS[category]
             items = self._list_items(raw, category)
@@ -1699,16 +1990,23 @@ class MainWindow(QMainWindow):
         if not keys and isinstance(values, dict) and category not in ("object", "start") and category not in LISTS:
             keys = list(values)
         for key in keys:
-            if key in ("art", "abschnitte", "csv_achsen", "umkehren", "zonen"):
+            if key in ("art", "abschnitte", "csv_achsen", "umkehren", "zonen") or key in HIDDEN_FIELDS.get(category, ()):
                 continue
             if isinstance(defaults.get(key), dict):
                 continue
             entries.append((key, values.get(key), defaults.get(key), LABELS.get(key, key)))
+        entries, fein = split_basic(category, entries)                  # UX A10: Grundwerte oben
         self.properties.populate(entries, self.document.project.readonly, category)
+        self._show_fine_rows(category, fein)
         listed = category in LISTS
-        self.section_choice.setVisible(listed or category in ("kameras", "kurven_einzeln"))
+        self.section_choice.setVisible(listed or category in ("kameras", "kurven_einzeln", "bruecken_einzeln"))
         self.scale_button.setVisible(category == "fahrbahn")
         self._update_pit_gap(category)
+        punkt = (raw.get("start_ziel") or {}).get("punkt") if isinstance(raw.get("start_ziel"), dict) else None
+        self.finish_cursor_button.setVisible(category == "start_ziel")
+        self.finish_cursor_button.setEnabled(not self.document.project.readonly and bool(self.preview))
+        self.finish_clear_button.setVisible(category == "start_ziel" and bool(punkt))
+        self.finish_clear_button.setEnabled(not self.document.project.readonly)
         for button in (self.camera_auto_button, self.camera_reset_button):
             button.setVisible(category == "kameras")
             button.setEnabled(not self.document.project.readonly and self.camera_lage is not None and bool(self.preview))
@@ -1734,14 +2032,33 @@ class MainWindow(QMainWindow):
                     else tr("Whole track: drag on the map = move, round handle = rotate.") if self.document.rotatable() == "strecke"
                     else tr("Group move: first convert to control points."))
             elif self.document.selected < 0:
-                text = tr("Nothing selected – click an object in the map or list.")
+                text = tr("Nothing selected – click an object in the map or list, or choose what to set up:")
         if category == "sections":
             text += tr(" Metres from the input origin; where sections overlap, the later one wins.")
         if category == "boxengasse":
             text += tr(" Left/right apply in driving direction.")
+            if autos == 26:
+                text += " " + tr("With 26 cars the build places 13 pit boxes.")
+        if category == "boxengasse" and self.pit_gap.isVisible():
+            text += " " + tr("The shape along the pit lane is set in the diagram below (double-click adds a point).")
+        if category == "start_ziel":
+            if punkt:
+                text += " " + tr("Finish line fixed at X {x} · Z {z}; the distance from the input origin is not used.",
+                                 x=zahl(punkt[0], 1), z=zahl(punkt[1], 1))
+            else:
+                text += " " + tr("Or click the track to put the station cursor there and use the button below.")
+        if category == "startaufstellung":
+            eigene_zahl = (raw.get("startaufstellung") or {}).get("anzahl")
+            text += " " + tr("Slots for {cars} cars (Build → Grid); Count follows the grid unless you set your own.",
+                             cars=autos)
+            if autos == 26 and eigene_zahl not in (None, 26):
+                text += " " + tr("With 26 cars the build always places 26 slots.")
+            elif isinstance(eigene_zahl, (int, float)) and not isinstance(eigene_zahl, bool) and eigene_zahl < autos:
+                text += " " + tr("Your count {n} is less than {cars} cars: the build adds the missing slots straight "
+                                 "behind the last one, without check SA-01.", n=int(eigene_zahl), cars=autos)
         if category == "ideallinie":
-            text = (tr("Racing line of the generator (driving line, braking lines, AI profile). Default since "
-                       "25.10.2026: iterative with fine back-projection and minimum-time refinement. Italic = default."))
+            text = (tr("Racing line of the generator (driving line, braking lines, AI profile). The default works "
+                       "iteratively with fine back-projection and minimum-time refinement. Italic = default."))
         if category == "bremsmarker":
             text = (tr("Distance boards (50/100/150/200/250 m) before corners with heavy braking, on the side of the "
                        "racing line. 50 and 100 m from the minimum speed loss, each further 50 m board for 50 km/h "
@@ -1753,19 +2070,39 @@ class MainWindow(QMainWindow):
             text = self._camera_hint()
         if category == "kurven_einzeln":
             text = self._corner_hint()
+        if category == "bruecken_einzeln":
+            text = self._bridge_hint()
         if category == "start" and ml.get("art") != "segmente":
             # I8-9 (Issue #8): bisher leere Tabelle ohne Erklärung bei Kontrollpunkt-Strecken
             text = tr("Segment start only applies to tracks made of segments (start point and direction of the first "
                       "segment). A track of control points starts at its points: move them on the map. The finish "
                       "line is set under Start / finish.")
+        look = category == "aussehen" and hasattr(self, "look_panel")
+        if hasattr(self, "look_panel"):
+            self.look_panel.setVisible(look)
+        if look:
+            self.look_panel.load()
+            text = tr("How the track looks and is named in the game. Every build uses these values, the game look of "
+                      "the 3D view shows the surface. Ctrl+Z undoes.")
         if category == "xmode_zonen":
-            text = (tr("Straight Mode (2026 aero) – custom zones replace the carrier zones. Metres from the finish; "
+            text = (tr("Straight Mode (2026 aero) – custom zones replace the base package zones. Metres from the finish; "
                        "crossing the finish line is allowed. Partial zone as in the originals (default 60 m after the "
                        "start). New zone at the station cursor; drag the squares on the map."))
         self.scope_hint.setText(text)
+        # Übersicht im Leerzustand, Punkte ● in der Klappliste, „← Overview“ (UX A9/P1, 2.12.2026)
+        from .uebersicht_ui import eigene_werte
+        eigene = eigene_werte(raw, self.document.project.manifest)
+        leer = (category == "object" and self.document.selected < 0 and len(self.document.selected_indices) <= 1)
+        self.overview.setVisible(leer)
+        if leer:
+            self.overview.zeigen(eigene, ohne=() if ml.get("art") == "segmente" else ("start",))
+        self.overview_back.setVisible(category != "object")
+        self.overview_back.setText(tr("← Overview") if self.document.selected < 0 else tr("← Selected object"))
+        self._mark_categories(eigene)
         filled = self.properties.rowCount() > 0                         # leere Tabelle zeigt nichts Nützliches
         self.properties.setVisible(filled)
-        self.right_layout.setStretch(self.right_stretch, 0 if filled else 1)
+        self.right_layout.setStretch(self.right_stretch, 1)    # Rest der Spalte unten frei (Tabelle wächst nicht mehr)
+        self.properties.updateGeometry()
         self._refresh_bank_panel()
         self._update_zone_overlay()
         if category == "kameras" and getattr(self, "_kategorie_vorher", None) != "kameras":
@@ -1776,6 +2113,74 @@ class MainWindow(QMainWindow):
         if hasattr(self, "map") and self.map.highlight != highlight:
             self.map.highlight = highlight
             self.map.viewport().update()
+
+    def _show_fine_rows(self, category, fein):
+        """Feinabstimmung ein-/ausklappen (UX A10): die Zeilen bleiben in der Tabelle (Reihenfolge wie ``entries``)."""
+        self._fein = (category, list(fein))
+        offen = category in self._fein_offen
+        for row in range(self.properties.rowCount()):
+            self.properties.setRowHidden(row, row in fein and not offen)
+        self.fine_toggle.setVisible(bool(fein))
+        # Höhe folgt den sichtbaren Zeilen (höchstens MAX_HOEHE); nicht stauchen, lieber rollt die rechte Spalte
+        self.properties.setMinimumHeight(self.properties.sizeHint().height())
+        self.properties.updateGeometry()
+        if not fein:
+            return
+        eigene = sum(1 for row in fein if self.properties.entries[row][1] is not None)
+        if offen:
+            self.fine_toggle.setText(tr("▾ Hide fine tuning"))
+        else:
+            text = trn(len(fein), "▸ Fine tuning · {n} more field", "▸ Fine tuning · {n} more fields")
+            if eigene:
+                text += " · " + trn(eigene, "{n} with your own value", "{n} with your own values")
+            self.fine_toggle.setText(text)
+
+    def _toggle_fine(self):
+        category, fein = self._fein
+        if category is not None:
+            self._fein_offen ^= {category}
+            self._show_fine_rows(category, fein)
+
+    def finish_at_cursor(self):
+        """Ziellinie an den Stationscursor (UX P5): ``start_ziel.punkt`` = Lage der Mittellinie dort."""
+        preview = self.preview
+        if not preview or not preview.get("s") or self.preview_revision != self.document.revision:
+            self.status_label.setText(tr("The finish line needs an up-to-date preview (Ctrl+Enter)."))
+            return
+        station = float(self.map.station or 0.0) % float(preview["length"])
+        i = min(range(len(preview["s"])), key=lambda i: abs(preview["s"][i] - station))
+        x, z = round(float(preview["pos"][i][0]), 1), round(float(preview["pos"][i][2]), 1)
+        self.document.edit(tr("Move finish line"),
+                           lambda raw, meta: raw.setdefault("start_ziel", {}).__setitem__("punkt", [x, z]))
+
+    def finish_clear(self):
+        """Festen Zielpunkt entfernen: wieder die Strecke ab Eingabeursprung (``start_ziel.s``)."""
+        self.document.edit(tr("Move finish line"), lambda raw, meta: (raw.get("start_ziel") or {}).pop("punkt", None))
+
+    def _object_buttons_layout(self, art):
+        """Knöpfe der Objektliste anordnen (UX L6): Segmente 2 × 2 (+ Gerade, + Bogen / Teilen, Löschen),
+        Kontrollpunkte eine Zeile (+ Punkt, Löschen)."""
+        lage = ((self.add_button, 0, 0), (self.arc_button, 0, 1), (self.split_button, 1, 0), (self.remove_button, 1, 1)) \
+            if art == "segmente" else ((self.add_button, 0, 0), (self.remove_button, 0, 1))
+        if getattr(self, "_knopf_lage", None) == art:
+            return
+        self._knopf_lage = art
+        for button, zeile, spalte in lage:
+            self.object_buttons.addWidget(button, zeile, spalte)
+        for button in (self.arc_button, self.split_button):
+            button.setVisible(art == "segmente")
+
+    def _mark_categories(self, eigene):
+        """Punkt ● vor Kategorien mit eigenen Werten in der Klappliste (UX P1); nur bei Änderung neu setzen."""
+        if self._markiert == eigene:
+            return
+        from .uebersicht_ui import punkt_symbol
+        self._markiert = set(eigene)
+        an, aus = punkt_symbol(True), punkt_symbol(False)
+        for i in range(self.category.count()):
+            key = self.category.itemData(i)
+            if key:
+                self.category.setItemIcon(i, an if key in eigene else aus)
 
     # ------------------------------------------------------------------ Höhenprofil bearbeiten
     def _input_geometry(self):
@@ -2076,6 +2481,8 @@ class MainWindow(QMainWindow):
     def apply_properties(self):
         try:
             changes = self.properties.changes()
+            if not changes:
+                return                                 # nichts geändert (z. B. nur das Häkchen nachgeführt, UX P7)
             category = self.category.currentData()
             index = self.document.selected
             section = self.section_choice.currentIndex()
@@ -2110,13 +2517,24 @@ class MainWindow(QMainWindow):
                     else:
                         if "typ" in changes and changes["typ"] != ml["segmente"][index].get("typ"):
                             self.document.change_type(ml["segmente"][index], changes["typ"])
-                        self.update_fields(ml["segmente"][index], fields)
+                        segment = ml["segmente"][index]
+                        if "uebergang.art" in fields or "uebergang.laenge_m" in fields:
+                            art_alt, laenge_alt = transition_fields(segment.get("uebergang"))
+                            wert = transition_value(fields.pop("uebergang.art", art_alt),
+                                                    fields.pop("uebergang.laenge_m", laenge_alt))
+                            if wert is None:
+                                segment.pop("uebergang", None)
+                            else:
+                                segment["uebergang"] = wert
+                        self.update_fields(segment, fields)
                         if "asymmetrisch" in changes:
                             self._set_asymmetric(raw, ml["segmente"][index], bool(changes["asymmetrisch"]), halves)
                 elif category == "kameras":
                     self._apply_camera_changes(raw, section, changes)
                 elif category == "kurven_einzeln":
                     self._apply_corner_changes(raw, section, changes)
+                elif category == "bruecken_einzeln":
+                    self._apply_bridge_changes(raw, section, changes)
                 elif category in LISTS:
                     self.update_fields(self._list_items(raw, category, create=True)[section], changes)
                 elif category == "start":
@@ -2372,7 +2790,7 @@ class MainWindow(QMainWindow):
             return
         if self.camera_job is not None or not Path(path).is_file():
             if not Path(path).is_file():
-                self.camera_error = tr("Carrier package missing: {carrier}", carrier=path)
+                self.camera_error = tr("Base package missing: {carrier}", carrier=path)
             return
         self.camera_error = None
         self.camera_job = ProcessJob(self)
@@ -2519,7 +2937,7 @@ class MainWindow(QMainWindow):
         s = self.section_choice.currentIndex()
         if not groups:
             return tr("The corners appear here after the racing line check (Check, or automatic racing line under "
-                      "Display). Each corner can then get its own kerbs, gravel bed, distance boards and AI speed.")
+                      "View → Automation). Each corner can then get its own kerbs, gravel bed, distance boards and AI speed.")
         if not 0 <= s < len(groups):
             return ""
         g = groups[s]
@@ -2534,6 +2952,101 @@ class MainWindow(QMainWindow):
         if g["tafeln"]:
             text += tr(" · boards {tafeln}", tafeln="/".join(str(m) for m in g["tafeln"]))
         return text + "\n" + tr("Settings for this corner only, italic = automatic. ● in the list = own settings.")
+
+    # ------------------------------------------------------------------ Brücken einzeln (bruecke.einzeln)
+    BRIDGE_FIELDS = ("name", "dicke_m", "lichte_hoehe_m", "schulter_m", "verjuengung", "boeschung_grad")
+    #: wie strecke.kreuzung.EINZELN_RADIUS_M: ein Eintrag gilt für die Kreuzung höchstens so weit von x/z
+    BRIDGE_RADIUS_M = 60.0
+
+    def _bridge_list(self):
+        """Kreuzungen der Vorschau (B1 … nach der Lage der unteren Durchfahrt)."""
+        return sorted((self.preview or {}).get("bridges") or [], key=lambda b: b["s_lower"])
+
+    def _bridge_entry(self, raw, bridge):
+        """Index des Eintrags in bruecke.einzeln, der zur Kreuzung gehört (nächster innerhalb 60 m), oder None."""
+        best, beste = None, self.BRIDGE_RADIUS_M
+        x, z = bridge["position"]
+        for i, e in enumerate(((raw.get("bruecke") or {}).get("einzeln")) or []):
+            try:
+                d = math.hypot(float(e["x"]) - x, float(e["z"]) - z)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if d <= beste:
+                best, beste = i, d
+        return best
+
+    def _bridge_defaults(self, raw):
+        """Allgemeine Brückenwerte (Kategorie Brücken bzw. Standard)."""
+        basis = dict(self.defaults.get("bruecke") or {})
+        basis.update({k: v for k, v in (raw.get("bruecke") or {}).items() if k != "einzeln" and v is not None})
+        return dict({"name": ""}, **{k: basis.get(k) for k in self.BRIDGE_FIELDS[1:]})
+
+    def _bridge_properties(self, raw):
+        """(Schlüssel, Werte, Standard) für die Kategorie Brücken einzeln: ein Eintrag je Kreuzung."""
+        self.bridge_groups = self._bridge_list()
+        titles = []
+        for nr, b in enumerate(self.bridge_groups, 1):
+            i = self._bridge_entry(raw, b)
+            name = (raw["bruecke"]["einzeln"][i].get("name") if i is not None else None) or ""
+            titles.append("B%d" % nr + (" · " + name if name else "")
+                          + " · %s / %s" % (zahl(b["s_lower"], 0, "m"), zahl(b["s_upper"], 0, "m"))
+                          + " · " + zahl(b["gap"], 1, "m") + ("" if b.get("ok", True) else " ⚠")
+                          + (" ●" if i is not None else ""))
+        previous = self.section_choice.currentIndex()
+        if [self.section_choice.itemText(i) for i in range(self.section_choice.count())] != titles:
+            self.section_choice.blockSignals(True)
+            self.section_choice.clear()
+            self.section_choice.addItems(titles)
+            self.section_choice.setCurrentIndex(max(0, min(previous, len(titles) - 1)))
+            self.section_choice.blockSignals(False)
+        s = self.section_choice.currentIndex()
+        if not 0 <= s < len(self.bridge_groups):
+            return [], {}, {}
+        i = self._bridge_entry(raw, self.bridge_groups[s])
+        e = raw["bruecke"]["einzeln"][i] if i is not None else {}
+        keys = list(self.BRIDGE_FIELDS)
+        return keys, {k: e.get(k) for k in keys}, self._bridge_defaults(raw)
+
+    def _apply_bridge_changes(self, raw, section, changes):
+        """Änderungen der gewählten Brücke in bruecke.einzeln schreiben; Werte gleich der Vorgabe fallen weg, leere
+        Einträge auch."""
+        bridge = self.bridge_groups[section]
+        standard = self._bridge_defaults(raw)
+        block = raw.setdefault("bruecke", {})
+        liste = block.setdefault("einzeln", [])
+        i = self._bridge_entry(raw, bridge)
+        if i is None:
+            liste.append({})
+            i = len(liste) - 1
+        e = liste[i]
+        e["x"], e["z"] = round(float(bridge["position"][0]), 1), round(float(bridge["position"][1]), 1)
+        for key, value in changes.items():
+            if value is None or value == "" or value == standard.get(key):
+                e.pop(key, None)
+            else:
+                e[key] = value
+        if set(e) <= {"x", "z"}:
+            liste.pop(i)
+        if not liste:
+            block.pop("einzeln", None)
+            if not block:
+                raw.pop("bruecke", None)
+
+    def _bridge_hint(self):
+        groups = getattr(self, "bridge_groups", None) or []
+        s = self.section_choice.currentIndex()
+        if not groups:
+            return tr("The bridges appear here once the track crosses itself (preview). Each bridge can then get its "
+                      "own deck, clearance, barrier distance, taper and abutment slope.")
+        if not 0 <= s < len(groups):
+            return ""
+        b = groups[s]
+        text = tr("B{nr} · lower pass {unten} · upper pass {oben} · {winkel}° · {abstand} apart, needs {noetig}",
+                  nr=s + 1, unten=zahl(b["s_lower"], 0, "m"), oben=zahl(b["s_upper"], 0, "m"),
+                  winkel="%.0f" % b.get("angle", 0.0), abstand=zahl(b["gap"], 1, "m"),
+                  noetig=zahl(b.get("needed", 0.0), 1, "m"))
+        return text + "\n" + tr("Settings for this bridge only, italic = value of the category Bridges. ● in the list "
+                                "= own settings.")
 
     def _camera_properties(self, raw):
         """(Schlüssel, Werte, Standard) für die Kategorie Kameras: Eintrag 0 = alle, danach je Gruppe."""
@@ -2591,7 +3104,7 @@ class MainWindow(QMainWindow):
         if self.camera_error:
             return tr("Cameras not available: {error}", error=self.camera_error)
         if self.camera_lage is None:
-            return tr("Loading the carrier's cameras …")
+            return tr("Loading the base package's cameras …")
         return tr("Trigger zones (bars across the track) switch the replay to the cameras (diamonds) linked by dotted "
                   "lines. Tool “Cameras” (K): drag a diamond to move that camera, drag a bar to move its zone along the "
                   "track. “Calculate cameras automatically” lays them out anew for this track. Per group: switch off, "
@@ -2600,7 +3113,7 @@ class MainWindow(QMainWindow):
     def camera_auto(self):
         """„Kameras automatisch berechnen“: neue Lage für die aktuelle Strecke, ein Schritt im Verlauf."""
         if self.camera_lage is None or not self.preview:
-            self.status_label.setText(tr("Cameras need the preview and the carrier's cameras first."))
+            self.status_label.setText(tr("Cameras need the preview and the base package's cameras first."))
             return
         objekte = camera_auto(self.camera_lage, self.preview, self.document.project.manifest.get("werkzeugkasten"))
         if not objekte:
@@ -2643,7 +3156,11 @@ class MainWindow(QMainWindow):
         eintrag = {"s": round(s, 1)} if template.startswith("TriggerZone") else {"s": round(s, 1), "quer": round(quer, 1)}
 
         def operation(raw, meta):
-            raw.setdefault("kameras", {}).setdefault("objekte", {})[name] = eintrag
+            objekte = raw.setdefault("kameras", {}).setdefault("objekte", {})
+            alt = objekte.get(name) or {}
+            if "quer" in eintrag and alt.get("hoehe") is not None:    # Brückenkamera behält ihre Höhe
+                eintrag["hoehe"] = alt["hoehe"]
+            objekte[name] = eintrag
         self.document.edit(tr("Move camera") if "quer" in eintrag else tr("Move trigger zone"), operation)
         kurz = name.split("$", 1)[-1]
         self.status_label.setText(tr("{name} at {s} m from the finish · Ctrl+Z: undo", name=kurz, s=round(s)))
@@ -2763,9 +3280,15 @@ class MainWindow(QMainWindow):
             if modus == "punkte":
                 sichtbar = sichtbar and self.document.ml.get("art") == "kontrollpunkte"
             action.setVisible(sichtbar)
-        runde = "runde" in erlaubt
-        self.close_action.setVisible(runde)
-        self._trenner_runde.setVisible(runde)
+        self._runde_erlaubt = "runde" in erlaubt
+        self.close_action.setVisible(self._runde_erlaubt)
+        self._close_tool_zeigen()
+
+    def _close_tool_zeigen(self):
+        """„Close lap“ in der Leiste: nur im Bereich mit Rundenwerkzeug und nur bei offener Runde (UX E4)."""
+        sichtbar = getattr(self, "_runde_erlaubt", True) and not self.document.project.closed
+        self.close_tool.setVisible(sichtbar)
+        self._trenner_runde.setVisible(sichtbar)
 
     def set_mode(self, mode, focus=True):
         if mode == "punkte" and self.document.ml.get("art") != "kontrollpunkte":
@@ -2779,7 +3302,7 @@ class MainWindow(QMainWindow):
 
         if mode == "nachzeichnen" and (self.werkzeug_bild.vorlage is None or self.document.project.readonly):
             if focus and self.werkzeug_bild.vorlage is None and not self.document.project.readonly:
-                self.status_label.setText(tr("Tracing needs a reference image: Project → “Load reference image …” or "
+                self.status_label.setText(tr("Tracing needs a reference image: Map → “Load reference image …” or "
                                              "paste a screenshot with Ctrl+V."))
             mode = "auswahl"
         if mode == "kameras" and self.map.mode != "kameras":
@@ -2789,6 +3312,8 @@ class MainWindow(QMainWindow):
             self.bild_dock.show()
         self.map.mode = mode
         self.mode_actions[mode].setChecked(True)
+        if mode in getattr(self, "tool_menu_actions", {}):
+            self.tool_menu_actions[mode].setChecked(True)
         self.map.viewport().update()
         if focus:
             self.map.setFocus()
@@ -2801,6 +3326,7 @@ class MainWindow(QMainWindow):
             self._refresh_properties()
         self.env_panel.selection_box.setVisible(mode in ("umgebung", "streuen"))
         self.env_panel.terrain_box.setVisible(mode in ("umgebung", "streuen"))
+        self.env_panel.show_tool_tab(mode)                    # Unterreiter Modell bzw. Bepflanzen (UX L11)
         self._refresh_bank_panel()
         if mode in ("umgebung", "streuen") and focus and self.arbeitsbereich in ("strecke", "bauen"):
             self.set_workspace("umgebung")
@@ -2813,6 +3339,8 @@ class MainWindow(QMainWindow):
         if hasattr(self, "map"):
             setattr(self.map, attr, value)
             self.map.rebuild(self.preview)
+        if attr == "show_hints" and getattr(self, "ansicht_3d", None) is not None:
+            self.ansicht_3d.hinweis_zeigen(value)          # Hinweiszeile der 3D-Ansicht (UX K8)
 
     def _3d_erzeugen(self):
         """3D-Ansicht anlegen; None, wenn Qt Quick 3D fehlt (z. B. unvollständig gepackt): Meldung statt Absturz
@@ -2928,7 +3456,17 @@ class MainWindow(QMainWindow):
             return
         self._bereich_wechsel = True
         breite = self.map.viewport().width()
+        zentrum = self.map.mapToScene(self.map.viewport().rect().center())
+        vorher = getattr(self, "arbeitsbereich", None)
         try:
+            if vorher == "umgebung" and name != "umgebung" and self.map.env_model:
+                self.map.env_model = None                  # UX K14: kein „scharfes“ Modell im nächsten Bereich
+                if hasattr(self, "env_panel"):
+                    self.env_panel.blockSignals(True)
+                    try:
+                        self.env_panel.list.clearSelection()
+                    finally:
+                        self.env_panel.blockSignals(False)
             self.arbeitsbereich = name
             stand = self.bereich_stand = (arbeitsbereiche.laden(name) if self.interactive
                                           else arbeitsbereiche.vorgabe(name))
@@ -2951,6 +3489,9 @@ class MainWindow(QMainWindow):
             if self.map.mode not in arbeitsbereiche.werkzeuge(name):
                 self.set_mode("auswahl", focus=False)
             self._werkzeuge_zeigen()
+            if name == "umgebung" and self.category.currentData() == "object":
+                # „Selected object“ meint die Strecke und war hier leer (UX L12); Aussehen gehört hierher (UX A7)
+                self.category.setCurrentIndex(self.category.findData("aussehen"))
             i = arbeitsbereiche.SCHLUESSEL.index(name)
             if self.bereich_leiste.currentIndex() != i:
                 self.bereich_leiste.blockSignals(True)
@@ -2964,13 +3505,20 @@ class MainWindow(QMainWindow):
             self._results_tab_changed()
         finally:
             self._bereich_wechsel = False
-        QTimer.singleShot(0, lambda: self._karte_nach_bereich(breite))
+        QTimer.singleShot(0, lambda: self._karte_nach_bereich(breite, zentrum))
 
-    def _karte_nach_bereich(self, breite_vorher):
-        """Karte neu einpassen, wenn der Bereichswechsel ihre Breite stark verändert hat (z. B. neben der 3D-Ansicht)."""
-        breite = self.map.viewport().width()
+    def _karte_nach_bereich(self, breite_vorher, zentrum=None):
+        """Nach einem Bereichswechsel: eingepasste Karte neu einpassen; hat der Nutzer gezoomt oder verschoben, bleibt
+        die Stelle in der Mitte (UX K14, 3.12.2026: mit U war der Ausschnitt am Objekt weg)."""
+        try:
+            breite = self.map.viewport().width()
+        except RuntimeError:                          # Fenster inzwischen geschlossen oder neu aufgebaut
+            return
         if breite_vorher > 0 and abs(breite - breite_vorher) > 0.3 * breite_vorher:
-            self.map.fit_track()
+            if getattr(self.map, "_eingepasst", True) or zentrum is None:
+                self.map.fit_track()
+            else:
+                self.map.centerOn(zentrum)
 
     def _bereich_groessen(self, stand):
         groessen, anteile = stand.get("groessen") or {}, stand.get("anteile") or {}
@@ -2983,7 +3531,50 @@ class MainWindow(QMainWindow):
                 gesamt = sum(splitter.sizes()) or (self.width() if splitter.orientation() == Qt.Horizontal
                                                    else self.height())
                 sizes = arbeitsbereiche.groessen_aus_anteilen(anteile[key], gesamt)
+                if key == "horizontal" and len(sizes) == 3 and 0 < sizes[2] < RIGHT_COLUMN_MIN < sizes[1]:
+                    # UX 7a (2.12.2026): Inhalt 300 px + senkrechter Rollbalken; bei 1.366 px gab ein Viertel nur
+                    # 291 px, mit der langen Übersicht lief die Spalte dann waagerecht über
+                    sizes[1] -= RIGHT_COLUMN_MIN - sizes[2]
+                    sizes[2] = RIGHT_COLUMN_MIN
+            if key == "vertikal" and len(sizes) == 2 and self.results.isVisibleTo(self) and sizes[1] < 80:
+                # UX L17: gespeicherte Höhe 0 (zugeklappt) verwerfen, Vorgabe des Bereichs nehmen
+                gesamt = sum(sizes) or self.height()
+                sizes = arbeitsbereiche.groessen_aus_anteilen((anteile.get("vertikal") or [0.68, 0.32]), gesamt)
             splitter.setSizes(sizes)
+            if key == "horizontal":
+                self._anteile_merken(sizes)
+
+    def _anteile_merken(self, sizes=None):
+        """Anteile von Seitenleiste | Mitte | Eigenschaften (UX L15/L16): gelten beim Maximieren und Wiederherstellen
+        weiter, statt den ganzen Zuwachs der Karte zu geben bzw. sie zum schmalen Band zu machen."""
+        sizes = list(sizes if sizes is not None else self.horizontal_split.sizes())
+        gesamt = sum(sizes)
+        if len(sizes) == 3 and gesamt > 0:
+            self._h_anteile = [s / gesamt for s in sizes]
+
+    def _anteile_anwenden(self):
+        anteile = getattr(self, "_h_anteile", None)
+        if not anteile or not hasattr(self, "horizontal_split") or self._bereich_wechsel:
+            return
+        sizes = self.horizontal_split.sizes()
+        gesamt = sum(sizes)
+        if len(sizes) != 3 or gesamt <= 0:
+            return
+        neu = [int(round(a * gesamt)) for a in anteile]
+        for i, panel, minimum in ((0, self.left_panel, self.left_panel.minimumSizeHint().width()),
+                                  (2, self.right_panel, RIGHT_COLUMN_MIN)):
+            if not panel.isVisible():
+                neu[i] = 0
+            elif neu[i] < minimum:
+                neu[i] = max(minimum, sizes[i] if anteile[i] < 0.05 else minimum)
+        neu[1] = max(gesamt - neu[0] - neu[2], int(gesamt * 0.4))
+        if neu != sizes:
+            self.horizontal_split.setSizes(neu)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() > 0 and abs(event.size().width() - event.oldSize().width()) > 8:
+            QTimer.singleShot(0, self._anteile_anwenden)
 
     def _bereich_merken(self):
         if self.interactive and self.bereich_stand is not None and not self._bereich_wechsel:
@@ -3159,7 +3750,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ Fahrlinienlauf
     def current_key(self):
         project = self.document.project
-        return check_key(project.raw, project.basis, project.manifest.get("versatz", [0, 0, 0]))
+        return check_key(generator_raw(project.raw, project.manifest), project.basis,
+                         project.manifest.get("versatz", [0, 0, 0]))
 
     def _auto_analysis_toggled(self, checked):
         self.auto_analysis = checked
@@ -3205,7 +3797,7 @@ class MainWindow(QMainWindow):
             self.map.analysis_note = tr("Racing line not available: {error}", error=error)
             return
         from .ansicht3d import netz_datei
-        payload = {"task": "analyse", "raw": copy.deepcopy(self.document.project.raw),
+        payload = {"task": "analyse", "raw": generator_raw(self.document.project.raw, self.document.project.manifest),
                    "basis": str(self.document.project.basis), "toolkit": str(root),
                    "shift": self.document.project.manifest.get("versatz", [0, 0, 0]),
                    "netz_3d": str(netz_datei(key))}
@@ -3379,7 +3971,8 @@ class MainWindow(QMainWindow):
     MAP_FEATURES = {"raster": "grid", "raender": "bands", "richtung": "direction", "spielbereich": "show_frame",
                     "zonen": "show_zones", "kameras": "show_cameras", "ideallinie": "show_line", "rennbetrieb": "show_race",
                     "kurvennummern": "show_turns", "eingabepunkte": "show_points", "beschriftungen": "show_labels",
-                    "massstab": "show_scale", "kartenhinweise": "show_hints", "umgebung": "show_env"}
+                    "massstab": "show_scale", "kartenhinweise": "show_hints", "umgebung": "show_env",
+                    "pruefmarken": "show_issues"}
 
     def apply_feature(self, key, on, save=True):
         on = bool(on)
@@ -3391,7 +3984,7 @@ class MainWindow(QMainWindow):
         elif key == "eigenschaften":
             self.right_panel.setVisible(on)
         elif key == "unterer_bereich":
-            self.results.setVisible(on)
+            self._update_bottom_area()
             self._update_track_hover()
         elif key == "querneigungsfeld":
             self.bank_feature = on
@@ -3498,7 +4091,10 @@ class MainWindow(QMainWindow):
             self._sizes_before_max = sizes
             self.vertical_split.setSizes([0, total])
         else:
-            self.vertical_split.setSizes(getattr(self, "_sizes_before_max", None) or [int(total * .7), int(total * .3)])
+            vorher = getattr(self, "_sizes_before_max", None)
+            if not vorher or len(vorher) != 2 or vorher[0] < 80 or vorher[1] < 80:   # UX L17: nie zurück auf „weg“
+                vorher = [int(total * .68), int(total * .32)]
+            self.vertical_split.setSizes(vorher)
         self._save_layout()
 
     def _save_layout(self):
@@ -3526,6 +4122,8 @@ class MainWindow(QMainWindow):
             except (TypeError, ValueError):
                 sizes = []
             if len(sizes) == splitter.count() and sum(sizes) > 0:
+                if splitter is self.vertical_split and len(sizes) == 2 and sizes[1] < 80:
+                    continue                                   # UX L17: zugeklappten Stand nicht wiederherstellen
                 splitter.setSizes(sizes)
 
     # ------------------------------------------------------------------ zuletzt geöffnet, Autosicherung
@@ -3537,8 +4135,10 @@ class MainWindow(QMainWindow):
     def _fill_recent_menu(self):
         self.recent_menu.clear()
         paths = ansicht.recent_projects()
+        self.recent_menu.setToolTipsVisible(True)
         for path in paths:
-            action = self.recent_menu.addAction(str(path))
+            action = self.recent_menu.addAction(Path(path).name or str(path))     # UX T13: Name, Pfad im Tooltip
+            action.setToolTip(str(path))
             action.triggered.connect(lambda checked=False, path=path: self.load_project(path))
         if not paths:
             action = self.recent_menu.addAction(tr("(none yet)"))
@@ -3562,12 +4162,15 @@ class MainWindow(QMainWindow):
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
             tmp.replace(path)
-            self.statusBar().showMessage(tr("Saved automatically (recovery file)"), 3000)
+            # UX L20: nicht in der Statuszeile (jede Minute über dem Stand der Vorschau), sondern in der Projektzeile
+            self._sicherung_zeit = QDateTime.currentDateTime().toString("HH:mm")
+            self._title()
             return True
         except (OSError, ValueError, TypeError):
             return False
 
     def _drop_recovery(self):
+        self._sicherung_zeit = None
         path = self.recovery_path()
         if path is not None:
             try:
@@ -3665,12 +4268,13 @@ class MainWindow(QMainWindow):
             self.cross.preview = None
             self.cross.update()
             self.issues.clear()
-            self.issues.addItem(tr("Error · lap is open; create at least four points and close the lap."))
-            self.status_label.setText(tr("Open draft · input points editable · no generator preview"))
+            self.issues.addItem("✖  " + tr("The lap is open: create at least four points and close the lap."))
+            self.status_label.setText(self._entwurf_text())
         try:
             root = toolkit_path(self.document.project.manifest.get("werkzeugkasten"))
             revision = self.document.revision
-            payload = {"raw": copy.deepcopy(self.document.project.raw), "basis": str(self.document.project.basis),
+            payload = {"raw": generator_raw(self.document.project.raw, self.document.project.manifest),
+                       "basis": str(self.document.project.basis),
                        "toolkit": str(root), "closed": self.document.project.closed,
                        "shift": self.document.project.manifest.get("versatz", [0, 0, 0]),
                        "check_generator": self.check_generator}
@@ -3718,8 +4322,7 @@ class MainWindow(QMainWindow):
             if result.get("draft"):
                 self.defaults = result["defaults"]
                 self._refresh_after_edit()
-                self.status_label.setText(tr(("Open draft · input editable · generator defaults loaded · no computed "
-                                              "lap")))
+                self.status_label.setText(self._entwurf_text())
                 return
             if result.get("validation_only"):
                 self.set_issues(result["issues"], result["report"])
@@ -3776,10 +4379,91 @@ class MainWindow(QMainWindow):
         if self.job:
             self.job.cancel()
 
+    def issue_position(self, issue, preview=None):
+        """Kartenpunkt (x, z) einer Meldung oder None: Umgebungsobjekt/Geländeform, sonst Station auf der Strecke
+        (aus ``s``, Weltkoordinaten oder Station der Hauptlinie), wie ``jump_issue`` sie anspringt."""
+        if preview is None:
+            preview = self.preview if self.preview_revision == self.document.revision else self.map.input
+        location = issue.get("ort") or {}
+        if location.get("objekt"):
+            objekt = self.document.env_object(location["objekt"]) or self.document.terrain_form(location["objekt"])
+            if objekt is not None:
+                return float(objekt["x"]), float(objekt["z"])
+        station = self._issue_station(issue, preview)
+        if station is None or not preview or not preview.get("s"):
+            return None
+        i = min(range(len(preview["s"])), key=lambda i: abs(preview["s"][i] - station))
+        return float(preview["pos"][i][0]), float(preview["pos"][i][2])
+
+    def _issue_station(self, issue, preview):
+        location = issue.get("ort") or {}
+        station = issue.get("s")
+        if station is None and location.get("welt") and preview and preview.get("pos"):
+            shift = self.document.project.manifest.get("versatz", [0, 0, 0])
+            world = location["welt"]
+            i = min(range(len(preview["pos"])), key=lambda i: sum(
+                (preview["pos"][i][k] + shift[k] - world[k]) ** 2 for k in (0, 2)))
+            station = preview["s"][i]
+        if station is None and location.get("spline") == "maintrack":
+            station = location.get("station_m")
+        if station is not None and preview and preview.get("length"):
+            station %= preview["length"]
+        return station
+
+    def update_issue_marks(self, issues=None):
+        """Marker der Prüfmeldungen auf der Karte (UX M4): je Stelle einer, die schwerste Stufe zuerst, mit Anzahl."""
+        if not hasattr(self, "map"):
+            return
+        if issues is None:
+            issues = self.validation_issues + self.build_issues + self._env_issue_list(
+                self.validation_issues + self.build_issues)
+        stellen = {}
+        rang = {"Fehler": 0, "Warnung": 1, "Hinweis": 2}
+        from collections import Counter
+        from . import meldungen_ui
+        gross = Counter(meldungen_ui.gruppen_schluessel(i) for i in issues)
+        for issue in sorted(issues, key=issue_order):
+            if issue.get("level") not in rang:
+                continue
+            try:
+                punkt = self.issue_position(issue)
+            except (KeyError, IndexError, TypeError, ValueError):
+                punkt = None
+            if punkt is None:
+                continue
+            schluessel = (round(punkt[0] / 4.0), round(punkt[1] / 4.0))
+            punkt_nur = gross[meldungen_ui.gruppen_schluessel(issue)] >= meldungen_ui.GRUPPE_AB   # UX B15: Punkt statt Schild
+            if schluessel in stellen:
+                stellen[schluessel]["anzahl"] += 1
+                stellen[schluessel]["punkt"] = stellen[schluessel]["punkt"] and punkt_nur
+                continue
+            stellen[schluessel] = {"x": punkt[0], "z": punkt[1], "level": issue["level"], "issue": issue, "anzahl": 1,
+                                   "punkt": punkt_nur}
+        self.map.set_issue_marks(stellen.values())
+
+    def select_issue(self, issue):
+        """Marker angeklickt: Meldung in der Prüfliste wählen (Reiter „Checks“ nach vorn) und anspringen."""
+        for row in range(self.issues.count()):
+            item = self.issues.item(row)
+            daten = item.data(Qt.UserRole) or {}
+            if daten == issue or issue in (daten.get("gruppe") or ()):
+                self.results.setCurrentWidget(self.issue_panel)
+                self.issues.setCurrentItem(item)
+                self.issues.scrollToItem(item)
+                self.jump_issue(item)
+                return True
+        if self.issue_filter.currentData() not in (None, "Alle") or self.issue_search.text():
+            self.issue_search.clear()                 # durch Filter verborgen: Filter zurücksetzen, nochmals suchen
+            self.issue_filter.setCurrentIndex(max(0, self.issue_filter.findData("Alle")))
+            return self.select_issue(issue)
+        return False
+
     def jump_issue(self, item):
         issue = item.data(Qt.UserRole)
         if not issue:
             return
+        if issue.get("gruppe"):
+            issue = issue["gruppe"][0]                 # Sammelzeile: zur ersten Stelle
         preview = self.preview if self.preview_revision == self.document.revision else self.map.input
         location = issue.get("ort") or {}
         if location.get("objekt") and self.jump_env_object(location["objekt"]):
@@ -3812,47 +4496,92 @@ class MainWindow(QMainWindow):
         self.render_issues()
 
     def add_build_issue(self, issue, build_id):
-        self.build_issues.append(dict(issue, bau_id=build_id))
+        self.build_issues.append(dict(issue, bau_id=build_id, bau_revision=self.document.revision))
         self.render_issues()
 
+    def clear_build_issues(self):
+        """Ein neuer Bau beginnt: die Meldungen des vorigen ersetzen (UX B14, 3.12.2026: nach Abbruch und Neubau standen
+        längst behobene Fehler weiter oben, der Zähler lief auf 2/87/18)."""
+        if self.build_issues:
+            self.build_issues = []
+            self.render_issues()
+
+    def _build_issues_now(self):
+        """Baumeldungen ohne Doppelte (gleiche Regel und gleicher Text wie die Prüfung des Editors oder untereinander);
+        nach einer Änderung als „aus dem letzten Bau“ markiert."""
+        eigene = {(i.get("id"), i.get("text")) for i in self.validation_issues}
+        aus, gesehen = [], set()
+        for issue in self.build_issues:
+            k = (issue.get("id"), issue.get("text"))
+            if k in eigene or k in gesehen:
+                continue
+            gesehen.add(k)
+            aus.append(dict(issue, bau_veraltet=issue.get("bau_revision") not in (None, self.document.revision)))
+        return aus
+
     def render_issues(self, *args):
+        gewaehlt = (self.issues.currentItem().data(Qt.UserRole) if self.issues.currentItem() is not None else None)
+        rollstand = self.issues.verticalScrollBar().value()        # UX M13: Liste springt nicht unter dem Zeiger
         self.issues.clear()
-        issues = self.validation_issues + self.build_issues
+        issues = self.validation_issues + self._build_issues_now()
         issues += self._env_issue_list(issues)
         for rule in self.validation_report.get("nicht_geprueft", []):
             issues.append({"id": rule, "level": "Nicht geprüft",
                            "text": tr("This rule has not been checked yet in this check.")})
         level, search = self.issue_filter.currentData() or "Alle", self.issue_search.text().casefold()
+        from . import meldungen_ui
+        sichtbar = []
         for issue in sorted(issues, key=issue_order):
-            origin = tr(" · build {bau_id}", bau_id=issue['bau_id']) if issue.get("bau_id") else ""
-            location = issue.get("ort") or {}
-            station = location.get("station_m", issue.get("s"))
-            spline = {"mittellinie": tr("Centreline"), "maintrack": tr("Track"), "pitlane": tr("Pit lane")}.get(
-                location.get("spline", "mittellinie"), location.get("spline", "Mittellinie"))
-            where = f" · {spline} {zahl(station, 0, 'm')}" if station is not None else ""
-            if location.get("objekt"):
-                where += tr(" · object {kennung}", kennung=location["objekt"])
-            short, message = issue_texts(issue)
-            text = f"{tr(issue['level'])} · {short}{where}{origin} · {german_numbers(message)}"
+            text = meldungen_ui.zeile(issue)
             if level == "Alle" and issue["level"] == "Nicht geprüft":
                 continue                     # nur mit Filter „Nicht geprüft“ (sonst überdecken sie die Meldungen)
-            if level != "Alle" and issue["level"] != level or search and search not in (text + issue["id"]).casefold():
+            suchtext = " ".join((text, german_numbers(meldung(issue.get("text", ""))), issue["id"],
+                                 str(issue.get("kurz") or ""), str(issue.get("bau_id") or ""))).casefold()
+            if level != "Alle" and issue["level"] != level or search and search not in suchtext:
                 continue
+            sichtbar.append(issue)
+        # UX B15: gleiche Meldungen gebündelt; wer nach der Regel sucht („List each“), sieht sie einzeln
+        einzeln = {i.get(k) for i in sichtbar for k in ("id", "kurz") if search and str(i.get(k) or "").casefold() == search}
+        for issue in meldungen_ui.gruppieren(sichtbar, einzeln=einzeln):
+            text = meldungen_ui.zeile(issue)
             item = QListWidgetItem(text)
             item.setData(Qt.UserRole, issue)
-            item.setToolTip(issue["id"] + tr("\nStage: ") + tr(issue.get("stufe", "Eingabe")) +
-                            tr("\nActual: ") + str(issue.get("ist", "–")) + tr(" · target: ") + str(issue.get("soll", "–")) +
-                            "\n" + str(issue.get("quelle", "")))
-            item.setForeground(QColor({"Fehler": "#F07878", "Warnung": "#D6A94A", "Hinweis": "#63BFCF"}.get(issue["level"], "#8D9BA9")))
+            tip = text + "\n" + german_numbers(meldung(issue.get("text", "")))
+            if issue.get("bau_id"):
+                tip += "\n" + tr("Build {id}", id=issue["bau_id"])
+            item.setToolTip(tip)
+            item.setForeground(QColor("#6F7D8A" if issue.get("bau_veraltet") else
+                                      meldungen_ui.FARBEN.get(issue["level"], "#8D9BA9")))
             self.issues.addItem(item)
+            if gewaehlt is not None and issue == gewaehlt:
+                self.issues.setCurrentItem(item)            # Detailbereich bleibt bei der gewählten Meldung
+        self.issues.verticalScrollBar().setValue(rollstand)
+        if self.issues.currentItem() is None:
+            self.issue_details.zeigen(None)
+        self.suggested_shift = next((issue["versatz_vorschlag"] for issue in issues if issue.get("versatz_vorschlag")),
+                                    None)
+        self.issue_fix_button.setVisible(self.suggested_shift is not None)
+        veraltet = [i for i in issues if i.get("bau_veraltet")]
+        issues = [i for i in issues if not i.get("bau_veraltet")]    # gezählt und markiert wird der aktuelle Stand
+        self.update_issue_marks([i for i in issues if i["level"] != "Nicht geprüft"])
         errors = sum(issue["level"] == "Fehler" for issue in issues)
         warnings = sum(issue["level"] == "Warnung" for issue in issues)
         stages = ", ".join(tr(s) for s in self.validation_report.get("stufen", [])) or tr("pending")
         hints = sum(issue["level"] == "Hinweis" for issue in issues)
-        self.issue_summary.setText(tr(("Errors: {errors} · warnings: {warnings} · not checked: {unchecked} · stages: "
-                                       "{stages}"),
-                                      errors=errors, warnings=warnings, stages=stages,
-                                      unchecked=len(self.validation_report.get('nicht_geprueft', []))))
+        # UX M2 (2.12.2026): „not checked: 49“ klang nach einem Mangel – gemeint sind Regeln, die erst der Bau prüft
+        offen = len(self.validation_report.get('nicht_geprueft', []))
+        teile = [trn(errors, "{n} error", "{n} errors"), trn(warnings, "{n} warning", "{n} warnings"),
+                 trn(hints, "{n} hint", "{n} hints")]
+        if offen:     # UX M12: Klick zeigt diese Regeln (Filter „Not checked“)
+            teile.append('<a href="#nicht_geprueft" style="color:#8FB8E0">%s</a>' % trn(
+                offen, "{n} rule is checked during the build", "{n} rules are checked during the build"))
+        if veraltet:
+            teile.append(trn(len(veraltet), "{n} message from the last build", "{n} messages from the last build"))
+        if self.validation_report.get("stufen") or issues:
+            self.issue_summary.setText(" · ".join(teile))
+        else:                                  # noch keine Prüfung, aber Meldungen des letzten Baus (UX B14)
+            self.issue_summary.setText(" · ".join([tr("Not checked yet")] + teile[3 + bool(offen):]))
+        self.issue_summary.setToolTip(tr("Stages checked: {stages}", stages=stages))
         self.issue_summary.setWordWrap(True)
         checked = bool(self.validation_report.get("stufen")) or bool(issues)
         if not checked:
@@ -3866,8 +4595,9 @@ class MainWindow(QMainWindow):
                                      else tr("No problems found"))
             self.issue_badge.setStyleSheet("color: %s; font-weight: 600;" % (
                 "#F07878" if errors else "#D6A94A" if warnings else "#5BD08A"))
-            self.results.setTabText(self.issue_tab, tr("Check ({anzahl})", anzahl=errors + warnings) if errors + warnings
-                                    else tr("Check · ok"))
+            # UX M5: ein Name, dieselbe Zählweise wie die Statuszeile (Fehler, Warnungen, Hinweise)
+            zahlen = [f"{symbol} {anzahl}" for symbol, anzahl in (("✖", errors), ("▲", warnings), ("ⓘ", hints)) if anzahl]
+            self.results.setTabText(self.issue_tab, tr("Checks") + " · " + (" ".join(zahlen) if zahlen else tr("ok")))
 
     def choose_game_folder(self):
         """Spielordner von F1 25 wählen (programmweit gemerkt) und den Umgebungskatalog neu laden."""
@@ -3878,13 +4608,283 @@ class MainWindow(QMainWindow):
         if self.env_catalog is None or self.env_panel.isVisible():
             self.load_env_catalog()
 
+    def open_settings(self):
+        """Dialog Settings (UX A8): Sprache, Update-Suche, Spielordner, Swofty Launcher, Grundpaket."""
+        from .einstellungen_ui import SettingsDialog
+        return SettingsDialog.zeigen(self)
+
     def setup_carrier(self):
         """Portimão-Mod als Träger einrichten (Datei suchen, Download öffnen, prüfen, ablegen)."""
         from .ansicht import settings
         from .traeger_ui import CarrierDialog
-        path = CarrierDialog.ask(self, None, settings())
+        from .adapter import toolkit_path
+        try:
+            project = self.document.project
+            root = toolkit_path(project.manifest.get("werkzeugkasten") if project else None)
+        except (ValueError, AttributeError):
+            root = None
+        path = CarrierDialog.ask(self, None, settings(), root)
         if path:
-            self.status_label.setText(tr("Carrier package set up: {path}", path=path))
+            self.status_label.setText(tr("Base package set up: {path}", path=path))
+
+    # ------------------------------------------------------------------ Kontextmenü der Karte (UX K1, 2.12.2026)
+    def _map_context_menu(self, ziel, pos):
+        """Menü für die Stelle unter der Maus: Punkt/Segment, Linie, Zone, Kamera, Kurve, Umgebungsobjekt oder leere
+        Fläche. Wie in anderen Editoren folgt die Auswahl dem Rechtsklick (eine gewählte Gruppe bleibt)."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.setToolTipsVisible(True)
+        readonly = self.document.project.readonly
+        punkte = self.document.ml.get("art") == "kontrollpunkte"
+        art = ziel["art"]
+
+        def add(text, callback, enabled=True):
+            a = menu.addAction(text)
+            a.triggered.connect(lambda _c=False: callback())
+            a.setEnabled(enabled)
+            return a
+
+        if art == "umgebung":
+            kennung = ziel["kennung"]
+            if kennung not in self.document.env_selected:
+                self.document.env_select({kennung}, kennung)
+            editable = self.document.env_editable
+            add(tr("Face the track"), self._env_face_track, editable)
+            if (self.document.env_object(kennung) or {}).get("gruppe"):
+                add(tr("Select group"), self._env_select_group)
+            menu.addSeparator()
+            add(tr("Delete") + "\t" + tr("Del"), lambda: self.document.env_delete(), editable)
+        elif art == "kamera":
+            add(tr("Show camera group"), lambda: self._camera_clicked(ziel["gruppe"]))
+        elif art == "kurve":
+            add(tr("Show corner"), lambda: self.show_turn(ziel["nummer"]))
+        elif art == "zone":
+            add(tr("Show zone properties"), lambda: self._zone_clicked(*ziel["zone"]))
+        elif art in ("punkt", "segment"):
+            if ziel["index"] not in self.document.selected_indices:
+                self.document.select(ziel["index"])
+            add(tr("Properties"), self.show_object_properties)
+            if punkte:
+                menu.addSeparator()
+                add(tr("Make corner (straight lines, fixed radius)"), self.make_corner, not readonly)
+                add(tr("Make smooth (remove corner)"), self.make_smooth, not readonly)
+                add(tr("Align to line"), self.align_to_line, not readonly and len(self.document.selected_indices) >= 3)
+                menu.addSeparator()
+                add(tr("Copy points") + "\t" + tr("Ctrl+C"), self.copy_points)
+                add(tr("Cut points") + "\t" + tr("Ctrl+X"), self.cut_points, not readonly)
+            else:
+                menu.addSeparator()
+                add(tr("+ Arc"), lambda: self.document.insert_segment("bogen"), not readonly)
+                add(tr("Split segment"), self.document.split_segment, not readonly)
+                add(tr("Straight ↔ arc"), self.document.switch_segment, not readonly)
+                add(tr("Convert to control points"), self.convert_to_points, not readonly)
+            if self.document.project.closed:
+                add(tr("Open lap here"), self.open_here, not readonly)
+            menu.addSeparator()
+            add(tr("Delete") + "\t" + tr("Del"), self.document.delete, not readonly)
+        elif art == "linie":
+            add(tr("Insert point here"), lambda: self.map.insert_at(ziel["punkt_szene"]), not readonly)
+        if art == "leer" and punkte and not self.document.project.closed and not readonly:
+            add(tr("Paste points") + "\t" + tr("Ctrl+V"), self.paste_points)
+        if not self.document.project.closed and self.close_action.isEnabled():
+            menu.addSeparator()
+            menu.addAction(self.close_action)
+        menu.addSeparator()
+        add(tr("Show whole track") + "\t" + tr("Home"), self.map.fit_track)
+        if self.document.selected_indices and art != "leer":
+            add(tr("Centre on selection") + "\tF", self.map.focus_selection)
+        menu.addMenu(self.tool_menu)
+        return menu
+
+    def ask_action(self, titel, text, knopf, extra=None):
+        """Meldung mit dem Schritt, der weiterhilft (UX M8, 2.12.2026): True, wenn der Nutzer ``knopf`` wählt. Ohne
+        Bedienung (Tests, Skripte) nur die Meldung wie bisher, nie ein wartendes Fenster. ``extra``: (Text, Aufruf) für
+        einen zweiten Weg, z. B. „Get Swofty Launcher …“ (UX B19); er schließt die Frage mit False."""
+        if not self.interactive:
+            QMessageBox.information(self, titel, text)
+            return False
+        frage = QMessageBox(QMessageBox.Question, titel, text, parent=self)
+        weiter = frage.addButton(knopf, QMessageBox.AcceptRole)
+        zweiter = frage.addButton(extra[0], QMessageBox.ActionRole) if extra else None
+        frage.addButton(QMessageBox.Cancel)
+        frage.setDefaultButton(weiter)
+        frage.exec()
+        if zweiter is not None and frage.clickedButton() is zweiter:
+            extra[1]()
+            return False
+        return frage.clickedButton() is weiter
+
+    def ask_swofty(self, titel=None):
+        """Swofty Launcher fehlt (UX B19): erklären, was er ist, und neben „Choose swofty.exe …“ den Download anbieten."""
+        from .ux import SWOFTY_URL
+        return self.ask_action(titel or tr("Swofty Launcher"),
+                               tr("Swofty Launcher not found. It loads your tracks into F1 25. If it is installed, "
+                                  "choose swofty.exe in its bin folder; otherwise get it first."),
+                               tr("Choose swofty.exe …"),
+                               (tr("Get Swofty Launcher …"), lambda: QDesktopServices.openUrl(QUrl(SWOFTY_URL))))
+
+    # ------------------------------------------------------------------ Meldungen mit Handlung (UX M7, 2.12.2026)
+    def _issue_actions(self, issue):
+        """Knöpfe im Detailbereich einer Meldung: nur, wo die Handlung eindeutig ist; jede ist rückgängig zu machen."""
+        from . import meldungen_ui
+        rid = issue.get("id")
+        objekt = (issue.get("ort") or {}).get("objekt")
+        aktionen = []
+
+        def kategorie(key, text, fein=False):
+            aktionen.append((text, lambda: self._show_category(key, fein)))
+        if issue.get("gruppe"):                        # Sammelzeile (UX B15): eine Handlung für alle, dann einzeln
+            objekte = sorted({(m.get("ort") or {}).get("objekt") for m in issue["gruppe"]} - {None})
+            objekte = [o for o in objekte if self.document.env_object(o) is not None]
+            if rid == "UMG_SCHIEF" and objekte:
+                aktionen.append((trn(len(objekte), "Put {n} object on a foundation", "Put all {n} objects on foundations"),
+                                 lambda: self.document.env_set(set(objekte), boden="fundament")))
+            if rid == "UMG_AUSSERHALB" and objekte:
+                aktionen.append((trn(len(objekte), "Delete {n} object", "Delete all {n} objects"),
+                                 lambda: self.document.env_delete(set(objekte))))
+            kurz = str(issue.get("kurz") or rid)
+            aktionen.append((tr("List each"), lambda: self.issue_search.setText(kurz)))
+            return aktionen
+        if issue.get("versatz_vorschlag"):
+            vorschlag = list(issue["versatz_vorschlag"])
+            aktionen.append((tr("Centre track in the play area"),
+                             lambda: self.set_shift(vorschlag, tr("Centre track in the play area"))))
+        if rid == "LAGE_AUSSERHALB_AO":
+            aktionen.append((tr("Set game world offset …"), self.choose_shift))
+        if rid in ("LAENGE_UEBER_ORIGINALEN", "KI_GATES_VIELE") or rid == "PVS_ZELLEN_VIELE" and issue["level"] == "Warnung":
+            aktionen.append((tr("Scale track …"), self.scale_track))
+        if rid in ("GEO_RAND_FALTUNG", "GEO_RAENDER_SCHNITT", "BRUECKE_ZU_NIEDRIG", "BRUECKE_FLACH", "BRUECKE_UEBERLAPPT"):
+            aktionen.append((tr("Show properties"), lambda: self._issue_properties(issue)))
+        if rid == "GRID_IN_KURVE":
+            kategorie("startaufstellung", tr("Starting grid"))
+        if rid == "DRS_ANZAHL":
+            kategorie("drs_zonen", tr("DRS: own zones"))
+        if rid in ("XMODE_IN_KURVE", "XMODE_EIGENE_UNGETESTET"):
+            kategorie("xmode_zonen", tr("Straight Mode: zones"))
+        if meldungen_ui.unterart(issue)[0] == "klothoide_gekuerzt":
+            kategorie("mittellinie", tr("Centreline: smoothing, transitions"))
+        if rid == "BRUECKE_ZU_NIEDRIG" and (self.document.project.raw.get("mittellinie") or {}).get("art") == "kontrollpunkte":
+            aktionen.append((tr("Raise the upper part"), self._raise_bridge))
+        if rid == "BOX_FEHLT":
+            aktionen.append((tr("Switch on pit lane"), self._pit_lane_on))
+        if rid == "BOX_ANZAHL_ANGEHOBEN":
+            aktionen.append((tr("Set 11 pit boxes"), lambda: self._set_pit_boxes(11)))
+        if rid in ("BOX_ANZAHL_ANGEHOBEN", "BOX_BEGRENZT", "BOX_LINIE_KURVE", "BOX_SPLINE_SPRUNG"):
+            kategorie("boxengasse", tr("Pit lane"), fein=rid == "BOX_LINIE_KURVE")   # Linienlängen: Feinabstimmung
+        if rid == "UMG_SCHIEF" and objekt and self.document.env_object(objekt) is not None:
+            aktionen.append((tr("Put on a foundation"), lambda: self._env_foundation(objekt)))
+        if rid == "UMG_AUSSERHALB" and objekt and self.document.env_object(objekt) is not None:
+            aktionen.append((tr("Delete object"), lambda: self.document.env_delete({objekt})))   # UX B16
+        if objekt and (self.document.env_object(objekt) is not None
+                       or self.document.terrain_form(objekt) is not None):
+            aktionen.append((tr("Show object"), lambda: self.jump_env_object(objekt)))
+        return aktionen
+
+    def _raise_bridge(self):
+        """BR-01 (Brücken B5): obere Äste zu niedriger Kreuzungen im Arbeitsprozess anheben (``kreuzung.anheben``),
+        Ergebnis als ein Rückgängig-Schritt übernehmen."""
+        if getattr(self, "bridge_job", None):
+            return
+        try:
+            root = toolkit_path(self.document.project.manifest.get("werkzeugkasten"))
+        except ValueError as error:
+            QMessageBox.warning(self, tr("Raise the upper part"), meldung(error))
+            return
+        self.status_label.setText(tr("Raising the upper part of the crossing …"))
+        self.bridge_job = ProcessJob(self)
+        self.bridge_job.done.connect(self._raise_bridge_done)
+        self.bridge_job.start(worker_command(), {"task": "bruecke_anheben", "raw": self.document.project.raw,
+                                                 "basis": str(self.document.project.basis), "toolkit": str(root)})
+
+    def _raise_bridge_done(self, code, text):
+        job, self.bridge_job = self.bridge_job, None
+        if job:
+            job.deleteLater()
+        try:
+            result = json.loads(text)
+            if code != 0 or "error" in result:
+                raise ValueError(result.get("error", text))
+        except (ValueError, TypeError) as error:
+            self.status_label.setText(tr("Upper part not raised: {error}", error=meldung(str(error))[:200]))
+            return
+        neu, bericht = result["raw"], result["bericht"]
+
+        def uebernehmen(raw, meta):
+            raw.clear()
+            raw.update(neu)
+        self.document.edit(tr("Raise the upper part"), uebernehmen)
+        from .ux import zahl
+        self.status_label.setText(tr("Upper part raised by up to {m} at {n} control points.",
+                                     m=zahl(bericht["angehoben_m"], 1, "m"), n=bericht["punkte"]) if bericht["ok"] else
+                                  tr("Upper part raised, but the crossing is still too low; raise it further by hand."))
+
+    def _pit_lane_on(self):
+        """BO-00 (UX E11): Boxengasse mit Standardwerten einschalten (ein Rückgängig-Schritt) und zeigen."""
+        self.document.edit(tr("Switch on pit lane"),
+                           lambda raw, meta: raw.setdefault("boxengasse", {}).__setitem__("aktiv", True))
+        self._show_category("boxengasse")
+
+    def _show_category(self, key, fein=False):
+        """Eigenschaftskategorie zeigen (Knopf einer Meldung); ohne sichtbare Eigenschaften in den Bereich Track.
+        ``fein``: Feinabstimmung gleich aufgeklappt (UX A10)."""
+        if not self.right_panel.isVisible() or self.arbeitsbereich in ("bauen", "3d"):
+            self.set_workspace("strecke")
+        if fein:
+            self._fein_offen.add(key)
+        self.category.setCurrentIndex(self.category.findData(key))
+        self._refresh_properties()
+        self.right_panel.ensureWidgetVisible(self.properties)
+
+    def _issue_properties(self, issue):
+        """Zur Stelle der Meldung springen und die Eigenschaften des Objekts dort zeigen."""
+        if self.arbeitsbereich in ("bauen", "3d"):
+            self.set_workspace("strecke")
+        item = QListWidgetItem()
+        item.setData(Qt.UserRole, issue)
+        self.jump_issue(item)
+        self.show_object_properties()
+
+    def _set_pit_boxes(self, anzahl):
+        self.document.edit(tr("Number of pit boxes"),
+                           lambda raw, meta: raw.setdefault("boxengasse", {}).__setitem__("boxen", int(anzahl)))
+
+    def _env_foundation(self, kennung):
+        """Umgebungsobjekt auf ein Fundament stellen (der Bau ebnet den Boden darunter)."""
+        self.jump_env_object(kennung)
+        self.document.env_set({kennung}, boden="fundament")
+
+    def show_object_properties(self):
+        """Eigenschaften des gewählten Objekts zeigen (Kontextmenü)."""
+        if not self.view_state.get("eigenschaften", True):
+            self.apply_feature("eigenschaften", True)
+        self.category.setCurrentIndex(self.category.findData("object"))
+        self.right_panel.ensureWidgetVisible(self.properties)
+
+    def keyPressEvent(self, event):
+        """Werkzeugtasten fensterweit (UX A4, 2.12.2026). Sie kommen hier nur an, wenn kein Feld sie verbraucht hat:
+        Textfelder, Zahlenfelder, Listen, Tabellen und Klapplisten behalten ihre Buchstaben. In der Karte wirken sie
+        wie bisher über ``MapView.keyPressEvent``."""
+        mods = event.modifiers() & ~Qt.KeypadModifier
+        if mods == Qt.NoModifier and event.key() in TOOL_KEYS:
+            self.set_mode(TOOL_KEYS[event.key()])
+            event.accept()
+            return
+        if mods == Qt.NoModifier and event.key() in (Qt.Key_Home, Qt.Key_F):
+            self.map.fit_track() if event.key() == Qt.Key_Home else self.map.focus_selection()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def show_look_settings(self):
+        """Kategorie „Look and identity“ im Arbeitsbereich Environment zeigen (Link „change …“ im Baudialog)."""
+        if self.arbeitsbereich != "umgebung":
+            self.set_workspace("umgebung")
+        if not self.view_state.get("eigenschaften", True):
+            self.apply_feature("eigenschaften", True)
+        self.category.setCurrentIndex(self.category.findData("aussehen"))
+        self.right_panel.ensureWidgetVisible(self.look_panel)
+        self.raise_()
+        self.activateWindow()
 
     def open_build(self):
         from .build import BuildDialog
@@ -3913,8 +4913,15 @@ class MainWindow(QMainWindow):
         programm = (swofty_programm(app_settings().value("swofty/programm") or None)
                     or swofty_programm(settings.get("swofty_programm")))
         if programm is None:
-            self.error(tr("Swofty Launcher not found: choose swofty.exe in the build dialog first."))
-            return
+            # UX M8 (2.12.2026): statt Verweis auf den Baudialog den Launcher hier wählen lassen und weitermachen
+            if not self.ask_swofty(tr("Swofty add-ons")):
+                return
+            wert, _ = QFileDialog.getOpenFileName(self, tr("Choose swofty.exe (the launcher's bin folder)"), "",
+                                                  "swofty.exe")
+            programm = swofty_programm(wert) if wert else None
+            if programm is None:
+                return
+            app_settings().setValue("swofty/programm", str(programm))
         self.swofty_dialog = SwoftyAddonsDialog(programm, self)
         self.swofty_dialog.exec()
 
@@ -3933,15 +4940,28 @@ class MainWindow(QMainWindow):
         closed = self.document.project.closed
         ready = closed or art != "kontrollpunkte" or len(self.document.points) >= 4
         self.close_action.setText(tr("Open lap") if closed else tr("Close lap"))
-        self.close_action.setEnabled(editable and ready)
-        self.close_action.setToolTip(reason if not editable else tr(("At least four control points are needed to "
-                                                                     "close the lap."))
-                                     if not ready else tr("Connect the first and last point, or open the lap again"))
-        button = self.toolbar.widgetForAction(self.close_action)
+        tip = (reason if not editable else tr("At least four control points are needed to close the lap.")
+               if not ready else tr("Connect the first and last point, or open the lap again"))
+        for action in (self.close_action, self.close_tool):
+            action.setEnabled(editable and ready)
+            action.setToolTip(tip)
+        self._close_tool_zeigen()
+        button = self.toolbar.widgetForAction(self.close_tool)
         if button is not None and button.property("offen") != (not closed):
             button.setProperty("offen", not closed)
             button.style().unpolish(button)
             button.style().polish(button)
+        # UX E2: ohne geschlossene Runde gibt es nichts zu prüfen, zu bauen oder im Profil zu zeigen
+        for action, tip_closed in ((self.check_action, self._check_tip), (self.build_action, self._build_tip)):
+            action.setEnabled(closed)
+            action.setToolTip(tip_closed if closed else tr("Close the lap first (at least four control points)."))
+        self._update_bottom_area()
+
+    def _update_bottom_area(self):
+        """Reiter unter der Karte: wie im Menü Ansicht, aber erst ab geschlossener Runde (UX E2, 2.12.2026). Vorher gab
+        es dort nur Knöpfe ohne Funktion, und dem Zeichnen fehlte ein Drittel der Höhe."""
+        if hasattr(self, "results"):
+            self.results.setVisible(bool(self.view_state.get("unterer_bereich", True)) and self.document.project.closed)
 
     def toggle_closed(self):
         try:
@@ -3977,6 +4997,7 @@ class MainWindow(QMainWindow):
             "QToolButton:checked { background: #005C73; color: #FFFFFF; } "
             "QToolButton#primary { background: #0A7D4B; color: #FFFFFF; font-weight: 600; padding: 4px 14px; } "
             "QToolButton#primary:hover { background: #0E9A5D; } "
+            "QToolButton#primary:disabled { background: #3A4A58; color: #9BA9B6; font-weight: 600; } "
             "QToolButton#runde[offen=\"true\"]:enabled { background: #D6A94A; color: #101820; font-weight: 600; padding: 4px 14px; } "
             "QToolButton#runde[offen=\"true\"]:enabled:hover { background: #E8BE62; } "
             "QPushButton, QComboBox { min-height: 30px; } "
@@ -3987,7 +5008,13 @@ class MainWindow(QMainWindow):
             "color: %(muted)s; background: transparent; } "
             "QTabBar#arbeitsbereiche::tab:selected { background: #005C73; color: #FFFFFF; font-weight: 600; } "
             "QTabBar#arbeitsbereiche::tab:hover:!selected { color: palette(text); background: %(line)s; } "
-            "QSplitter::handle { background: %(line)s; } QStatusBar QLabel { padding: 0 6px; }"
+            "QSplitter::handle { background: %(line)s; } QStatusBar QLabel { padding: 0 6px; } "
+            # UX V9 (3.12.2026): Fokus mit der Tastatur sichtbar (vorher nur im Feld „Go to“ zu ahnen)
+            "QToolButton:focus { border: 1px solid #4FB3D9; } "
+            "QPushButton:focus { border: 1px solid #4FB3D9; border-radius: 4px; padding: 4px 10px; background: palette(button); } "
+            "QLineEdit:focus, QAbstractSpinBox:focus { border: 1px solid #4FB3D9; } "
+            "QAbstractItemView:focus { border: 1px solid #4FB3D9; } "
+            "QCheckBox:focus, QRadioButton:focus { color: #8FD3F0; }"
             % {"line": line, "muted": muted})
         self.map.dark = dark
         self.map.viewport().update()
@@ -4003,18 +5030,63 @@ class MainWindow(QMainWindow):
             except ValueError as error:
                 self.error(meldung(error))
 
+    def shift_dialog(self):
+        """Dialog „Spielweltversatz“: drei Zahlenfelder statt einer JSON-Liste, dazu der Vorschlag der letzten Prüfung
+        (UX M7, 2.12.2026). Gibt (Dialog, Felder) zurück; ``choose_shift`` führt ihn aus."""
+        current = list(self.document.project.manifest.get("versatz", [0, 0, 0]))
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Game world offset"))
+        layout = QVBoxLayout(dialog)
+        intro = QLabel(tr("Moves the whole track in the game world, in metres. It has to lie inside the hole of the "
+                          "outer terrain; the check (KO-02) suggests a value when it does not."))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        form = QFormLayout()
+        fields = []
+        for label, value in zip((tr("x (east–west)"), tr("y (height)"), tr("z (north–south)")), current):
+            field = QDoubleSpinBox()
+            field.setRange(-5000.0, 5000.0)
+            field.setDecimals(1)
+            field.setSuffix(" m")
+            field.setValue(float(value))
+            form.addRow(label, field)
+            fields.append(field)
+        layout.addLayout(form)
+        if self.suggested_shift:
+            suggestion = list(self.suggested_shift)
+            use = QPushButton(tr("Use the suggestion of the check: {wert}",
+                                 wert="[%s]" % ", ".join(zahl(v, 0) for v in suggestion)))
+            use.clicked.connect(lambda: [f.setValue(float(v)) for f, v in zip(fields, suggestion)])
+            layout.addWidget(use)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.setMinimumWidth(420)
+        return dialog, fields
+
     def choose_shift(self):
-        current = self.document.project.manifest.get("versatz", [0, 0, 0])
-        text, ok = QInputDialog.getText(self, tr("Game world offset"), tr(("[dx, dy, dz] in metres · test track so far "
-                                                                          "[-591, 0, -473]")), text=json.dumps(current))
-        if ok:
-            try:
-                value = json.loads(text)
-                if not isinstance(value, list) or len(value) != 3 or any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in value):
-                    raise ValueError(tr("Three finite numbers expected as a JSON list."))
-                self.document.edit(tr("Change game world offset"), lambda raw, meta: meta.update(versatz=value))
-            except ValueError as error:
-                self.error(meldung(error))
+        dialog, fields = self.shift_dialog()
+        if dialog.exec() == QDialog.Accepted:
+            self.set_shift([round(f.value(), 1) for f in fields])
+
+    def set_shift(self, value, label=None):
+        """Spielweltversatz setzen (mit Rückgängig); gleicher Wert: nichts tun."""
+        value = [float(v) for v in value]
+        if len(value) != 3 or any(not math.isfinite(v) for v in value):
+            self.error(tr("Three finite numbers expected as a JSON list."))
+            return
+        if [float(v) for v in self.document.project.manifest.get("versatz", [0, 0, 0])] == value:
+            return
+        self.document.edit(label or tr("Change game world offset"), lambda raw, meta: meta.update(versatz=value))
+
+    def apply_suggested_shift(self):
+        """Knopf der Prüfliste: den Versatz aus KO-02 übernehmen, danach prüft der Editor neu."""
+        if self.suggested_shift:
+            value = list(self.suggested_shift)
+            self.set_shift(value, tr("Centre track in the play area"))
+            self.status_label.setText(tr("Game world offset set to {wert} · checking again …",
+                                         wert="[%s]" % ", ".join(zahl(v, 0) for v in value)))
 
     def open_output(self):
         filename, _ = QFileDialog.getOpenFileName(self, tr("Read an existing strecke_logik.json"), filter=tr("JSON (*.json)"))
@@ -4060,7 +5132,8 @@ class MainWindow(QMainWindow):
         return answer == QMessageBox.Discard
 
     def open_dialog(self):
-        filename, _ = QFileDialog.getOpenFileName(self, tr("Open definition or projekt.json"), filter=tr("JSON (*.json)"))
+        filename, _ = QFileDialog.getOpenFileName(self, tr("Open project: choose its projekt.json or a track definition"),
+                                                  filter=tr("JSON (*.json)"))
         if filename:
             self.load_project(filename)
 
@@ -4069,9 +5142,66 @@ class MainWindow(QMainWindow):
         if folder:
             self.load_project(folder)
 
-    def load_project(self, path):
+    def _ask_save_folder(self):
+        """Dialog „Save project“: Name (vorbelegt mit dem Streckennamen) und Ort (Standard Documents\\Mapeditor,
+        gemerkt). Gibt den neuen Projektordner zurück; ein automatischer Streckenname wird zum gewählten Namen."""
+        from .ansicht import settings as app_settings
+        store = app_settings()
+        name_jetzt = str(self.document.project.raw.get("name") or tr("New track"))
+        vorschlag = re.sub(r'[<>:"/\\|?*]', "", name_jetzt).strip() or "Mapeditor"
+        ort = str(store.value("speichern/ort") or (Path.home() / "Documents" / "Mapeditor"))
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Save project"))
+        layout = QVBoxLayout(dialog)
+        info = QLabel(tr("The project is saved in a new folder with this name."))
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        form = QFormLayout()
+        name_feld = QLineEdit(vorschlag)
+        form.addRow(tr("Name:"), name_feld)
+        ort_zeile = QHBoxLayout()
+        ort_feld = QLineEdit(ort)
+        waehlen = QPushButton(tr("Choose …"))
+        ort_zeile.addWidget(ort_feld, 1)
+        ort_zeile.addWidget(waehlen)
+        form.addRow(tr("Location:"), ort_zeile)
+        layout.addLayout(form)
+        ziel = QLabel()
+        ziel.setStyleSheet("color: palette(placeholder-text);")
+        layout.addWidget(ziel)
+        knoepfe = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        knoepfe.button(QDialogButtonBox.Save).setText(tr("Save"))
+        knoepfe.button(QDialogButtonBox.Cancel).setText(tr("Cancel"))
+        knoepfe.accepted.connect(dialog.accept)
+        knoepfe.rejected.connect(dialog.reject)
+        layout.addWidget(knoepfe)
+
+        def zeigen():
+            sauber = re.sub(r'[<>:"/\\|?*]', "", name_feld.text()).strip()
+            ziel.setText(tr("Folder: {path}", path=str(Path(ort_feld.text()) / sauber)) if sauber else "")
+            knoepfe.button(QDialogButtonBox.Save).setEnabled(bool(sauber and ort_feld.text().strip()))
+        waehlen.clicked.connect(lambda: ort_feld.setText(
+            QFileDialog.getExistingDirectory(dialog, tr("Choose where projects are kept"), ort_feld.text()) or ort_feld.text()))
+        name_feld.textChanged.connect(zeigen)
+        ort_feld.textChanged.connect(zeigen)
+        zeigen()
+        dialog.setMinimumWidth(520)
+        if dialog.exec() != QDialog.Accepted:
+            return None
+        sauber = re.sub(r'[<>:"/\\|?*]', "", name_feld.text()).strip()
+        store.setValue("speichern/ort", ort_feld.text().strip())
+        vorlage_muster = "^" + re.escape(tr("{track} (template)", track="SPURNAME")).replace("SPURNAME", ".+") + "$"
+        automatisch = (name_jetzt == tr("New track") or re.match(vorlage_muster, name_jetzt)
+                       or re.match(r"^" + re.escape(tr("Suggestion {seed}", seed="")) + r"\d+$", name_jetzt))
+        if automatisch and sauber != name_jetzt:
+            self.document.edit(tr("Rename track"), lambda raw, meta: raw.update(name=sauber))
+        return str(Path(ort_feld.text().strip()) / sauber)
+
+    def load_project(self, path, shift=None):
         try:
             project = Project.open(path)
+            if shift is not None:
+                project.manifest["versatz"] = list(shift)
             if self.confirm_discard():
                 self.replace_project(project)
         except (ValueError, OSError, KeyError, TypeError) as error:
@@ -4081,6 +5211,7 @@ class MainWindow(QMainWindow):
         if self.build_dialog and self.build_dialog.job:
             self.status_label.setText(tr("Finish or cancel the build before switching projects."))
             return
+        self._sicherung_zeit = None
         self.preview_timer.stop()
         self.preview_pending = False
         if self.job:
@@ -4118,10 +5249,75 @@ class MainWindow(QMainWindow):
         self.request_preview()
         if self.interactive and project.umgebung and project.umgebung.get("objekte"):
             self.load_env_catalog()
+        self._report_grid_migration()
+
+    def _report_grid_migration(self):
+        """Alte 22 Startplätze wurden beim Öffnen auf das Raster umgestellt: sagen und als ungespeichert markieren."""
+        if not getattr(self.document.project, "grid_migrated", False):
+            return
+        from .adapter import build_grid
+        self.document.undo.resetClean()
+        self._title()
+        self.status_label.setText(tr("Grid slots now follow the build grid ({cars} cars) instead of the old fixed 22. "
+                                     "Save to keep it; a fixed number can be set under Starting grid → Count.",
+                                     cars=build_grid(self.document.project.manifest)))
+
+    def _base_defaults(self):
+        """(Werkzeugkasten, Vorschlag fürs Grundpaket) für die Dialoge „Neu …“ (1.12.2026, Grundpaket wählen)."""
+        from . import traeger
+        from .ansicht import settings
+        try:
+            root = toolkit_path(self.document.project.manifest.get("werkzeugkasten"))
+        except ValueError:
+            root = None
+        app_settings = settings() if self.interactive else None
+        return root, traeger.default_base(app_settings, root)
+
+    def _set_base(self, project, key):
+        """Gewähltes Grundpaket ins neue Projekt (``bauen.grundpaket``) und als Vorschlag für das nächste merken."""
+        from . import traeger
+        from .ansicht import settings
+        if not key:
+            return
+        project.manifest.setdefault("bauen", {})["grundpaket"] = key
+        if self.interactive:
+            traeger.remember_base(settings(), key)
 
     def new_project(self):
-        if self.confirm_discard():
-            self.replace_project(Project())
+        if not self.confirm_discard():
+            return
+        key = None
+        if self.interactive:
+            from .templates import NewProjectDialog
+            root, base = self._base_defaults()
+            dialog = NewProjectDialog(self, toolkit=root, base=base)
+            if dialog.exec() != QDialog.Accepted:
+                return
+            key = dialog.values()["grundpaket"]
+        project = Project()
+        self._set_base(project, key)
+        self.replace_project(project)
+        self._frischer_start()
+
+    def _frischer_start(self):
+        """Neues leeres Projekt (UX E13/E12, 3.12.2026): Bereich Track, Werkzeug Select, Übersicht der Eigenschaften,
+        kein Modell zum Platzieren und die Karte auf der Spielfläche – vorher blieb der Ausschnitt des alten Projekts,
+        gezeichnet wurde dann außerhalb der Fläche."""
+        if self.document.project is None or self.document.points:
+            return
+        self.map.env_model = None
+        if hasattr(self, "env_panel"):
+            self.env_panel.blockSignals(True)
+            try:
+                self.env_panel.list.clearSelection()
+            finally:
+                self.env_panel.blockSignals(False)
+        self.set_workspace("strecke")
+        self.set_mode("auswahl", focus=False)
+        index = self.category.findData("object")
+        if index >= 0:
+            self.category.setCurrentIndex(index)
+        self.map.fit_play_area()
 
     def new_from_template(self):
         """TUM-CSV, GPX-Spur oder Spielstrecke als neuer, ungespeicherter Entwurf."""
@@ -4137,7 +5333,8 @@ class MainWindow(QMainWindow):
                 if not (self.interactive and spielordner.ist_fehlt_meldung(error) and spielordner.anbieten(self)):
                     raise
                 return spielstrecken(toolkit)
-        dialog = TemplateDialog(self, game_tracks=game_tracks)
+        root, base = self._base_defaults()
+        dialog = TemplateDialog(self, game_tracks=game_tracks, toolkit=root, base=base, bevorzugt_spiel=self.interactive)
         if dialog.exec() != QDialog.Accepted:
             return
         values = dialog.values()
@@ -4149,25 +5346,30 @@ class MainWindow(QMainWindow):
             return
         entry = dialog.selected_game_track()
         name = entry["name"] if entry else Path(values["path"]).name
+        # UX E14: Projektname in der Oberflächensprache („Spielberg (template)“ statt „Vorlage austria (Spiel)“)
+        titel = tr("{track} (template)", track=entry["name"].split(" – ")[-1]) if entry else None
         self._create_from_tool(lambda fit: import_template(values["kind"], values["path"], values["code"], fit,
                                                            values["spacing"], toolkit, rennlogik=values["rennlogik"],
                                                            seitenraum=values["seitenraum"], kulisse=values["kulisse"]),
-                               tr("Reading template {name}", name=name), values["fit"], tr("Template"))
+                               tr("Reading template {name}", name=name), values["fit"], tr("Template"),
+                               base=values.get("grundpaket"), name=titel)
 
     def new_from_suggestion(self):
         """Zufälliger, gültiger Streckenvorschlag als neuer, ungespeicherter Entwurf."""
         from .templates import SuggestionDialog
         if not self.confirm_discard():
             return
-        dialog = SuggestionDialog(self)
+        root, base = self._base_defaults()
+        dialog = SuggestionDialog(self, toolkit=root, base=base)
         if dialog.exec() != QDialog.Accepted:
             return
         v = dialog.values()
         toolkit = self.document.project.manifest.get("werkzeugkasten")
         self._create_from_tool(lambda fit: suggest_track(v["seed"], v["length_m"], v["curves"], v["min_radius_m"], toolkit),
-                               tr("Calculating suggestion (seed {seed})", seed=v['seed']), True, tr("Suggestion"))
+                               tr("Calculating suggestion (seed {seed})", seed=v['seed']), True, tr("Suggestion"),
+                               base=v.get("grundpaket"))
 
-    def _create_from_tool(self, make, busy_text, fit, label):
+    def _create_from_tool(self, make, busy_text, fit, label, base=None, name=None):
         """Führt ``make(fit)`` mit Wartecursor aus, fragt bei zu großer Vorlage nach dem Verkleinern und öffnet das Ergebnis."""
         def run(fit_now):
             self.status_label.setText(busy_text + " …")
@@ -4190,6 +5392,21 @@ class MainWindow(QMainWindow):
                     result = run(True)
                     info = result["info"]
             project = Project(result["raw"], result["manifest"])
+            # UX E14: Namen des Werkzeugkastens („Vorlage austria (Spiel)“, „Vorschlag 417433“) in der Oberflächensprache;
+            # Spielstrecken aus der Liste mit ihrem Anzeigenamen („Spielberg (template)“)
+            alt = str(project.raw.get("name", ""))
+            vorlage = re.match(r"^Vorlage (.+) \((?:TUM|GPX|Spiel)\)$", alt)
+            vorschlag = re.match(r"^Vorschlag (\d+)$", alt)
+            if vorlage:
+                project.raw["name"] = name or tr("{track} (template)", track=vorlage.group(1))
+            elif vorschlag:
+                project.raw["name"] = tr("Suggestion {seed}", seed=vorschlag.group(1))
+            boxen = project.raw.setdefault("boxengasse", {})
+            if "aktiv" not in boxen:
+                boxen["aktiv"] = True            # UX E11: jedes Grundpaket braucht eine Boxengasse (sonst BO-00)
+            # I8-6: die KI nutzt den halben Randstein wie auf den Spielstrecken (vorher 1,5 m Abstand zur Linie)
+            project.raw.setdefault("ideallinie", {}).setdefault("randstein_nutzen", KI_RANDSTEIN_NEU)
+            self._set_base(project, base)
             if result.get("umgebung"):
                 project.umgebung = result["umgebung"]       # Kulisse einer Spielstrecke (umgebung.json beim Speichern)
         except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
@@ -4222,8 +5439,8 @@ class MainWindow(QMainWindow):
             parts.append(tr("{anzahl} scenery objects", anzahl=info["kulisse"].get("objekte", 0)))
         parts += [meldung(w) for w in info.get("warnungen", [])]
         text = " · ".join(parts) + tr(" · unsaved (Project → Save as …)")
-        self.status_label.setText(text)
-        self.statusBar().showMessage(text, 12000)
+        self.status_label.setText(text)                 # UX L20: ganz in der Statuszeile, kurz als Hinweis über der Karte
+        self.map.show_notice(" · ".join(parts[:2]), 12000)
 
     def save_project(self, save_as=False):
         if self.document.project.readonly:
@@ -4236,8 +5453,11 @@ class MainWindow(QMainWindow):
             except ValueError:
                 save_as = True
         if save_as or folder is None:
-            chosen = QFileDialog.getExistingDirectory(self, tr(("Choose project folder (contains projekt.json and "
-                                                                "definition.json)")))
+            if self.interactive:                      # UX S1 (3.12.2026): Name und Ort, der Ordner entsteht selbst
+                chosen = self._ask_save_folder()
+            else:
+                chosen = QFileDialog.getExistingDirectory(self, tr(("Choose project folder (contains projekt.json and "
+                                                                    "definition.json)")))
             if not chosen:
                 return False
             folder = Path(chosen)
@@ -4250,7 +5470,7 @@ class MainWindow(QMainWindow):
             self.document.project.save(folder)
             self.document.undo.setClean()
             self._title()
-            self.statusBar().showMessage(tr("Project saved: {folder}", folder=folder), 6000)
+            self.status_label.setText(tr("Project saved: {folder}", folder=folder))
             self._drop_recovery()
             self._remember_current()
             return True
@@ -4294,7 +5514,7 @@ class MainWindow(QMainWindow):
         if action is not None:
             action.setEnabled(not self.document.project.readonly)
             action.setToolTip(tr("Trace the track on the reference image  (N)") if vorhanden else
-                              tr("Load a reference image first: Project → “Load reference image …” or Ctrl+V with a "
+                              tr("Load a reference image first: Map → “Load reference image …” or Ctrl+V with a "
                                  "screenshot"))
         if hasattr(self, "bild_dock"):
             if not vorhanden:
@@ -4542,9 +5762,50 @@ class MainWindow(QMainWindow):
         self.map.set_overlap_marks([])
         self.status_label.setText(tr("{anzahl} overlapping points removed · Ctrl+Z: undo.", anzahl=anzahl))
 
-    def show_help(self):
-        self.help_dialog = HelpDialog(self)
+    #: Kategorie der rechten Spalte → Abschnitt der Hilfe (F1, UX H5)
+    HELP_CATEGORIES = {"boxengasse": "pit", "ideallinie": "racing", "bremsmarker": "racing", "kameras": "cameras",
+                       "randstein": "kerbs", "kiesbett": "cross", "gruenstreifen": "cross", "barriere": "cross",
+                       "fahrbahn": "cross", "aussehen": "look", "startaufstellung": "properties",
+                       "start_ziel": "properties", "drs_zonen": "properties", "xmode_zonen": "properties",
+                       "sektoren": "properties", "bruecke": "bridges", "bruecken_einzeln": "bridges"}
+
+    def help_anchor(self):
+        """Abschnitt der Hilfe zu dem, was gerade zu sehen ist: Werkzeug, Arbeitsbereich, Kategorie, unterer Reiter."""
+        mode = getattr(self.map, "mode", "")
+        if mode in ("nachzeichnen", "kameras", "umgebung", "streuen"):
+            return {"nachzeichnen": "trace", "kameras": "cameras"}.get(mode, "env")
+        seite = self.results.currentWidget() if hasattr(self, "results") else None
+        fokus = QApplication.focusWidget()
+        if seite is None or fokus is None or not (fokus is seite or seite.isAncestorOf(fokus)):
+            seite = None                                # unterer Reiter nur, wenn dort gearbeitet wird
+        for page, anchor in ((getattr(self, "height_page", None), "height"), (getattr(self, "bank_page", None), "banking"),
+                             (getattr(self, "cross_page", None), "cross"), (getattr(self, "issue_panel", None), "checklist")):
+            if page is not None and seite is page:
+                return anchor
+        # UX H6 (3.12.2026): erst wo der Fokus ist (unterer Reiter), dann Arbeitsbereich, dann Kategorie rechts
+        bereich = {"3d": "3d", "umgebung": "env", "bauen": "checklist"}.get(self.arbeitsbereich)
+        if bereich:
+            return bereich
+        kategorie = self.HELP_CATEGORIES.get(self.category.currentData() if hasattr(self, "category") else None)
+        if kategorie:
+            return kategorie
+        return "quick"
+
+    def show_help(self, *_args, anchor=None):
+        """F1: Hilfe am Abschnitt des aktuellen Kontexts; ein offenes Hilfefenster springt nur dorthin."""
+        anchor = anchor or self.help_anchor()
+        dialog = getattr(self, "help_dialog", None)
+        try:
+            if dialog is not None and dialog.isVisible():
+                dialog.jump(anchor)
+                dialog.raise_()
+                dialog.activateWindow()
+                return dialog
+        except RuntimeError:                                 # nach Neuaufbau der Oberfläche gelöscht
+            pass
+        self.help_dialog = HelpDialog(self, anchor, window=self)
         self.help_dialog.show()
+        return self.help_dialog
 
     def _busy(self, running):
         self.busy_label.setVisible(running)
@@ -4728,6 +5989,15 @@ class MainWindow(QMainWindow):
     def import_own_model(self, path=None, lods=None, name=None, optionen=None):
         """Eigenes 3D-Modell ins Projekt übernehmen (Arbeitsprozess) und danach im Katalog wählen."""
         project = self._model_project()
+        if not project and not self.document.project.readonly:
+            # UX M8 (2.12.2026): statt „erst speichern“ und Abbruch gleich speichern anbieten und danach weitermachen
+            if not self.ask_action(tr("Import model"), tr("Own models are stored in the subfolder modelle of the "
+                                                          "project, so the project needs a folder first."),
+                                   tr("Save project now …")):
+                return
+            if not self.save_project() or not self._model_project():
+                return
+            project = self._model_project()
         if not project or self.document.project.readonly:
             QMessageBox.information(self, tr("Import model"), tr("Save the project in a folder first: own models are "
                                                                    "stored in the subfolder modelle of the project."))
@@ -4769,13 +6039,16 @@ class MainWindow(QMainWindow):
             return
         stat = result.get("statistik") or {}
         notes = [meldung(t) for t in list(stat.get("warnungen") or []) + list(stat.get("hinweise") or [])]
-        self.status_label.setText(tr("Model usr_{name} imported ({anzahl} triangles). Choose it in the catalogue and "
-                                     "click the map to place it.", name=result.get("name", ""),
-                                     anzahl=zahl((stat.get("dreiecke") or [0])[0], 0)))
+        name = result.get("name", "")
+        self.status_label.setText(tr("Model “{name}” imported ({anzahl} triangles) and chosen in the catalogue: click "
+                                     "the map to place it.", name=name, anzahl=zahl((stat.get("dreiecke") or [0])[0], 0)))
         if notes and self.interactive:
-            QMessageBox.information(self, tr("Import model"), "\n".join(["usr_" + result.get("name", "")] + ["• " + n for n in notes[:8]]))
+            QMessageBox.information(self, tr("Import model"), "\n".join([name] + ["• " + n for n in notes[:8]]))
         self.model_select_after = result.get("modell")
         self.load_env_catalog()
+        if not self.document.project.readonly:
+            self.set_mode("umgebung", focus=False)            # Werkzeug Platzieren: der nächste Klick setzt das Modell
+            self.map.show_notice(tr("“{name}” imported · click the map to place it", name=name))
 
     def remove_own_model(self, name):
         """Eigenes Modell samt Dateien aus dem Projekt entfernen (nach Rückfrage)."""
@@ -5188,7 +6461,8 @@ class MainWindow(QMainWindow):
         setze_sprache(code)
         self._rebuild_ui()
         self._restore_ui_state(state)
-        self.statusBar().showMessage(tr("Language: {name}", name=SPRACHEN[code]), 5000)
+        # UX L20: Bestätigung über der Karte; die Statuszeile behält den (übersetzten) Stand der Vorschau
+        self.map.show_notice(tr("Language: {name}", name=SPRACHEN[code]), 4000)
 
     def _ui_state(self):
         """Was der Nutzer gerade sieht (nur Ansicht; Daten liegen im Dokument und bleiben ohnehin)."""
@@ -5266,9 +6540,16 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.issue_filter.setCurrentIndex(index)
         self.issue_search.setText(state["issue_search"])
-        self.set_mode(state["mode"], focus=False)
         if state.get("env_model"):
-            self.env_panel.select_models([state["env_model"]])
+            # UX X1 (3.12.2026): das gewählte Modell meldete sich wie eine Bedienung, schaltete „Place“ ein und wechselte
+            # damit in den Bereich Environment – jetzt still wiederherstellen, das Werkzeug folgt dem Stand davor
+            self.env_panel.blockSignals(True)
+            try:
+                self.env_panel.select_models([state["env_model"]])
+            finally:
+                self.env_panel.blockSignals(False)
+            self.map.env_model = state["env_model"]
+        self.set_mode(state["mode"], focus=False)
         self.map.highlight = state["highlight"]
         self.map.focus_curve = state["focus_curve"]
         if state["station"] is not None:
@@ -5291,7 +6572,7 @@ class MainWindow(QMainWindow):
             self.show_help()
         old = self.build_dialog
         if old is not None and old.isVisible() and not old.job and not old.inject_job and not old.status_job:
-            fields = (old.name.text(), old.note.text(), old.code.currentData(), old.track_name.text(),
+            fields = (old.name.text(), old.note.text(), old.code.currentData(), None,    # Name: im Projekt (UX A7)
                       old.pvs.currentData(), old.advanced_toggle.isChecked(), old.game_state, old.status_read,
                       old.target.currentData())
             old.close()
@@ -5299,7 +6580,6 @@ class MainWindow(QMainWindow):
             d = self.build_dialog
             d.name.setText(fields[0])
             d.note.setText(fields[1])
-            d.track_name.setText(fields[3])
             d.pvs.setCurrentIndex(max(0, d.pvs.findData(fields[4])))
             d.target.setCurrentIndex(max(0, d.target.findData(fields[8])))
             d.advanced_toggle.setChecked(fields[5])

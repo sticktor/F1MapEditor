@@ -229,8 +229,12 @@ def swofty_addon_bauen(quelle: str, ziel: str, name: Optional[str] = None, proto
         eigene = [i for i in _mip_eintraege(z) if eigene_mip(i.filename)] if traeger else []
         if traeger and not eigene:   # ohne Mip-Dateien, die liefert das Träger-Addon
             m.pop("copy_directories", None)
+        # Grundpaket aus dem eigenen Spiel: der Bau vermerkt es im Manifest (``mapeditor.traeger``), Portimão nicht
+        spieltraeger = ((m.get("mapeditor") or {}).get("traeger") or "portimao") != "portimao"
+        standard = ("Custom track built with Mapeditor on a base package from your own F1 25." if spieltraeger
+                    else "Custom track built with Mapeditor on the Portimão mod as carrier.")
         addon = {"schema_version": 1, "id": "mapeditor." + code, "name": name, "version": "1.0.0", "author": "Mapeditor",
-                 "description": beschreibung or "Custom track built with Mapeditor on the Portimão mod as carrier.",
+                 "description": beschreibung or standard,
                  "category": "tracks", "kind": ["database", "erp"],
                  "compat": {"game": "f1_25"}, "operations": {"assets": ["assets/track.json"]}}
         if traeger:
@@ -404,15 +408,36 @@ def mesh_umbenennen(d: bytes, f) -> Optional[bytes]:
 
 def modell_umbenennen(d: bytes, f) -> Optional[bytes]:
     m = grafik.GfxModell.aus_bytes(d)
-    if m.rest is not None:
-        raise StreckencodeFehler("GfxModelRes with undecoded remainder")
-    if m.to_bytes() != d:
-        raise StreckencodeFehler("GfxModelRes: round trip not bit-identical")
+    if m.rest is not None:           # Knotenteil nicht entschlüsselt (Miami, 1.12.2026)
+        return _modell_rest_umbenennen(d, f)
     neu = [f(k) for k in m.mesh_kennungen]
     if neu == m.mesh_kennungen:
         return None
+    if m.to_bytes() != d:
+        raise StreckencodeFehler("GfxModelRes: round trip not bit-identical")
     m.mesh_kennungen = neu
     return m.to_bytes()
+
+
+def _modell_rest_umbenennen(d: bytes, f) -> Optional[bytes]:
+    """Modell, dessen Knotenteil ``GfxModell`` nicht entschlüsselt (Knotenzahl ≠ Namenzahl; 1 von 1.005 Modellen in
+    Miami, 1.12.2026): die Mesh-Kennungen stehen wie sonst als erste nullterminierte Zeichenketten des Textteils und
+    werden einzeln umbenannt. Die Knotennamen dahinter haben Offsets relativ zu ihrem eigenen Anfang und bleiben gültig."""
+    nm = grafik.MODELL_KOPF.unpack_from(d, 0)[3]
+    i = d.find(b"eaid://")
+    if nm == 0 or i < 0:
+        return None
+    alt, p = [], i
+    for _ in range(nm):
+        e = d.index(b"\0", p)
+        alt.append(d[p:e])
+        p = e + 1
+    if not all(x.startswith(b"eaid://") for x in alt):
+        raise StreckencodeFehler("GfxModelRes with undecoded remainder: mesh references not found")
+    neu = [f(x.decode("utf-8", "surrogateescape")).encode("utf-8", "surrogateescape") for x in alt]
+    if neu == alt:
+        return None
+    return d[:i] + b"".join(x + b"\0" for x in neu) + d[p:]
 
 
 def matbind_umbenennen(d: bytes, f) -> Optional[bytes]:

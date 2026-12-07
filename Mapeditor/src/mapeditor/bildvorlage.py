@@ -523,7 +523,7 @@ class Nachzeichner(QObject):
         if self.fehler:
             return self.fehler
         if self.vorlage is not None and not self.bereit:
-            return tr(("The reference image is missing in the project folder ({datei}) · Project → “Load reference "
+            return tr(("The reference image is missing in the project folder ({datei}) · Map → “Load reference "
                        "image …”"),
                       datei=self.vorlage.get("datei", "bildvorlage.png"))
         if self.messen is not None:
@@ -757,7 +757,7 @@ class NachzeichnenPanel(QWidget):
         v = w.vorlage
         self.setEnabled(v is not None)
         if v is None:
-            self.info.setText(tr("No reference image. Project → “Load reference image …” or paste a screenshot with "
+            self.info.setText(tr("No reference image. Map → “Load reference image …” or paste a screenshot with "
                                  "Ctrl+V."))
             self.pruefliste.setText("")
             return

@@ -529,7 +529,7 @@ def test_baeume_als_instanzen_mit_maske(app, tmp_path):
         obj = lambda n: a.wurzel.findChild(QObject, n)                          # noqa: E731
         assert obj("s_0").property("visible") and obj("s_1").property("visible") and not obj("s_2").property("visible")
         assert not obj("s_0").property("maske") and obj("s_1").property("maske")
-        assert obj("s_1").property("schwelle") == pytest.approx(0.3)
+        assert obj("s_1").property("schwelle") == pytest.approx(0.18)             # UX X2: 0,6 × Maske, mind. 0,15
         quelle = obj("si_0").property("source").toLocalFile()
         assert quelle == obj("si_1").property("source").toLocalFile()           # eine Tabelle für alle Teile
         assert Path(quelle).read_text(encoding="utf-8").count("<Instance ") == 5
@@ -537,3 +537,71 @@ def test_baeume_als_instanzen_mit_maske(app, tmp_path):
     finally:
         w.document.undo.setClean()
         w.close()
+
+
+def test_blattschwelle_sinkt_nur_wenn_alle_baeume_fern_sind(app, tmp_path):
+    """UX K12 (3.12.2026): aus der Ferne behalten Bäume ihr Laub – die Alpha-Schwelle des Blattmaterials folgt der
+    Mipmap-Stufe der nächsten 10 % der Bäume; nah bleibt 0,6 × Material."""
+    pytest.importorskip("PySide6.QtQuick3D")
+    from PIL import Image
+    from PySide6.QtCore import QObject
+    from mapeditor import umgebung
+    from mapeditor.ansicht3d_ui import Ansicht3D
+    from mapeditor.project import Project
+    from mapeditor.window import MainWindow
+    from conftest import EXAMPLES
+    _oval_szene(tmp_path)
+    # Blattkarte 4 × 4 m mit der ganzen Textur (64 Texel/m); Blätter auf 1/16 der Fläche
+    karte = {"pos": np.array([[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0]], np.float32),
+             "nor": np.tile([0, 0, 1], (4, 1)).astype(np.float32),
+             "uv": np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32), "idx": np.array([0, 1, 2, 0, 2, 3], np.uint32)}
+    np.savez(tmp_path / "blatt.npz", **karte)
+    alpha = np.zeros((256, 256), np.uint8)
+    alpha[::4, ::4] = 255
+    bild = Image.new("RGBA", (256, 256), (40, 90, 30, 0))
+    bild.putalpha(Image.fromarray(alpha))
+    bild.save(tmp_path / "blatt.png")
+    teile = [{"npz": str(tmp_path / "blatt.npz"), "png": str(tmp_path / "blatt.png"), "maske": 0.25}]
+    w = MainWindow(Project.open(EXAMPLES / "teststrecke.json"), auto_preview=False)
+    w.netz_3d = str(tmp_path / "netz.npz")
+    try:
+        a = Ansicht3D(w)
+        a.view.resize(1000, 700)
+        w.document.project.umgebung = umgebung.neu(False)
+        w.document.project.umgebung["objekte"] = [
+            {"id": "b%d" % i, "modell": "eaid://x/st_birch", "x": 300.0 + i * 10, "z": 50.0} for i in range(10)]
+        a.spielmodelle = {"eaid://x/st_birch": {"teile": teile}}
+        a.ebenen["echte"] = True
+        a._echte_setzen(w.document.env["objekte"])
+        m = a.wurzel.findChild(QObject, "s_0")
+        assert m.property("maske") and m.property("schwelle") <= 0.15 + 1e-6    # Startkamera: schon nach Entfernung
+        a._kamera_auf([300, 3, 53], [300, 0, 50])                       # neben dem ersten Baum: wie bisher
+        assert m.property("schwelle") == pytest.approx(0.15)
+        a._kamera_auf([340, 2500, 3000], [340, 0, 50])                  # alle Bäume fast 4 km weit weg
+        assert 0.02 <= m.property("schwelle") < 0.1
+        a._kamera_auf([300, 3, 53], [300, 0, 50])                       # zurück: wieder 0,6 × Material
+        assert m.property("schwelle") == pytest.approx(0.15)
+        a.close()
+    finally:
+        w.document.undo.setClean()
+        w.close()
+
+
+def test_barrierenreihe_ersetzt_mauer_in_der_vorschau(tmp_path):
+    """I8-15 (4.12.2026): Mauerdreiecke mit Kennzeichen „unsichtbar“ fehlen im 3D-Netz, die Reihe zeigt die Ebene
+    „Barrier models“ als Kästen in der Lage des Stücks (x gestreckt, Fangzaun durchscheinend)."""
+    v = np.array([[0, 0, 0], [4, 0, 0], [4, 1, 0], [0, 1, 0]], np.float32)
+    netz = {"vertices": v, "normalen": np.tile([0, 0, 1], (4, 1)).astype(np.float32), "uv": np.zeros((4, 2), np.float32),
+            "dreiecke": np.array([[0, 1, 2], [0, 2, 3]], np.uint32), "oberflaeche": np.array([4, 4], np.uint8),
+            "unsichtbar": np.array([True, False]), "oberflaechen_namen": ansicht3d.KLASSEN}
+    gedreht = [0.0, 0.0, -2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 10.0, 0.0, 5.0, 1.0]   # x → −z, 2-fach
+    logik = {"ideallinie": {"position": [[0, 0, 0], [50, 0, 0], [50, 0, 50]]},
+             "barrieren": [{"art": "fangzaun", "matrix": gedreht, "kasten": [4.0, 0.0, 3.5, -0.06, 0.42]}]}
+    pfad = tmp_path / "netz.npz"
+    ansicht3d.szene_speichern(pfad, {"netz": netz, "logik": logik})
+    sz = ansicht3d.Szene(pfad)
+    assert len(sz.dreiecke) == 1                                       # die unsichtbare Mauerhälfte fehlt
+    k = ansicht3d.einblendungen(sz)["barrieren"]
+    lo, hi = k["pos"].min(axis=0), k["pos"].max(axis=0)
+    assert np.allclose(lo, [9.94, 0.0, -3.0], atol=1e-3) and np.allclose(hi, [10.42, 3.5, 5.0], atol=1e-3)
+    assert np.allclose(k["farbe"][0], ansicht3d.BARRIEREN_FARBEN["fangzaun"]) and k["farbe"][0][3] < 1.0

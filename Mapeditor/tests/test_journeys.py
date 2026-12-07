@@ -43,6 +43,8 @@ def click_object(w, index):
 def edit_field(w, key, text, enter=True):
     table = w.properties
     row = next(i for i, e in enumerate(table.entries) if e[0] == key)
+    if table.isRowHidden(row):                 # Feinabstimmung erst aufklappen, wie der Nutzer (UX A10)
+        w.fine_toggle.click()
     item = table.item(row, 1)
     table.scrollToItem(item)
     center = table.visualItemRect(item).center()
@@ -202,7 +204,7 @@ def test_segment_actions_and_explicit_conversion_are_undoable(journey):
     undo(w)
     button(w, "+ Bogen")
     assert w.document.ml["segmente"][1]["typ"] == "bogen"
-    button(w, "Gerade ↔ Bogen")
+    w.switch_action.trigger()                       # seit UX L6 im Menü Edit und im Kontextmenü (2.12.2026)
     assert w.document.ml["segmente"][1]["typ"] == "gerade"
     QTest.keyClick(w.map, Qt.Key_Delete)
     assert len(w.document.ml["segmente"]) == 26
@@ -213,7 +215,7 @@ def test_segment_actions_and_explicit_conversion_are_undoable(journey):
     button(w, "+ Gerade")
     assert len(w.document.ml["segmente"]) == 27
     undo(w)
-    button(w, "In Kontrollpunkte umwandeln")
+    w.convert_action.trigger()                      # seit UX L6 im Menü Edit und im Kontextmenü
     assert w.document.ml["art"] == "kontrollpunkte"
     assert w.document.points and not w.segment_buttons[0].isVisible()
     current_preview(w)

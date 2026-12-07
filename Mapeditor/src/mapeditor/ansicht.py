@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QGridLayout
                                QVBoxLayout)
 
 from .i18n import N_, SPRACHEN, STANDARD, tr
+from .ux import help_key
 
 #: (Schlüssel, Gruppe, Beschriftung, Tooltip, Standard)
 FEATURES = [
@@ -19,7 +20,7 @@ FEATURES = [
                                                                          "frame")), True),
     ("zonen", N_("Map layers"), N_("DRS / Straight Mode"), N_("Zones on the track"), True),
     ("kameras", N_("Map layers"), N_("Cameras (replays)"),
-     N_("Trigger zones across the track and the carrier's replay cameras, as the build moves them to this track; "
+     N_("Trigger zones across the track and the base package's replay cameras, as the build moves them to this track; "
         "settings under Properties → Cameras"), False),
     ("ideallinie", N_("Map layers"), N_("Racing line · braking points · boards"),
      N_("Racing line from the racing-line run: red braking, yellow coasting, green full throttle; red triangles = "
@@ -37,9 +38,10 @@ FEATURES = [
         "profile uses the same colours"), False),
     ("beschriftungen", N_("Map layers"), N_("Zone labels"), N_(("Names of the DRS/Straight Mode zones and "
                                                                           "of the pit lane")), True),
-    ("massstab", N_("Map layers"), N_("Scale"), N_("Scale bottom right"), True),
-    ("kartenhinweise", N_("Map layers"), N_("Hint labels"), N_(("State at the top and usage hint at the bottom "
-                                                                      "of the map")), True),
+    ("massstab", N_("Map layers"), N_("Scale"), N_("Scale bottom right, zoom buttons bottom left"), True),
+    ("kartenhinweise", N_("Map layers"), N_("Hint labels"), N_("State and usage hint at the top of the map"), True),
+    ("pruefmarken", N_("Map layers"), N_("Check messages"),
+     N_("✖ ▲ ⓘ where the check found something; a click selects the message below under “Checks”"), True),
     ("seitenleiste", N_("Areas"), N_("Side panel (display, track)"), N_(("Left panel with layers and object "
                                                                                 "list")), True),
     ("eigenschaften", N_("Areas"), N_("Properties"), N_("Right panel with settings"), True),
@@ -127,6 +129,7 @@ class ViewDialog(QDialog):
 
     def __init__(self, state, parent=None):
         super().__init__(parent)
+        help_key(self, "show")                # F1: Hilfe an dieser Stelle (UX H5, Paket 8)
         self.setWindowTitle(tr("Customise view"))
         layout = QVBoxLayout(self)
         intro = QLabel(tr(("What the editor shows and does automatically. Changes take effect immediately and are "

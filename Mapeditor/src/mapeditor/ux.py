@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import math
 
+import html as html_lib
+import re
+
 from PySide6.QtCore import QLocale, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QLabel, QPushButton, QSizePolicy, QStyledItemDelegate,
-    QTextBrowser, QToolButton, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
+    QSplitter, QStyledItemDelegate, QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .i18n import N_, html, qlocale, sprache, tr
+from .i18n import N_, html, qlocale, sprache, tr, trn
 
 GERMAN = QLocale(QLocale.German, QLocale.Germany)
 
@@ -56,6 +59,8 @@ CHOICES = {
     "seite": ["links", "rechts"],
     "pole_seite": ["links", "rechts"],
     "schliessen": ["verteilen", "fehler"],
+    # Klothoiden-Übergang eines Segments (UX P5, 2.12.2026): statt Mischfeld „ja/nein/Länge“ Auswahl + Länge
+    "uebergang.art": ["auto", "an", "aus"],
     # Randsteinfarbe (I8-13): Streifen des Randsteins; eigene Farbe als #rrggbb in der Definition
     "farbe": ["rot", "blau", "gruen", "gelb", "orange", "schwarz"],
     # Boxengasse: nur die Tempolimits der Spielstrecken (TrackPitData, docs/hooks_untersuchung.md)
@@ -94,6 +99,45 @@ def choice_value(key, text):
 def help_html():
     """Bedienungshilfe (F1) in der Oberflächensprache: ``i18n/hilfe_<sprache>.html``."""
     return html("hilfe")
+
+
+#: Projektseite des Swofty Launchers (UX B19: Weg zum Download, wenn swofty.exe fehlt)
+SWOFTY_URL = "https://f1.swofty.net/"
+
+#: Akzentfarbe der Hauptaktion im ganzen Programm: grün wie „Build“ im Hauptfenster (UX B3, 2.12.2026; Baudialog und
+#: Grundpaket-Dialog waren blau)
+PRIMARY_COLOUR, PRIMARY_HOVER = "#0A7D4B", "#0E9A5D"
+PRIMARY_BUTTON_STYLE = ('QPushButton[primary="true"] {background: %s; color: white; font-weight: 600; padding: 5px 16px; '
+                        'border-radius: 4px;} QPushButton[primary="true"]:hover {background: %s;} '
+                        'QPushButton[primary="true"]:disabled {background: #55657a; color: #cfd6de;}'
+                        % (PRIMARY_COLOUR, PRIMARY_HOVER))
+
+
+#: Stufen der Prüfmeldungen: deutscher Datenwert (Werkzeugkasten, Prüfliste) → englischer Anzeigetext. Nicht über die
+#: Rückübersetzung deutscher Werte: „Alle“ steht in der Tabelle zweimal („All“ und „Every“ der Umgebungsreihen), der
+#: Filter hieß dadurch „Every“ bzw. „간격“ (UX T8, 2.12.2026).
+LEVEL_NAMES = {"Alle": N_("All"), "Fehler": N_("Error"), "Warnung": N_("Warning"), "Hinweis": N_("Hint"),
+               "Nicht geprüft": N_("Not checked")}
+
+
+def level_text(level):
+    """Angezeigter Name einer Meldungsstufe (``Fehler`` → „Error“) in der Oberflächensprache."""
+    return tr(LEVEL_NAMES.get(level, level))
+
+
+def fit_height(window):
+    """Fenster so hoch machen, dass umbrechende Beschriftungen ganz Platz haben (UX L13, 2.12.2026): Qt rechnet die
+    Mindesthöhe eines Fensters ohne Zeilenumbruch, nach ``resize`` blieben Texte und Knöpfe gequetscht. Wird nur
+    größer, nie kleiner; gibt die nötige Höhe zurück."""
+    layout = window.layout()
+    if layout is None:
+        return window.height()
+    layout.activate()
+    need = max(layout.totalMinimumSize().height(),
+               layout.totalHeightForWidth(window.width()) if layout.hasHeightForWidth() else 0)
+    if need > window.height():
+        window.resize(window.width(), need)
+    return need
 
 
 # ------------------------------------------------------------------ Symbole
@@ -322,16 +366,184 @@ class WelcomePanel(QFrame):
 
 
 # ------------------------------------------------------------------ Hilfe
+#: Platzhalter der Tastentabelle in ``hilfe_<sprache>.html`` (Abschnitt ``keys``), gefüllt aus den echten Menükürzeln
+TASTEN_MARKE = "<!--TASTEN-->"
+
+_KAPITEL = re.compile(r'<h2><a name="(kap_[^"]+)"></a>(.*?)</h2>', re.S)
+_ABSCHNITT = re.compile(r'<h([23])><a name="([^"]+)"></a>(.*?)</h\1>', re.S)
+
+
+def _klartext(roh):
+    return html_lib.unescape(re.sub(r"<[^>]+>", " ", roh))
+
+
+def help_sections(text=None):
+    """Gliederung der Hilfe (UX H1/H4, Paket 8): ``[{id, titel, kapitel, text}]`` in Reihenfolge; ``kapitel`` ist die
+    Kennung des Kapitels (``kap_…``) bzw. bei Kapiteln selbst None. ``text`` ist der Klartext bis zur nächsten
+    Überschrift (für die Suche)."""
+    text = help_html() if text is None else text
+    treffer = list(_ABSCHNITT.finditer(text))
+    aus, kapitel = [], None
+    for n, m in enumerate(treffer):
+        ende = treffer[n + 1].start() if n + 1 < len(treffer) else len(text)
+        ist_kapitel = m.group(1) == "2"
+        if ist_kapitel:
+            kapitel = m.group(2)
+        aus.append({"id": m.group(2), "titel": _klartext(m.group(3)).strip(), "kapitel": None if ist_kapitel else kapitel,
+                    "text": _klartext(text[m.end():ende])})
+    return aus
+
+
+def menu_shortcuts(fenster):
+    """Alle Kürzel der Menüleiste: ``[(Taste, Menüpfad)]`` (UX H2: Tabelle aus den echten Kürzeln, veraltet nicht).
+    Auch Werkzeugtasten, die nur im Menütext nach einem Tabulator stehen („Points\tP“)."""
+    aus = []
+
+    def sauber(t):
+        return t.replace("&&", "\0").replace("&", "").replace("\0", "&")
+
+    def gehen(menu, pfad):
+        for a in menu.actions():
+            if a.isSeparator():
+                continue
+            name, _, taste = a.text().partition("\t")
+            if a.menu() is not None:
+                gehen(a.menu(), pfad + [sauber(name)])
+                continue
+            tasten = [k.toString(QKeySequence.NativeText) for k in a.shortcuts() if not k.isEmpty()]
+            if not tasten and taste:
+                tasten = [taste]
+            if tasten:
+                aus.append((" / ".join(tasten), " → ".join(pfad + [sauber(name)])))
+    for a in fenster.menuBar().actions():
+        if a.menu() is not None:
+            gehen(a.menu(), [sauber(a.text())])
+    return aus
+
+
+def shortcuts_html(eintraege):
+    if not eintraege:
+        return ""
+    ersatz = {"de": (("Ctrl+", "Strg+"), ("Shift+", "Umschalt+"), ("Return", "Eingabe"))}.get(sprache(), ())
+    zeilen = []
+    for taste, pfad in eintraege:
+        for a, b in ersatz:
+            taste = taste.replace(a, b)
+        zeilen.append(f"<tr><td><b>{html_lib.escape(taste)}</b></td><td>{html_lib.escape(pfad)}</td></tr>")
+    return '<table cellspacing="4">\n' + "\n".join(zeilen) + "\n</table>"
+
+
 class HelpDialog(QDialog):
-    def __init__(self, parent=None):
+    """Bedienungshilfe (F1) mit Inhaltsverzeichnis, Suche und Sprungzielen (UX H1/H5, Paket 8, 3.12.2026).
+
+    ``anchor`` ist die Kennung eines Abschnitts (``<a name>`` in der Hilfe), ``window`` das Hauptfenster für die
+    Tastentabelle aus den Menükürzeln. Vorher: 30 Abschnitte am Stück ohne Verzeichnis, F1 öffnete immer den Anfang."""
+
+    def __init__(self, parent=None, anchor=None, window=None):
         super().__init__(parent)
         self.setWindowTitle(tr("How to use"))
-        self.resize(720, 640)
+        self.resize(980, 680)
+        text = help_html()
+        if window is not None:
+            text = text.replace(TASTEN_MARKE, shortcuts_html(menu_shortcuts(window)))
+        self.sections = help_sections(text)
         layout = QVBoxLayout(self)
+        oben = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText(tr("Search the help …"))
+        self.search.setClearButtonEnabled(True)
+        self.search.setToolTip(tr("Shows only the sections containing the words; Enter jumps to the next hit."))
+        self.search.textChanged.connect(self._filter)
+        self.search.returnPressed.connect(self.next_hit)
+        oben.addWidget(self.search, 1)
+        self.hits = QLabel()
+        oben.addWidget(self.hits)
+        layout.addLayout(oben)
+        split = QSplitter(Qt.Horizontal)
+        self.toc = QTreeWidget()
+        self.toc.setHeaderHidden(True)
+        self.toc.setMinimumWidth(260)
+        self.toc.setTextElideMode(Qt.ElideNone)
+        self.toc.header().setStretchLastSection(False)
+        self.toc.header().setSectionResizeMode(0, self.toc.header().ResizeMode.ResizeToContents)
+        self.toc_items = {}
+        kapitel_item = None
+        for s in self.sections:
+            if s["kapitel"] is None:
+                kapitel_item = QTreeWidgetItem(self.toc, [s["titel"]])
+                font = kapitel_item.font(0)
+                font.setBold(True)
+                kapitel_item.setFont(0, font)
+                item = kapitel_item
+            else:
+                item = QTreeWidgetItem(kapitel_item if kapitel_item is not None else self.toc, [s["titel"]])
+            item.setData(0, Qt.UserRole, s["id"])
+            item.setToolTip(0, s["titel"])
+            self.toc_items[s["id"]] = item
+        self.toc.expandAll()
+        self.toc.itemClicked.connect(lambda item, _c: self.jump(item.data(0, Qt.UserRole)))
+        split.addWidget(self.toc)
         self.browser = QTextBrowser()
-        self.browser.setHtml(help_html())
-        layout.addWidget(self.browser)
+        self.browser.setHtml(text)
+        split.addWidget(self.browser)
+        split.setStretchFactor(1, 1)
+        split.setSizes([300, 680])
+        layout.addWidget(split, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         buttons.button(QDialogButtonBox.Close).setText(tr("Close"))
         layout.addWidget(buttons)
+        if anchor:
+            self.jump(anchor)
+
+    def ids(self):
+        return [s["id"] for s in self.sections]
+
+    def jump(self, anchor):
+        """Zum Abschnitt springen und ihn im Verzeichnis markieren; unbekannte Kennungen lassen die Stelle."""
+        if anchor not in self.toc_items:
+            return False
+        self.current = anchor
+        self.browser.scrollToAnchor(anchor)
+        self.toc.setCurrentItem(self.toc_items[anchor])
+        return True
+
+    def _filter(self, text):
+        woerter = [w for w in text.lower().split() if w]
+        sichtbar = 0
+        for s in self.sections:
+            item = self.toc_items[s["id"]]
+            passt = not woerter or all(w in (s["titel"] + " " + s["text"]).lower() for w in woerter)
+            if s["kapitel"] is not None:
+                item.setHidden(not passt)
+                sichtbar += passt
+        for s in self.sections:                         # Kapitel bleiben, solange ein Abschnitt darin passt
+            if s["kapitel"] is None:
+                item = self.toc_items[s["id"]]
+                item.setHidden(bool(woerter) and all(item.child(i).isHidden() for i in range(item.childCount()))
+                               and woerter[0] not in s["titel"].lower())
+        self.hits.setText(trn(sichtbar, "{n} section", "{n} sections") if woerter else "")
+        if woerter:
+            self.browser.moveCursor(QTextCursor.MoveOperation.Start)
+            self.next_hit()
+
+    def next_hit(self):
+        """Nächste Fundstelle des ersten Suchworts markieren (am Ende wieder von vorn)."""
+        wort = (self.search.text().split() or [""])[0]
+        if not wort:
+            return False
+        if self.browser.find(wort):
+            return True
+        self.browser.moveCursor(QTextCursor.MoveOperation.Start)
+        return self.browser.find(wort)
+
+
+def help_key(dialog, anchor):
+    """F1 in einem Dialog öffnet die Hilfe an ``anchor`` (UX H5): das Hauptfenster-Kürzel wirkt in Dialogen nicht."""
+    def oeffnen():
+        hilfe = HelpDialog(dialog, anchor)
+        dialog._help_dialog = hilfe
+        hilfe.show()
+    kuerzel = QShortcut(QKeySequence(QKeySequence.HelpContents), dialog)
+    kuerzel.activated.connect(oeffnen)
+    return kuerzel

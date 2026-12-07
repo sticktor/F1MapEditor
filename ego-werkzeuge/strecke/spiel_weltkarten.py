@@ -137,10 +137,12 @@ def _abstand(maske, schritte):
     return d
 
 
-def welt_bereich(npz):
-    """Quadrat der echten Welt-UV wie im Bau (``spiel_geometrie.welt_uv_bereich``: Loch ∪ Strecke + 50 m)."""
+def welt_bereich(npz, loch=None):
+    """Quadrat der echten Welt-UV wie im Bau (``spiel_geometrie.welt_uv_bereich``: Loch ∪ Strecke + 50 m). ``loch``:
+    (x0, z0, Kante) des Trägers (``traegerprofil.Profil.loch``), Standard Portimão."""
+    x0, z0, kante = loch or (X0, Z0, KANTE)
     pos = platzierung.punkte(np.load(npz)["vertices"])
-    return spiel_geometrie.welt_uv_bereich({"x0": X0, "z0": Z0, "kante": KANTE}, pos)
+    return spiel_geometrie.welt_uv_bereich({"x0": x0, "z0": z0, "kante": kante}, pos)
 
 
 def klassenraster(npz, bereich):
@@ -162,11 +164,18 @@ def klassenraster(npz, bereich):
     return masken
 
 
-def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True):
+def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True, profil=None, bereich=None):
     """``flecken_bis_m``: Erdflecken nur bis zu diesem Abstand von harten Flächen (Spielbild W6: auf Hügeln hart begrenzt
     und mit sichtbar kachelnder Erdtextur); None = überall. ``bewuchs=False``: Grashöhe 0, kein Bodenbewuchs (Wüste).
-    ``arbeit``: Ordner für PNG-Kopien der Karten oder None."""
-    bereich = welt_bereich(npz)
+    ``arbeit``: Ordner für PNG-Kopien der Karten oder None. ``profil``: Trägerprofil (Loch, Kartennamen), Standard Portimão.
+    ``bereich``: Quadrat (x0, z0, Kante) der echten Welt-UV, wie die Geometrie es gesetzt hat (``geometrie_einsetzen`` →
+    ``welt_uv_bereich``). Ohne Angabe aus dem Profil-Loch berechnet; das weicht ab, wenn der Bau ein anderes Loch misst
+    (Suzuka als Grundpaket: Profil 2.560 m, gemessen 3.761 m; die Grashöhenkarte lag verschoben, Gras auf der Fahrbahn,
+    4.12.2026)."""
+    if bereich is None:
+        bereich = welt_bereich(npz, profil.loch if profil is not None else None)
+    bereich = tuple(float(v) for v in bereich)
+    k_ = profil.kuerzel if profil is not None else "por"
     m_je_texel = bereich[2] / N
     masken = klassenraster(npz, bereich)
     fahrbahn = np.zeros((N, N), bool)
@@ -214,21 +223,24 @@ def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True):
     alpha[hart] = 0
     makro_rgba = np.dstack([np.clip(makro, 0, 255).astype(np.uint8), alpha.astype(np.uint8)])
     # Grashöhe: 0 auf harten Flächen, weicher Übergang 3 m, im Gras 120–230; bis 320 m um die Strecke, außen 0
-    hoehe = np.clip((d_hart - 1.0) / 3.0, 0, 1) * (120 + 110 * _rauschen(6, 64, 1.5))
+    # Gras erst ab anderthalb Texeln neben harten Flächen: die Karte wird zwischen Texeln interpoliert, bei groben
+    # Karten (Suzuka 3,7 m je Texel) reichte das Gras sonst auf den Asphalt (Nutzertest 5.12.2026)
+    gras_ab = max(1.0, 1.5 * m_je_texel)
+    hoehe = np.clip((d_hart - gras_ab) / 3.0, 0, 1) * (120 + 110 * _rauschen(6, 64, 1.5))
     hoehe *= np.clip((320.0 - d_hart) / 60.0, 0, 1)
     gras = np.zeros((N, N, 4), np.uint8)
     if not bewuchs:
         hoehe = np.zeros_like(hoehe)
     gras[..., 0] = gras[..., 1] = np.clip(hoehe, 0, 255).astype(np.uint8)
     gras[..., 3] = 255
-    return {"blend": karte_schreiben(a, "por_terrain_a_01_bm", blend, arbeit, tag),
-            "makro": karte_schreiben(a, "por_terrain_a_01_m", makro_rgba, arbeit, tag),
-            "grashoehe": karte_schreiben(a, "por_terrain_a_01_g", gras, arbeit, tag),
+    return {"blend": karte_schreiben(a, k_ + "_terrain_a_01_bm", blend, arbeit, tag),
+            "makro": karte_schreiben(a, k_ + "_terrain_a_01_m", makro_rgba, arbeit, tag),
+            "grashoehe": karte_schreiben(a, k_ + "_terrain_a_01_g", gras, arbeit, tag),
             "texel_fahrbahn": int(fahrbahn.sum()), "texel_kies": int(kies.sum()),
             "welt_uv_bereich": [round(v, 3) for v in bereich], "m_je_texel": round(m_je_texel, 3)}
 
 
-def ideallinie_stationen(a, ideal):
+def ideallinie_stationen(a, ideal, asphalt="por_track_a.material"):
     """Je Querschnitt der Fahrbahn: Zusatz-UV (Rundenfortschritt z, Querlage w) der Ideallinie und Fahrbahnbreite.
 
     Liest die Asphaltnetze aus dem gebauten Archiv, damit Fortschritt und Querlage genau die Werte sind, die der Shader
@@ -239,11 +251,11 @@ def ideallinie_stationen(a, ideal):
             continue
         t = grafik.Terrain.aus_bytes(r.data())
         for n in grafik_terrain.terrain_lesen(a, r.identifier):
-            if t.materialien[n.material].endswith("/por_track_a.material"):
+            if t.materialien[n.material].endswith("/" + asphalt):
                 pos.append(n.positionen)
                 zus.append(n.uv_zusatz)
     if not pos:
-        raise KeyError("no asphalt mesh por_track_a")
+        raise KeyError("no asphalt mesh %s" % asphalt)
     pos, zus = np.concatenate(pos), np.concatenate(zus)
     pz = np.asarray(ideal["position"], float)[:, (0, 2)]
     pr = np.asarray(ideal["progress"], float)
@@ -515,7 +527,8 @@ def farbton_setzen(a, farbton):
     return {"grasmaterialien": n, "faktor": [float(v) for v in f]}
 
 
-def weltkarten_einsetzen(a, code, npz, ideallinie, biom="standard", farbton="standard", spielordner=None, arbeit=None):
+def weltkarten_einsetzen(a, code, npz, ideallinie, biom="standard", farbton="standard", spielordner=None, arbeit=None,
+                         welt_uv_bereich=None):
     """Alle Weltkarten in das Archiv ``a``: Boden, TrackInfo, Außenterrain, optional Biom und Farbton.
 
     Muss nach Geometrie und Bergen laufen; die Strecke braucht echte Welt-UV. Rückgabe: (Bericht, Mip-Dateien fürs Paket)."""
@@ -523,13 +536,26 @@ def weltkarten_einsetzen(a, code, npz, ideallinie, biom="standard", farbton="sta
         raise ValueError("Biome %r unknown" % biom)
     if farbton not in FARBTOENE:
         raise ValueError("Colour tone %r unknown" % farbton)
-    bericht = {"biom": biom, "farbton": farbton}
-    bericht["innen"] = innenkarten(a, arbeit, npz, flecken_bis_m=40.0, bewuchs=biom != "wueste")
-    z, w, breite = ideallinie_stationen(a, ideallinie)
-    bericht["trackinfo"] = karte_schreiben(a, "por_trackinfo_a_01_inf", trackinfo_bild(z, w, breite), arbeit, "bau")
+    from . import traegerprofil
+    profil = traegerprofil.erkennen(a)
+    bericht = {"biom": biom, "farbton": farbton, "traeger": profil.name}
+    try:
+        bericht["innen"] = innenkarten(a, arbeit, npz, flecken_bis_m=40.0, bewuchs=biom != "wueste", profil=profil,
+                                       bereich=welt_uv_bereich)
+        z, w, breite = ideallinie_stationen(a, ideallinie, profil.klassen["asphalt"][0])
+        bericht["trackinfo"] = karte_schreiben(a, profil.kuerzel + "_trackinfo_a_01_inf", trackinfo_bild(z, w, breite),
+                                               arbeit, "bau")
+    except KeyError as e:
+        if profil.name == traegerprofil.PORTIMAO.name:
+            raise
+        # Spielstrecke ohne Boden-/TrackInfo-Karten nach Portimão-Art (Monaco …): Karten des Trägers bleiben
+        bericht["warnung"] = "World maps of the game track not found, the carrier's maps are kept (%s)" % e
     faktor = np.array(FARBTOENE[farbton])
     farben = tuple(np.clip(c * faktor, 0, 255) for c in AUSSEN_FARBEN[biom])
-    bericht["aussen"] = aussenkarten(a, arbeit, "bau", farben)
+    if profil.name == traegerprofil.PORTIMAO.name:
+        bericht["aussen"] = aussenkarten(a, arbeit, "bau", farben)
+    else:   # Spielstrecke: ihr Umland (Felder, Straßen, Orte) bleibt; Portimãos Luftbild musste weg (alte Straßen)
+        bericht["aussen"] = "Umland des Trägers unverändert"
     mips = []
     if biom == "wueste":
         bericht["biom_daten"], mips = biom_wueste(a, code, spielordner)

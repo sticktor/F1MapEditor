@@ -73,8 +73,8 @@ def test_meldungen_des_werkzeugkastens_vollstaendig():
 
 #: Meldungen des Werkzeugkastens sind englisch (English First); die deutsche Oberfläche übersetzt sie über meldungen.csv
 MELDUNGEN = [
-    ("no corner lines for braking lines (Portimão carrier: 15 main braking lines)",
-     "keine Kurvenlinien für Bremslinien (Träger Portimão: 15 Haupt-Bremslinien)"),
+    ("no corner lines for braking lines (Portimão base package: 15 main braking lines)",
+     "keine Kurvenlinien für Bremslinien (Grundpaket Portimão: 15 Haupt-Bremslinien)"),
     ("Racing line does not converge: KKT residual 0.0012", "Ideallinie konvergiert nicht: KKT-Rest 0.0012"),
     ("Geometry and driving physics", "Geometrie und Fahrphysik"),
     ("Track edge outside X/Z ±1024 m at 12 stations (including offset (0, 0, 0))",
@@ -169,7 +169,7 @@ def test_englisches_fenster(app, point_project, englisch):
     w = MainWindow(point_project, auto_preview=False)
     try:
         menus = [a.text() for a in w.menuBar().actions()]
-        assert menus == ["&Project", "&Edit", "&View", "&Tools", "&Help"]
+        assert menus == ["&Project", "&Edit", "&View", "&Map", "&Tools", "&Help"]
         tools = {a.text() for a in w.toolbar.actions()}
         assert {"Select", "Points", "Check", "Build", "Playtest"} <= tools
         tabs = [w.results.tabText(i) for i in range(w.results.count())]
@@ -184,10 +184,13 @@ def test_englisches_fenster(app, point_project, englisch):
         labels = {w.properties.item(r, 0).text() for r in range(w.properties.rowCount())}
         assert "Height Y · m" in labels and "Höhe Y · m" not in labels
         assert w.issue_filter.itemText(1) == "Error" and w.issue_filter.itemData(1) == "Fehler"
+        assert w.issue_filter.itemText(0) == "All" and w.issue_filter.itemData(0) == "Alle"      # nicht „Every“ (T8)
         w.set_issues([{"id": "XMODE_IN_KURVE", "kurz": "XM-03", "level": "Warnung", "text": "reicht bei 989.0 m"}])
-        text = w.issues.item(0).text()
-        assert text.startswith("Warning · XM-03") and "Straight Mode zone reaches into a tight corner" in text
-        assert "989.0 m" in text
+        text = w.issues.item(0).text()                  # UX M3: Symbol, Regeltitel, Regelnummer am Ende
+        assert text.startswith("▲  Straight Mode zone reaches into a tight corner") and text.endswith("XM-03")
+        w.issues.setCurrentRow(0)
+        details = w.issue_details.text.text()
+        assert "989.0 m" in details and "Warning" in details and "What to do:" in details
         assert w.issue_badge.text() == "0 errors · 1 warning · 0 hints"
         assert w.language_actions["en"].isChecked()
     finally:
@@ -217,7 +220,7 @@ def test_sprachwechsel_sofort_ohne_neustart(app, point_project, example_preview)
         karte, objekte = w.map, _anzahl_eigene_objekte(w)
         assert w.change_language("en", ask=False) is w                  # dasselbe Fenster, keine Rückfrage
         assert QSettings().value("sprache") == "en" and ansicht.load_language() == "en"
-        assert [a.text() for a in w.menuBar().actions()] == ["&Project", "&Edit", "&View", "&Tools", "&Help"]
+        assert [a.text() for a in w.menuBar().actions()] == ["&Project", "&Edit", "&View", "&Map", "&Tools", "&Help"]
         assert w.category.itemText(0) == "Selected object" and w.results.tabText(0) == "Height profile"
         assert w.undo_action.text().startswith("Undo") and w.language_actions["en"].isChecked()
         assert w.map is not karte and w.map.transform().m11() == pytest.approx(zoom)    # Ausschnitt bleibt
@@ -242,3 +245,37 @@ def test_startoption_sprache():
     import mapeditor.__main__ as start
     import inspect
     assert "--sprache" in inspect.getsource(start.main)
+
+
+def test_meldungsstufen_ohne_mehrdeutige_rueckuebersetzung():
+    """UX T8 (2.12.2026): Stufen der Prüfliste werden über englische Schlüssel angezeigt. Über die Rückübersetzung traf
+    „Alle“ die Zeile „Every;Alle;간격“ der Umgebungsreihen. Wer deutsche Datenwerte durch ``tr`` schickt, darf nur
+    eindeutige verwenden: Dieser Test nennt die mehrdeutigen unter den Stufen und Prüfstufen."""
+    from mapeditor.ux import LEVEL_NAMES, level_text
+    from mapeditor.window import CHECK_STAGES
+    englisch_zu = {}
+    for zeile in lade_tabelle():
+        englisch_zu.setdefault(zeile["de"], set()).add(zeile["en"])
+    mehrdeutig = {de for de, en in englisch_zu.items() if len(en) > 1}
+    assert "Alle" in mehrdeutig                                    # der Fall von T8 besteht in der Tabelle weiter
+    assert not (set(CHECK_STAGES) - {"Eingabe"}) & mehrdeutig
+    for sprache_, erwartet in (("en", "All"), ("de", "Alle"), ("ko", "모두")):
+        setze_sprache(sprache_)
+        assert level_text("Alle") == erwartet
+    setze_sprache("en")
+    assert [level_text(s) for s in LEVEL_NAMES] == ["All", "Error", "Warning", "Hint", "Not checked"]
+    setze_sprache("de")
+
+
+def test_oberflaeche_sagt_grundpaket_statt_traeger():
+    """UX T10 (2.12.2026): Für Nutzer heißt es überall „base package“/„Grundpaket“/„기본 패키지“; „carrier“ bleibt im
+    Code (Platzhalter ``{carrier}``) und im Protokoll."""
+    import re
+    verwendet = pflege.verwendete_schluessel()
+    rest = [z["en"] for z in lade_tabelle() if z["en"] in verwendet and (
+        re.search(r"carrier", z["en"].replace("{carrier}", ""), re.I) or "Träger" in z["de"] or "캐리어" in z["ko"])]
+    assert rest == []
+    for sprache_, wort in (("en", "carrier"), ("de", "Träger"), ("ko", "캐리어")):
+        setze_sprache(sprache_)
+        assert wort not in help_html().replace("barrier", "")
+    setze_sprache("de")

@@ -756,15 +756,21 @@ def raender_pruefen(ml, abstand_links=None, abstand_rechts=None, name="fahrbahnr
     }
 
 
-def freiraum(ml, max_abstand=200.0, fenster_m=30.0):
+def freiraum(ml, max_abstand=200.0, fenster_m=30.0, ignorieren=None):
     """Abstand (entlang der Normalen) von der Mittellinie bis zu einem anderen Streckenteil.
 
     Rückgabe: (links, rechts, breite_gegenueber_links, breite_gegenueber_rechts) – jeweils (n,),
     np.inf, wenn bis ``max_abstand`` nichts getroffen wird. Stützstellen mit einem
     Bogenabstand < ``fenster_m`` zum Strahlursprung werden ignoriert.
+    ``ignorieren``: Paare von s-Bereichen ((a0, a1), (b0, b1)) (Brücken, ``kreuzung.kreuzungen``): Treffer zwischen
+    den beiden Bereichen zählen nicht, der Ast darüber bzw. darunter begrenzt den Seitenraum nicht.
     """
     st = ml.ref
     n = st.anzahl
+
+    def maske(z):
+        return np.any([(st.s + k * ml.laenge >= z[0]) & (st.s + k * ml.laenge <= z[1]) for k in (-1, 0, 1)], axis=0)
+    paare = [(maske(za), maske(zb)) for za, zb in (ignorieren or ())]
     c = st.pos[:, [0, 2]]
     a = c
     b = np.roll(c, -1, axis=0)
@@ -799,6 +805,8 @@ def freiraum(ml, max_abstand=200.0, fenster_m=30.0):
             abst = np.minimum(abst, n - abst)
             gueltig = (np.abs(nenner) > 1e-12) & (t > 0) & (t <= max_abstand) & (u >= 0) & (u <= 1) \
                 & (abst > fenster)
+            for ma, mb in paare:
+                gueltig &= ~((ma[ri][:, None] & mb[kand][None, :]) | (mb[ri][:, None] & ma[kand][None, :]))
             t = np.where(gueltig, t, np.inf)
             j = np.argmin(t, axis=1)
             tmin = t[np.arange(len(ri)), j]

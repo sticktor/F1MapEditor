@@ -9,9 +9,10 @@ import bisect
 import math
 from types import SimpleNamespace
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient
-from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (QBrush, QColor, QContextMenuEvent, QCursor, QPainter, QPainterPath, QPen, QPixmap,
+                           QPolygonF, QRadialGradient)
+from PySide6.QtWidgets import QFrame, QGraphicsScene, QGraphicsView, QHBoxLayout, QToolButton
 
 from . import hoehenfarbe, umgebung
 from .i18n import N_, tr
@@ -49,6 +50,17 @@ def path_for(points, close=False):
     return path
 
 
+#: Ab so vielen Pixeln ist ein Rechtsklick ein Zug (verschieben) statt eines Klicks (Kontextmenü)
+RIGHT_DRAG_PX = 4
+
+
+def _strecke_abstand(p, a, b):
+    """Abstand eines Ansichtspunkts ``p`` von der Strecke ``a``–``b`` (Ansichtskoordinaten als Tupel)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = max(0.0, min(1.0, ((p.x() - a[0]) * dx + (p.y() - a[1]) * dy) / max(1e-9, dx * dx + dy * dy)))
+    return math.hypot(p.x() - a[0] - t * dx, p.y() - a[1] - t * dy)
+
+
 def cosmetic(color, width=1, style=Qt.SolidLine):
     pen = QPen(QColor(color), width, style)
     pen.setCosmetic(True)
@@ -72,6 +84,7 @@ class MapView(QGraphicsView):
     env_face_track_requested = Signal()           # Taste T: gewählte Objekte mit der Vorderseite zur Strecke drehen
     terrain_place_requested = Signal(str, float, float)   # Klick mit gewählter Geländeform: Art, x, z (Definition)
     hover_changed = Signal(object)                # Station unter der Maus auf der Strecke oder None
+    issue_clicked = Signal(object)                # Marker einer Prüfmeldung angeklickt (die Meldung, UX M4)
 
     def __init__(self, document):
         super().__init__()
@@ -100,6 +113,13 @@ class MapView(QGraphicsView):
         self.mode = "auswahl"
         self.pan_origin = None
         self.space = False
+        # Rechte Taste (UX K1/K3/K7, 2.12.2026): ziehen = verschieben, klicken ohne Ziehen = Kontextmenü. Das Menü
+        # baut das Fenster (``context_provider(ziel, ansichtspunkt)`` → QMenu); ``context_menu`` = zuletzt gezeigtes.
+        self.right_press = None
+        self.right_dragged = False
+        self.notice = None             # (Text, Ablaufzeit) eines kurzen Hinweises über der Karte (``show_notice``)
+        self.context_provider = None
+        self.context_menu = None
         self.drag_index = -1
         self.drag_point = None
         self.drag_handle = "end"
@@ -126,6 +146,7 @@ class MapView(QGraphicsView):
         self._input_items = None
         # Zonen-Overlay (vom Fenster gesetzt): [{"art", "index", "a", "b", "det", "auto", "label"}]
         self.zones = []
+        self._eingepasst = False       # UX K13: zuletzt eingepasst und seitdem nicht gezoomt/verschoben
         self.zone_selected = None      # (art, index) der Zone mit Griffen
         self.overlap_marks = []        # eingefügtes Stück überschneidet die Strecke: [(x, z)], gilt bis zur nächsten Änderung
         self.overlap_revision = -1
@@ -137,6 +158,10 @@ class MapView(QGraphicsView):
         self.show_line = self.show_race = self.show_turns = True
         # weitere Ebenen (Menü Ansicht): Eingabepunkte, Zonenbeschriftungen, Maßstab, Hinweisschilder
         self.show_points = self.show_labels = self.show_scale = self.show_hints = True
+        # Prüfmeldungen als Marker (UX M4, Paket 8): [{"x", "z", "level", "issue", "anzahl"}] in Kartenkoordinaten
+        self.show_issues = True
+        self.issue_marks = []
+        self._issue_hits = []          # (Mittelpunkt in der Ansicht, Meldung) des letzten Bildes
         self.highlight = None          # „start“ / „grid“ / „sektoren“: gewählter Eigenschaftsbereich
         self.focus_curve = None        # Kurve aus der Auswertung (Infoschild am Scheitel)
         self._line_paths = (None, None)
@@ -170,6 +195,100 @@ class MapView(QGraphicsView):
         self.setMouseTracking(True)
         self.document.selection_changed.connect(self._selection)
         self.scale(0.5, 0.5)
+        self._zoomleiste()
+
+    # ------------------------------------------------------------------ Zoomleiste (UX K5)
+    def _zoomleiste(self):
+        """Kleine Leiste − / Fit / + unten links in der Karte (folgt der Ebene „Maßstab“)."""
+        self.zoom_bar = QFrame(self.viewport())
+        self.zoom_bar.setObjectName("zoomleiste")
+        self.zoom_bar.setStyleSheet("#zoomleiste { background: rgba(16, 24, 32, 200); border: 1px solid #52677A; "
+                                    "border-radius: 6px; } #zoomleiste QToolButton { min-width: 26px; min-height: 22px; "
+                                    "padding: 1px 6px; color: #F1F5F9; }")
+        leiste = QHBoxLayout(self.zoom_bar)
+        leiste.setContentsMargins(3, 2, 3, 2)
+        leiste.setSpacing(2)
+        self.zoom_buttons = {}
+        for key, text, tip, aktion in (("out", "−", tr("Zoom out (mouse wheel, Ctrl+−)"), lambda: self.zoom_step(-1)),
+                                       ("fit", tr("Fit"), tr("Show whole track (Home)"), self.fit_track),
+                                       ("in", "+", tr("Zoom in (mouse wheel, Ctrl++)"), lambda: self.zoom_step(1))):
+            knopf = QToolButton(self.zoom_bar)
+            knopf.setText(text)
+            knopf.setToolTip(tip)
+            knopf.setAutoRaise(True)
+            knopf.setFocusPolicy(Qt.NoFocus)
+            knopf.clicked.connect(aktion)
+            leiste.addWidget(knopf)
+            self.zoom_buttons[key] = knopf
+        self.zoom_bar.adjustSize()
+        self.zoom_bar.setVisible(self._show_scale)
+        self._zoomleiste_lage()
+
+    def _zoomleiste_lage(self):
+        if hasattr(self, "zoom_bar"):
+            self.zoom_bar.move(10, self.viewport().height() - self.zoom_bar.height() - 10)
+
+    @property
+    def show_scale(self):
+        return self._show_scale
+
+    @show_scale.setter
+    def show_scale(self, on):
+        """Ebene „Maßstab“: Maßstab unten rechts und Zoomleiste unten links."""
+        self._show_scale = bool(on)
+        if hasattr(self, "zoom_bar"):
+            self.zoom_bar.setVisible(self._show_scale)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._zoomleiste_lage()
+        if self._eingepasst and event.oldSize().width() > 0:
+            QTimer.singleShot(0, self, self._wieder_einpassen)     # UX K13: Maximieren passt die Strecke neu ein
+
+    def _wieder_einpassen(self):
+        if self.document.points or self.input["pos"]:
+            self.fit_track()
+        else:
+            self.fit_play_area()
+
+    def centerOn(self, *args):
+        self._eingepasst = False
+        super().centerOn(*args)
+
+    def fit_play_area(self):
+        """Leeres Projekt (UX E12): die Spielfläche ±1.024 m samt Rahmen zeigen, wo gezeichnet werden darf."""
+        shift = self.document.project.manifest.get("versatz", [0, 0, 0])
+        rand = 120.0
+        self.fitInView(QRectF(-1024 - shift[0] - rand, -1024 - shift[2] - rand, 2048 + 2 * rand, 2048 + 2 * rand),
+                       Qt.KeepAspectRatio)
+        self._eingepasst = True
+
+    def ausserhalb_spielflaeche(self, x, z):
+        shift = self.document.project.manifest.get("versatz", [0, 0, 0])
+        return not (-1024 <= x + shift[0] <= 1024 and -1024 <= z + shift[2] <= 1024)
+
+    def show_notice(self, text, ms=8000):
+        """Kurzen Hinweis über der Karte zeigen (grün, unter den Hinweisen), verschwindet nach ``ms``."""
+        import time
+        self.notice = (text, time.monotonic() + ms / 1000.0)
+        QTimer.singleShot(ms + 50, self, lambda: self.viewport().update())     # entfällt mit der Karte
+        self.viewport().update()
+
+    def zoom_step(self, steps):
+        """Um die Kartenmitte zoomen (Zoomleiste, Menü): ein Schritt = Faktor 1,2 wie eine Raste des Mausrads."""
+        self._eingepasst = False
+        r = self.sceneRect()
+        vp = self.viewport()
+        minimum = max(0.02, vp.width() / r.width(), vp.height() / r.height())
+        scale = self.transform().m11()
+        target = min(50.0, max(minimum, scale * 1.2 ** steps))
+        if abs(target - scale) > 1e-9:
+            mitte = self.mapToScene(vp.rect().center())
+            anker = self.transformationAnchor()
+            self.setTransformationAnchor(QGraphicsView.NoAnchor)
+            self.scale(target / scale, target / scale)
+            self.setTransformationAnchor(anker)
+            self.centerOn(mitte)
 
     # ------------------------------------------------------------------ Zeichnen (Ebenen)
     def rebuild(self, preview=None, draft=None):
@@ -249,6 +368,15 @@ class MapView(QGraphicsView):
                 start = end
         else:
             add((path_for([(p[0], p[2]) for p in preview["pos"]], True), cosmetic("#67D9F5", 1.5), Qt.NoBrush))
+        # Brücken (docs/bruecken.md): Platte und oberes Fahrbahnstück über der unteren Strecke
+        for bridge in preview.get("bridges") or []:
+            if not bridge.get("deck"):                    # zu niedrige Kreuzung: keine Brücke (Liste im Editor)
+                continue
+            add((path_for(bridge["deck"], True), cosmetic("#2B2B2B", 1.5), QColor("#B9B4A8")))
+            add((path_for(bridge["left"] + list(reversed(bridge["right"])), True), no_pen, QColor("#596675")))
+            for edge in (bridge["left"], bridge["right"]):
+                add((path_for(edge), cosmetic("#F5F5F0", 1), Qt.NoBrush))
+            add((path_for(bridge["center"]), cosmetic("#67D9F5", 1.5), Qt.NoBrush))
 
     def _preview_pixmap(self):
         """Generator-Ebene als Bild; neu gerendert nur bei Zoom/Pan/Größe/Vorschau/Darstellung."""
@@ -336,12 +464,16 @@ class MapView(QGraphicsView):
             return
         xs, zs = [p[0] for p in points], [p[2] for p in points]
         box = QRectF(min(xs), min(zs), max(1, max(xs) - min(xs)), max(1, max(zs) - min(zs)))
-        # Rand 70 px je Seite, auf kleinen Kartenflächen (kleine Bildschirme) höchstens 15 %
+        # Rand 70 px je Seite, auf kleinen Kartenflächen (kleine Bildschirme) höchstens 15 %; oben zusätzlich Platz für
+        # die Kopfzeilen (Zustand, Hinweis), die sonst über der Strecke lagen (UX K10, 3.12.2026)
         rand = min(70, int(min(self.viewport().width(), self.viewport().height()) * .15))
+        oben = rand + (60 if self.show_hints else 30)
         metres_per_pixel = max(box.width() / max(1, self.viewport().width() - 2 * rand),
-                               box.height() / max(1, self.viewport().height() - 2 * rand))
+                               box.height() / max(1, self.viewport().height() - rand - oben))
         margin = max(10, metres_per_pixel * rand)
-        self.fitInView(box.adjusted(-margin, -margin, margin, margin), Qt.KeepAspectRatio)
+        margin_oben = max(10, metres_per_pixel * oben)
+        self.fitInView(box.adjusted(-margin, -margin_oben, margin, margin), Qt.KeepAspectRatio)
+        self._eingepasst = True
 
     def _selection(self, index):
         data = self.input if self.stale or not self.preview else self.preview
@@ -454,6 +586,14 @@ class MapView(QGraphicsView):
         # Höhe als Farbe: Füllung der Punkte in ihrer Höhenfarbe (sonst verdecken dichte Punkte die Farblinie)
         spanne = hoehenfarbe.bereich(self.preview, self.color_mode) if self.height_colors else None
         hoehen = self._object_color_values() if spanne else []
+        lagen = self.object_positions()
+        draussen = [(i, xy) for i, xy in plain if i < len(lagen)
+                    and self.ausserhalb_spielflaeche(lagen[i][0], lagen[i][2])]
+        if draussen:                  # UX E12: Punkte außerhalb der Spielfläche rot (die Prüfung meldet es erst später)
+            painter.setPen(QPen(QColor("#F07878"), 3))
+            painter.setBrush(Qt.NoBrush)
+            for _i, xy in draussen:
+                painter.drawEllipse(xy, 7, 7)
         for group, outer, inner, colors in ((plain, 8, 5, ("#67D9F5", "#101820")),
                                             (chosen, 10 if many else 14, 6 if many else 10, ("#F1F5F9", "#005C73"))):
             for cap, members in ((Qt.RoundCap, [(i, xy) for i, xy in group if i not in corners]),
@@ -488,6 +628,8 @@ class MapView(QGraphicsView):
                 painter.setBrush(QColor("#FFD184"))
                 painter.drawRect(QRectF(mid.x() - 5, mid.y() - 5, 10, 10))
                 painter.drawText(mid + QPointF(10, 18).toPoint(), tr("Drag radius"))
+        # UX K10 (3.12.2026): Prüfmarker unter Beschriftungen und Hinweisen („(i)NISH“ verdeckte das Zielschild)
+        self._draw_issue_marks(painter, to_view, width, height)
         if self.preview:
             self._draw_preview_marks(painter, to_view, text_color)
             self._draw_height_overlay(painter, to_view, width)
@@ -542,17 +684,25 @@ class MapView(QGraphicsView):
             what = tr("whole track") if self.document.rotatable() == "strecke" else tr("{count} points", count=count)
             hint = tr("{what} selected · drag or arrow keys: move · round handle: rotate · Del: delete", what=what)
         elif count == 1:
-            hint = (tr("Drag end: length/angle · yellow square: radius · right: change values") if self.input["segments"]
-                    else tr("Drag point: move · Del: delete · right: height and width"))
+            hint = (tr("Drag end: length/angle · yellow square: radius · right-click: commands") if self.input["segments"]
+                    else tr("Drag point: move · Del: delete · right-click: commands"))
         elif not self.document.points and not self.input["segments"]:
             hint = ""
         else:
-            hint = (tr(("Click selects · drag a box to select several · double-click on the line inserts a point · "
-                        "F1: help"))
+            hint = (tr("Click selects · drag a box: select several · double-click on the line: insert a point · "
+                       "right-drag: pan · right-click: commands")
                     if not self.input["segments"] else
-                    tr("Click selects a segment · Ctrl+A: move/rotate the whole track · F1: help"))
+                    tr("Click selects a segment · Ctrl+A: move/rotate the whole track · right-drag: pan · "
+                       "right-click: commands"))
         if hint and (self.show_hints or gesture):
             self._chip(painter, 12, top, hint)                # oben: unten lag der Hinweis über der Strecke
+            top += 30
+        if self.notice is not None:
+            import time
+            if time.monotonic() < self.notice[1]:
+                self._chip(painter, 12, top, self.notice[0], "#3DDC84")
+            else:
+                self.notice = None
         if self.show_frame:
             shift = self.document.project.manifest.get("versatz", [0, 0, 0])
             corner = QPointF(*to_view(-1024 - shift[0], -1024 - shift[2]))
@@ -569,6 +719,51 @@ class MapView(QGraphicsView):
             for x, z in self.overlap_marks:
                 painter.drawEllipse(QPointF(*to_view(x, z)), 9, 9)
         painter.restore()
+
+    #: Symbol und Farbe je Stufe (wie die Prüfliste, ``meldungen_ui.FARBEN``)
+    ISSUE_SYMBOLS = {"Fehler": ("✖", "#F07878"), "Warnung": ("▲", "#D6A94A"), "Hinweis": ("ⓘ", "#7FB2E5")}
+    ISSUE_OFFSET = QPointF(16, -16)            # Schild schräg über der Stelle, damit Punkte darunter greifbar bleiben
+
+    def set_issue_marks(self, marks):
+        self.issue_marks = list(marks)
+        self.viewport().update()
+
+    def _draw_issue_marks(self, painter, to_view, width, height):
+        self._issue_hits = []
+        if not self.show_issues or not self.issue_marks:
+            return
+        font = painter.font()
+        font.setPointSizeF(9.0)
+        font.setBold(True)
+        painter.setFont(font)
+        for mark in self.issue_marks:
+            stelle = QPointF(*to_view(mark["x"], mark["z"]))
+            if not (-30 < stelle.x() < width + 30 and -30 < stelle.y() < height + 30):
+                continue
+            symbol, farbe = self.ISSUE_SYMBOLS.get(mark["level"], ("ⓘ", "#8D9BA9"))
+            if mark.get("punkt"):        # Teil einer großen Gruppe (UX B15): kleiner Punkt statt Schild, keine Flut
+                painter.setPen(QPen(QColor(20, 28, 38), 1))
+                painter.setBrush(QColor(farbe))
+                painter.drawEllipse(stelle, 4.5, 4.5)
+                self._issue_hits.append((stelle, mark["issue"], 7))
+                continue
+            mitte = stelle + self.ISSUE_OFFSET
+            painter.setPen(QPen(QColor(farbe), 1.5))
+            painter.drawLine(stelle, mitte)
+            painter.setBrush(QColor(20, 28, 38, 230))
+            painter.drawEllipse(mitte, 9, 9)
+            painter.drawText(QRectF(mitte.x() - 9, mitte.y() - 9, 18, 18), Qt.AlignCenter, symbol)
+            if mark.get("anzahl", 1) > 1:
+                painter.drawText(QRectF(mitte.x() + 9, mitte.y() - 14, 24, 12), Qt.AlignLeft | Qt.AlignVCenter,
+                                 str(mark["anzahl"]))
+            self._issue_hits.append((mitte, mark["issue"], 11))
+
+    def issue_hit(self, pos):
+        """Meldung, deren Marker unter ``pos`` (Ansicht) liegt, oder None."""
+        for mitte, issue, radius in reversed(self._issue_hits):
+            if (mitte.x() - pos.x()) ** 2 + (mitte.y() - pos.y()) ** 2 <= radius ** 2:
+                return issue
+        return None
 
     def set_overlap_marks(self, marks):
         """Rote Ringe an Punkten eines eingefügten Stücks, die die Strecke überschneiden (bis zur nächsten Änderung)."""
@@ -1402,6 +1597,7 @@ class MapView(QGraphicsView):
 
     # ------------------------------------------------------------------ Eingaben
     def wheelEvent(self, event):
+        self._eingepasst = False
         if (event.modifiers() & Qt.ControlModifier and self.mode in ENV_MODES and self.document.env_selected
                 and self.document.env_editable):
             # Strg+Rad dreht die gewählten Umgebungsobjekte: 5° je Raste, mit Umschalt 1°
@@ -1476,9 +1672,26 @@ class MapView(QGraphicsView):
             self.pan_origin = event.position()
             self.setCursor(Qt.ClosedHandCursor)
             return
+        if event.button() == Qt.RightButton:
+            if event.buttons() & (Qt.LeftButton | Qt.MiddleButton):
+                event.accept()                             # während eines anderen Zugs: weder Menü noch Verschieben
+                return
+            # erst beim Loslassen entscheiden: gezogen = verschoben, sonst Kontextmenü (UX K1/K3)
+            self.right_press = QPointF(event.position())
+            self.right_dragged = False
+            event.accept()
+            return
         if event.button() != Qt.LeftButton:
             super().mousePressEvent(event)
             return
+        if self.show_issues and self._issue_hits and not event.modifiers():
+            issue = self.issue_hit(event.position())
+            if issue is not None and self.nearest_object(event.position())[1] < 10:
+                issue = None                    # Punkt unter der Maus hat Vorrang vor dem Marker daneben
+            if issue is not None:
+                self.issue_clicked.emit(issue)
+                event.accept()
+                return
         scene_point = self.mapToScene(event.position().toPoint())
         if self.mode in ENV_MODES:
             self._env_press(event, scene_point)
@@ -1869,6 +2082,11 @@ class MapView(QGraphicsView):
     def mouseMoveEvent(self, event):
         if self.track_hover and event.buttons() == Qt.NoButton:
             self._track_hover(event.position())
+        if self.right_press is not None and event.buttons() & Qt.RightButton and not self.right_dragged:
+            if (event.position() - self.right_press).manhattanLength() > RIGHT_DRAG_PX:
+                self.right_dragged = True                  # ab hier verschieben (rechts ziehen wie mittlere Taste)
+                self.pan_origin = event.position()
+                self.setCursor(Qt.ClosedHandCursor)
         if self.livemap is not None and self.livemap.drag is not None:
             scene = self.mapToScene(event.position().toPoint())
             self.livemap.update_drag(scene.x(), scene.y())
@@ -1894,6 +2112,7 @@ class MapView(QGraphicsView):
                 self.trace.bewegen(point.x(), point.y(), event.position())
             return
         if self.pan_origin is not None:
+            self._eingepasst = False
             delta = event.position() - self.pan_origin
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - int(delta.x()))
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - int(delta.y()))
@@ -1949,6 +2168,16 @@ class MapView(QGraphicsView):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.RightButton and self.right_press is not None:
+            press, dragged = self.right_press, self.right_dragged
+            self.right_press, self.right_dragged = None, False
+            if dragged:
+                self.pan_origin = None
+                self.unsetCursor()
+            else:
+                self.open_context_menu(press)
+            event.accept()
+            return
         if self.livemap is not None and self.livemap.finish_drag():
             self.viewport().update()
             return
@@ -2032,20 +2261,25 @@ class MapView(QGraphicsView):
                 self.document.env_select(self.document.env_group(gruppe), hit)     # ganze Gruppe wählen
             return
         if event.button() == Qt.LeftButton and self.document.ml.get("art") == "kontrollpunkte" and not self.document.project.readonly:
-            point = self.mapToScene(event.position().toPoint())
-            # Einfügen nach der nächstgelegenen Eingabekante, auch am Rundenschluss.
-            pts = [point_xyz(p) for p in self.document.points]
-            best, distance = -1, float("inf")
-            count = len(pts) if self.document.project.closed else max(0, len(pts) - 1)
-            for i in range(count):
-                a, b = pts[i], pts[(i + 1) % len(pts)]
-                dx, dz = b[0] - a[0], b[2] - a[2]
-                t = max(0, min(1, ((point.x() - a[0]) * dx + (point.y() - a[2]) * dz) / max(dx * dx + dz * dz, 1e-12)))
-                d = (point.x() - a[0] - t * dx) ** 2 + (point.y() - a[2] - t * dz) ** 2
-                if d < distance:
-                    best, distance = i, d
-            self.document.select(best)
-            self.document.insert(point.x(), point.y())
+            self.insert_at(self.mapToScene(event.position().toPoint()))
+
+    def insert_at(self, point):
+        """Kontrollpunkt an einem Kartenpunkt einfügen, nach der nächstgelegenen Eingabekante (Doppelklick, Menü)."""
+        if self.document.ml.get("art") != "kontrollpunkte" or self.document.project.readonly:
+            return
+        # Einfügen nach der nächstgelegenen Eingabekante, auch am Rundenschluss.
+        pts = [point_xyz(p) for p in self.document.points]
+        best, distance = -1, float("inf")
+        count = len(pts) if self.document.project.closed else max(0, len(pts) - 1)
+        for i in range(count):
+            a, b = pts[i], pts[(i + 1) % len(pts)]
+            dx, dz = b[0] - a[0], b[2] - a[2]
+            t = max(0, min(1, ((point.x() - a[0]) * dx + (point.y() - a[2]) * dz) / max(dx * dx + dz * dz, 1e-12)))
+            d = (point.x() - a[0] - t * dx) ** 2 + (point.y() - a[2] - t * dz) ** 2
+            if d < distance:
+                best, distance = i, d
+        self.document.select(best)
+        self.document.insert(point.x(), point.y())
 
     def keyPressEvent(self, event):
         key = event.key()
@@ -2062,6 +2296,7 @@ class MapView(QGraphicsView):
                 self.zone_drag = None
                 self.zone_restore.emit()
             self.drag_index, self.drag_point, self.pan_origin = -1, None, None
+            self.right_press, self.right_dragged = None, False
             self.drag_geometry = None
             self.rotate_center, self.rotate_angle = None, 0.0
             self.click_single = None
@@ -2102,6 +2337,72 @@ class MapView(QGraphicsView):
             self.document.move_selection(dx=step * ((key == Qt.Key_Right) - (key == Qt.Key_Left)), dz=step * ((key == Qt.Key_Down) - (key == Qt.Key_Up)))
         else:
             super().keyPressEvent(event)
+
+    # ------------------------------------------------------------------ Kontextmenü (UX K1)
+    def target_at(self, position):
+        """Was liegt unter einer Ansichtsposition? ``{"art": …}`` mit ``kamera`` (gruppe), ``zone`` (zone),
+        ``kurve`` (nummer), ``umgebung`` (kennung), ``punkt`` (index), ``segment`` (index), ``linie`` oder ``leer``;
+        immer mit ``punkt_szene`` (QPointF in Metern)."""
+        position = QPointF(position)
+        ziel = {"punkt_szene": self.mapToScene(position.toPoint())}
+        if self.mode in ENV_MODES:
+            hit = self.env_nearest(position)
+            if hit is not None:
+                return dict(ziel, art="umgebung", kennung=hit)
+        gruppe = self.camera_at(position) if self.show_cameras else None
+        if gruppe is not None:
+            return dict(ziel, art="kamera", gruppe=gruppe)
+        for box, number in self._turn_hits:
+            if box is not None and box.adjusted(-3, -3, 3, 3).contains(position):
+                return dict(ziel, art="kurve", nummer=number)
+        for zone in self.zones:
+            anchor = zone.get("_anchor")
+            label_y = anchor.y() + (-18 if zone["art"] == "xmode" else 20) if anchor is not None else 0
+            if anchor is not None and abs(anchor.x() + 40 - position.x()) < 45 and abs(label_y - position.y()) < 12:
+                return dict(ziel, art="zone", zone=(zone["art"], zone["index"]))
+        index, distance = self.nearest_object(position)
+        if distance < 16:
+            return dict(ziel, art="punkt", index=index)
+        to_view = self._to_view()
+        if self.input["segments"]:
+            for i, entry in enumerate(self.input["segments"]):
+                pts = [to_view(p[0], p[2]) for p in self.input["pos"][entry["first"]:entry["last"] + 1]]
+                if any(_strecke_abstand(position, a, b) < 12 for a, b in zip(pts, pts[1:])):
+                    return dict(ziel, art="segment", index=i)
+        elif self.document.ml.get("art") == "kontrollpunkte" and len(self.input["pos"]) > 1:
+            pts = [to_view(p[0], p[2]) for p in self.input["pos"]]
+            if any(_strecke_abstand(position, a, b) < 12 for a, b in zip(pts, pts[1:])):
+                return dict(ziel, art="linie")
+        if self.show_env and self.mode not in ENV_MODES:     # UX K14: Löschen/Ausrichten auch im Bereich Track
+            hit = self.env_nearest(position)
+            if hit is not None:
+                return dict(ziel, art="umgebung", kennung=hit)
+        return dict(ziel, art="leer")
+
+    def open_context_menu(self, position):
+        """Kontextmenü an einer Ansichtsposition (Rechtsklick, Menütaste); gibt das Menü zurück (Tests)."""
+        if self.context_provider is None:
+            return None
+        menu = self.context_provider(self.target_at(position), QPointF(position))
+        self.context_menu = menu
+        if menu is not None and not menu.isEmpty():
+            menu.popup(self.viewport().mapToGlobal(QPointF(position).toPoint()))
+        return menu
+
+    def contextMenuEvent(self, event):
+        """Maus: Menü kommt schon beim Loslassen (rechts ziehen verschiebt). Tastatur: an der Maus, wenn sie in der
+        Karte steht, sonst an der Auswahl bzw. in der Mitte."""
+        if event.reason() == QContextMenuEvent.Keyboard:
+            pos = QPointF(self.viewport().mapFromGlobal(QCursor.pos()))
+            if not self.viewport().rect().contains(pos.toPoint()):
+                positions = self.object_positions()
+                if 0 <= self.document.selected < len(positions):
+                    p = positions[self.document.selected]
+                    pos = QPointF(*self._to_view()(p[0], p[2]))
+                else:
+                    pos = QPointF(self.viewport().rect().center())
+            self.open_context_menu(pos)
+        event.accept()
 
     def keyReleaseEvent(self, event):
         if event.key() == Qt.Key_Space:

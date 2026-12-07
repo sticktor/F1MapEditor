@@ -12,12 +12,10 @@ Textures missing in the game data for {}: {};Texturen fehlen in den Spieldaten f
 Unknown colour tone {} (possible: {});Farbton {} unbekannt (möglich: {});알 수 없는 색조 {} (가능: {});asphalt_vorlagen.py
 Unknown template {} (not in {});Vorlage {} unbekannt (nicht in {});알 수 없는 템플릿 {} ({}에 없음);asphalt_vorlagen.py
 {} has no slot {};{} hat keinen Platz {};{}에 슬롯 {}이(가) 없습니다;asphalt_vorlagen.py
-{} missing in the carrier;{} fehlt im Träger;캐리어에 {}이(가) 없습니다;asphalt_vorlagen.py
 boxengasse.tempolimit_kmh must be {} (the values of the game's tracks);boxengasse.tempolimit_kmh muss {} sein (Werte der Spielstrecken);boxengasse.tempolimit_kmh는 {} 이어야 합니다 (게임 트랙들의 값);definition.py
 Centreline needs at least 4 points (has {});Mittellinie braucht mindestens 4 Punkte (hat {});중심선에는 점이 4개 이상 필요합니다 (현재 {});definition.py
 Centreline points must be finite;Mittellinienpunkte müssen endlich sein;중심선 점은 유한해야 합니다;definition.py
 Closing error {} m (x {}, z {}) was spread over {} m;Schließfehler {} m (x {}, z {}) wurde über {} m verteilt;닫힘 오차 {} m (x {}, z {})을(를) {} m에 걸쳐 나누었습니다;definition.py
-Clothoid transition shortened to max_anteil after segment {};Klothoiden-Übergang auf max_anteil gekürzt nach Segment {};세그먼트 {} 뒤에서 클로소이드 전환이 max_anteil 로 줄었습니다;definition.py
 Clothoid transition too short (< {} m), curvature jump remains after segment {};Klothoiden-Übergang zu kurz (< {} m), Krümmungssprung bleibt nach Segment {};클로소이드 전환이 너무 짧습니다 ({} m 미만). 세그먼트 {} 뒤에 곡률 점프가 남습니다;definition.py
 Control point {}: [x, z] or [x, z, y] expected;Kontrollpunkt {}: [x, z] oder [x, z, y] erwartet;제어점 {}: [x, z] 또는 [x, z, y] 가 필요합니다;definition.py
 Control point {}: ecke_radius_m must be > 0;Kontrollpunkt {}: ecke_radius_m muss > 0 sein;제어점 {}: ecke_radius_m은 0보다 커야 합니다;definition.py
@@ -93,7 +91,6 @@ modelle.json: model name {} is invalid;modelle.json: Modellname {} ist ungültig
 modelle.json: model name {} is used twice;modelle.json: Modellname {} kommt doppelt vor;;eigene_modelle.py
 modelle.json: unknown layout (expected schema {});modelle.json: unbekannter Aufbau (erwartet Schema {});;eigene_modelle.py
 Origin is {} m beside the model, rotating and placing use the origin;Ursprung liegt {} m neben dem Modell, Drehen und Platzieren beziehen sich auf den Ursprung;;eigene_modelle.py
-The carrier has no suitable template material (object_opaque with three maps);Der Träger hat kein passendes Vorlagenmaterial (object_opaque mit drei Karten);;eigene_modelle.py
 Unknown model option {};Unbekannte Modelloption {};;eigene_modelle.py
 {} cannot be read: {};{} ist nicht lesbar: {};;eigene_modelle.py
 {} is not a .glb, .gltf or .obj file;{} ist keine .glb-, .gltf- oder .obj-Datei;;eigene_modelle.py
@@ -130,7 +127,7 @@ GPX point without valid lat/lon.;GPX-Punkt ohne gültige lat/lon.;위도/경도�
 The source contains invalid coordinates.;Die Quelle enthält ungültige Koordinaten.;원본에 잘못된 좌표가 있습니다.;importe.py
 The trace barely moves (fewer than 8 different points).;Die Spur bewegt sich kaum (weniger als 8 verschiedene Punkte).;궤적이 거의 움직이지 않습니다 (서로 다른 점이 8개 미만).;importe.py
 The trace is not a closed circuit: start and end are {} m apart (allowed {} m).;Die Spur ist kein Rundkurs: Anfang und Ende liegen {} m auseinander (erlaubt {} m).;궤적이 닫힌 서킷이 아닙니다. 시작과 끝이 {} m 떨어져 있습니다 (허용 {} m).;importe.py
-"The track crosses itself on a bridge; the generator has no bridges, the check reports the crossing as an error.";"Die Strecke kreuzt sich auf einer Brücke; der Generator kennt keine Brücken, die Prüfung meldet die Kreuzung als Fehler.";이 트랙은 다리에서 스스로 교차합니다. 생성기는 다리를 만들지 못하므로 검사에서 교차를 오류로 보고합니다.;importe.py
+"The track crosses itself on a bridge: the higher part is built as a bridge (deck, abutments, embankments).";"Die Strecke kreuzt sich auf einer Brücke: Der höhere Teil wird als Brücke gebaut (Platte, Widerlager, Dämme).";"트랙이 다리에서 스스로 교차합니다: 더 높은 부분이 다리(상판, 교대, 제방)로 만들어집니다.";importe.py
 Too few points ({}) for a track.;Zu wenige Punkte ({}) für eine Strecke.;트랙으로 쓰기에는 점이 너무 적습니다 ({}).;importe.py
 Track logic of {} not in this ERP: {};Streckenlogik von {} nicht in dieser ERP: {};이 ERP에 {}의 트랙 로직이 없습니다: {};importe.py
 Track rotated by {}° so it fits into the track area of the game world ({} × {} m).;Strecke um {}° gedreht, damit sie in den Streckenbereich der Spielwelt ({} × {} m) passt.;트랙을 {}° 회전했습니다 (게임 월드의 트랙 영역 {} × {} m에 맞도록).;importe.py
@@ -178,8 +175,6 @@ Material effect: field {} must be u, v, helligkeit or tempo with a number;Materi
 Material identifier must end in .material;Materialkennung muss auf .material enden;;modell_import.py
 Material slots are not unique: {};Materialslots sind nicht eindeutig: {};;modell_import.py
 Material {}: image {}×{} resized to {}×{} (powers of two, at most {});Material {}: Bild {}×{} auf {}×{} umgerechnet (Zweierpotenzen, höchstens {});;modell_import.py
-Material {}: the carrier has no {} material, the effect {} is left out;Material {}: Der Träger hat kein {}-Material, der Effekt {} entfällt;;modell_import.py
-Material {}: the carrier has no {} material, transparency ({}) is drawn opaque;Material {}: Der Träger hat kein Material {}, Transparenz ({}) wird deckend gezeichnet;;modell_import.py
 Material {}: unknown effect {} (water, scroll or flag);Material {}: unbekannter Effekt {} (water, scroll oder flag);;modell_import.py
 Material {}: {} must be a number;Material {}: {} muss eine Zahl sein;;modell_import.py
 Mesh LOD {} is invalid: {};Mesh LOD {} ist fehlerhaft: {};;modell_import.py
@@ -222,7 +217,6 @@ Re-reading and checking the ERP;ERP neu lesen und prüfen;ERP를 다시 읽고 �
 Swofty addon;Swofty-Addon;Swofty 애드온;neue_strecke_tool.py
 Top views;Draufsichten;위에서 본 그림;neue_strecke_tool.py
 Track logic;Streckenlogik;트랙 로직;neue_strecke_tool.py
-Unpacking and reading the carrier;Träger entpacken/erfassen;캐리어를 풀고 읽기;neue_strecke_tool.py
 Writing the ERP;ERP schreiben;ERP 쓰기;neue_strecke_tool.py
 Writing the package;Paket schreiben;패키지 쓰기;neue_strecke_tool.py
 4×4 matrix with 16 values expected;4×4-Matrix mit 16 Werten erwartet;값 16개의 4×4 행렬이 필요합니다;platzierung.py
@@ -246,9 +240,7 @@ Duplicate braking line IDs: {};Bremslinien-IDs doppelt: {};브레이킹 라인 I
 Edge {} at {} m intersects edge {} at {} m;Rand {} bei {} m schneidet Rand {} bei {} m;{} m의 가장자리 {}이(가) {} m의 가장자리 {}와(과) 교차합니다;pruefregeln.py
 ERP {}: wrong MD5 {};ERP {}: falscher MD5 {};ERP {}: 잘못된 MD5 {};pruefregeln.py
 ERP {}: {};ERP {}: {};ERP {}: {};pruefregeln.py
-ERP {}: {} known wrong MD5 of the carrier;ERP {}: {} bekannte falsche MD5 des Trägers;ERP {}: 캐리어의 알려진 잘못된 MD5 {};pruefregeln.py
 Gap of {} m between points {} and {} (otherwise ~{} m);Lücke von {} m zwischen Punkt {} und {} (sonst ~{} m);점 {}와(과) {} 사이 간격 {} m (그 외에는 약 {} m);pruefregeln.py
-"Generator logic has no pit lane; the carrier needs a pit line and pit zones";"Generatorlogik ohne Boxengasse; der Träger braucht Boxenlinie und Boxenzonen";생성기 로직에 피트 레인이 없습니다. 캐리어에는 피트 라인과 피트 존이 필요합니다;pruefregeln.py
 Generator mesh: {} vertices outside X/Z ±{} m (including offset);Generatornetz: {} Vertices außerhalb X/Z ±{} m (inkl. Versatz);생성기 메시: 꼭짓점 {}개가 X/Z ±{} m 밖입니다 (오프셋 포함);pruefregeln.py
 Generator: {};Generator: {};생성기: {};pruefregeln.py
 Gradient at start/finish {} % (FIA ≤ {} %);Steigung an Start/Ziel {} % (FIA ≤ {} %);스타트/결승 경사 {} % (FIA ≤ {} %);pruefregeln.py
@@ -268,7 +260,6 @@ No corner of the pit route has a pair_id to a track corner (25 of 30 originals h
 Only {} of {} DRS zones created: no further suitable straight;Nur {} von {} DRS-Zonen erzeugt: keine weitere geeignete Gerade;DRS 존 {}개 중 {}개만 만들었습니다. 적당한 직선이 더 없습니다;pruefregeln.py
 Own models need {} MB (textures and geometry stay in memory);Eigene Modelle brauchen {} MB (Texturen und Geometrie bleiben im Speicher);;pruefregeln.py
 Package check “{}”: {};Paketprüfung „{}“: {};패키지 검사 “{}”: {};pruefregeln.py
-Package: {} known wrong MD5 of the Portimão carrier;Paket: {} bekannte falsche MD5 des Portimão-Trägers;패키지: 포르티망 캐리어의 알려진 잘못된 MD5 {};pruefregeln.py
 Pit braking line {} (gate {}) is not in any corner of the pit route;Box-Bremslinie {} (Gate {}) liegt in keiner Kurve der Boxenroute;피트 브레이킹 라인 {} (게이트 {})이(가) 피트 경로의 어떤 코너에도 없습니다;pruefregeln.py
 Pit lane shortened ({}): entry {} m before the line instead of {} m, exit {} m after instead of {} m;Boxengasse gekürzt ({}): Einfahrt {} m vor der Linie statt {} m, Ausfahrt {} m danach statt {} m;피트 레인을 줄였습니다 ({}): 진입 {} m 앞 ({} m 대신), 출구 {} m 뒤 ({} m 대신);pruefregeln.py
 "Pit spline ends only {} m after the exit zone (at least {} m; build {} m)";"Boxen-Spline endet nur {} m hinter der Ausfahrtszone (mind. {} m; Bau {} m)";피트 스플라인이 출구 존보다 {} m 뒤에서 끝나야 하는데 (최소 {} m, 빌드 {} m) 그렇지 않습니다;pruefregeln.py
@@ -296,16 +287,12 @@ Zone name {} with different ranges;Zonenname {} mit verschiedenen Bereichen;존 
 Zone {} ({}): spline {}, range {}…{};Zone {} ({}): Spline {}, Bereich {}…{};존 {} ({}): 스플라인 {}, 범위 {}…{};pruefregeln.py
 Zone {}.{}: {} m to the finish line, template {} m;Zone {}.{}: {} m zur Ziellinie, Vorlage {} m;존 {}.{}: 결승선까지 {} m, 템플릿 {} m;pruefregeln.py
 {} % of the pit spline in the limiter area lies in main TS volumes (originals mostly 0 %, at most 20.5 %);{} % der Boxen-Spline im Limiterbereich liegen in Haupt-TS-Volumes (Originale meist 0 %, max. 20,5 %);리미터 구간의 피트 스플라인 중 {} %가 메인 TS 볼륨 안에 있습니다 (오리지널은 대부분 0 %, 최대 20.5 %);pruefregeln.py
-{} (Portimão carrier: {} main braking lines);{} (Träger Portimão: {} Haupt-Bremslinien);{} (포르티망 캐리어: 메인 브레이킹 라인 {});pruefregeln.py
 {} ({}) lies on {}, {} m from the centreline;{} ({}) liegt auf {}, {} m von der Mittellinie;{} ({})이(가) {} 위에 있습니다. 중심선에서 {} m;pruefregeln.py
 {} AI gates (originals at most {}): make the track shorter or logik.gate_schritt_m larger;{} KI-Gates (Originale höchstens {}) – Strecke kürzer oder logik.gate_schritt_m größer;AI 게이트 {}개 (오리지널 최대 {}): 트랙을 줄이거나 logik.gate_schritt_m 을 키우세요;pruefregeln.py
-{} corners, the carrier has {} braking lines: the build merges {} corner pairs with the shortest straight between them (like chicanes in the originals);{} Kurven, der Träger hat {} Bremslinien – der Bau legt {} Kurvenpaare mit der kürzesten Geraden dazwischen zusammen (wie Schikanen im Original);코너 {}개, 캐리어의 브레이킹 라인은 {}개: 빌드가 그 사이 직선이 가장 짧은 코너 쌍 {}개를 합칩니다 (오리지널의 시케인과 같음);pruefregeln.py
-{} custom Straight Mode zone(s) instead of the carrier zones;{} eigene Straight-Mode-Zone(n) statt der Träger-Zonen;캐리어 존 대신 직접 만든 스트레이트 모드 존 {}개;pruefregeln.py
 {} driving physics triangles on the road are > 1 m away from the mesh;{} Fahrphysik-Dreiecke auf der Fahrbahn > 1 m vom Netz entfernt;노면의 주행 물리 삼각형 {}개가 메시에서 1 m보다 멀리 있습니다;pruefregeln.py
 {} id {} refers to missing gate {};{} id {} verweist auf fehlendes Gate {};{} id {}이(가) 없는 게이트 {}을(를) 가리킵니다;pruefregeln.py
 {} id {}: pair_id {} is not a gate;{} id {}: pair_id {} ist kein Gate;{} id {}: pair_id {}은(는) 게이트가 아닙니다;pruefregeln.py
 "{} logic points outside X/Z ±{} m; outermost: {}";"{} Logikpunkte außerhalb X/Z ±{} m; äußerster: {}";로직 점 {}개가 X/Z ±{} m 밖입니다. 가장 바깥: {};pruefregeln.py
-{} pit boxes requested, the build places {} (the carrier has {} teams plus MyTeam);{} Boxen angegeben, der Bau setzt {} (der Träger hat {} Teams plus MyTeam);피트 박스 {}개를 지정했지만 빌드는 {}개를 배치합니다 (트랙 캐리어에는 {}개 팀과 MyTeam이 있음);pruefregeln.py
 {} PVS cells with a 60 m corridor (originals at most {}), even 30 m is too many: make the track shorter;{} PVS-Zellen mit 60-m-Korridor (Originale höchstens {}), auch 30 m sind zu viele: Strecke kürzen;60 m 통로에서 PVS 셀 {}개(원본 최대 {}), 30 m도 너무 많음: 트랙을 짧게 하세요;pruefregeln.py
 {} PVS cells with a 60 m corridor (originals at most {}): the build narrows the visibility corridor automatically to {} m ({} cells);{} PVS-Zellen mit 60-m-Korridor (Originale höchstens {}): Der Bau verengt den Sichtkorridor automatisch auf {} m ({} Zellen);60 m 통로에서 PVS 셀 {}개(원본 최대 {}): 빌드가 시야 통로를 자동으로 {} m로 좁힘(셀 {}개);pruefregeln.py
 {} reaches into a corner with radius {} m at {} m;{1} reicht bei {3} m in eine Kurve mit Radius {2} m;{}이(가) 반경 {} m 코너로 들어감 ({} m 지점);pruefregeln.py
@@ -329,7 +316,6 @@ Vehicle parameter set {} unknown (available: {});Fahrzeug-Parametersatz {} unbek
 {} is not a vehicle parameter set (key 'fahrzeug' is missing);{} ist kein Fahrzeug-Parametersatz (Schlüssel 'fahrzeug' fehlt);{}은(는) 차량 파라미터 집합이 아닙니다 ('fahrzeug' 키가 없음);rennlinie.py
 Flag textures are missing in the package: {};Flaggentexturen fehlen im Paket: {};패키지에 깃발 텍스처가 없습니다: {};spiel_flagge.py
 Adaptive ground surface: {} (way out: grundflaeche=raster);Adaptive Grundfläche: {} (Ausweg: grundflaeche=raster);적응 바닥면: {} (해결: grundflaeche=raster);spiel_geometrie.py
-Carrier does not fit: the Portimão mod (version {}) has no {}. Tested versions: {} (mod download page, History tab).;Träger passt nicht: In der Portimão-Mod (Version {}) fehlt {}. Getestet sind die Versionen {} (Download-Seite der Mod, Reiter „History“).;캐리어가 맞지 않습니다. 포르티망 모드(버전 {})에 {}이(가) 없습니다. 시험한 버전: {} (모드 다운로드 페이지, History 탭).;spiel_geometrie.py
 Generator mesh without classes: {};Generatornetz ohne Klassen: {};분류 없는 생성기 메시: {};spiel_geometrie.py
 grundflaeche: raster, adaptiv or keine;grundflaeche: raster, adaptiv oder keine;grundflaeche: raster, adaptiv 또는 keine;spiel_geometrie.py
 mauer_physik: senkrecht, alle or keine;mauer_physik: senkrecht, alle oder keine;mauer_physik: senkrecht, alle 또는 keine;spiel_geometrie.py
@@ -342,7 +328,6 @@ TRN~ must have exactly one fragment;TRN~ muss genau ein Fragment haben;TRN~ 에�
 welt_uv: konstant or echt;welt_uv: konstant oder echt;welt_uv: konstant 또는 echt;spiel_geometrie.py
 Field {}/{} has an unexpected type {};Feld {}/{} hat einen unerwarteten Typ {};필드 {}/{}의 형식 {}이(가) 예상과 다릅니다;spiel_kameras.py
 Line needs at least 2 points;Linie braucht mindestens 2 Punkte;선에는 점이 2개 이상 필요합니다;spiel_kameras.py
-No ERP in the carrier package;Keine ERP im Trägerpaket;캐리어 패키지에 ERP가 없습니다;spiel_kameras.py
 AI adapter needs metres, Y up and right-handed coordinates;KI-Adapter benötigt Meter, Y oben und rechtshändige Koordinaten;AI 어댑터에는 미터, Y 위, 오른손 좌표가 필요합니다;spiel_ki.py
 AI output fails the repeated round trip;KI-Ausgabe besteht erneuten Rundlauf nicht;AI 출력이 반복 왕복 검사를 통과하지 못합니다;spiel_ki.py
 AI template resource is missing: {};KI-Vorlagenressource fehlt: {};AI 템플릿 리소스가 없습니다: {};spiel_ki.py
@@ -398,7 +383,6 @@ Cell coordinate outside i16;Zellkoordinate außerhalb i16;셀 좌표가 i16 밖�
 Practice programme has an unexpected layout;Trainingsprogramm hat einen unerwarteten Aufbau;연습 프로그램의 구조가 예상과 다릅니다;spiel_reste.py
 Anchor zone {} is missing;Ankerzone {} fehlt;기준 존 {}이(가) 없습니다;spiel_welt.py
 Braking line ID set incomplete;Bremslinien-ID-Satz unvollständig;브레이킹 라인 ID 집합이 불완전합니다;spiel_welt.py
-Carrier has no layer {}: no template for distance boards;Träger ohne Ebene {} – keine Vorlage für Entfernungstafeln;캐리어에 레이어 {}이(가) 없습니다. 거리 표지판의 템플릿이 없습니다;spiel_welt.py
 empty layer is faulty: {};leerer Layer fehlerhaft: {};빈 레이어가 잘못되었습니다: {};spiel_welt.py
 expected exactly one PVSVisRes, found {};erwartet genau eine PVSVisRes, gefunden {};PVSVisRes 가 정확히 하나여야 하는데 {}개입니다;spiel_welt.py
 invalid layer name {};ungültiger Layername {};잘못된 레이어 이름 {};spiel_welt.py
@@ -500,8 +484,6 @@ Unexpected copy target {};Unerwartetes Kopierziel {};예상 밖의 복사 대상
 {} textures -> {};{} Texturen -> {};텍스처 {}개 -> {};streckencode.py
 {}: round trip not bit-identical, renaming is not safe;{}: Rundlauf nicht bitgleich – Umbenennen nicht sicher;{}: 왕복이 비트 단위로 같지 않아 이름 변경이 안전하지 않습니다;streckencode.py
 Archive has no unique TRN~;Archiv ohne eindeutige TRN~;아카이브에 고유한 TRN~ 이 없습니다;umgebung.py
-Carrier has no layer {};Träger ohne Layer {};캐리어에 레이어 {}이(가) 없습니다;umgebung.py
-Catalogue has no carrier, model {} only exists in the carrier;Katalog ohne Träger, Modell {} nur im Träger;카탈로그에 캐리어가 없습니다. 모델 {}은(는) 캐리어에만 있습니다;umgebung.py
 Collision box of object {} overlaps {} (cars hit it);Kollisionsbox von Objekt {} überdeckt {} (Autos prallen dagegen);오브젝트 {}의 충돌 상자가 {}와(과) 겹칩니다 (차량이 부딪힘);umgebung.py
 Duplicate ID {};ID {} doppelt;중복 ID {};umgebung.py
 Duplicate object ID {};Objekt-ID {} doppelt;오브젝트 ID {}이(가) 중복됩니다;umgebung.py
@@ -519,7 +501,6 @@ Mip file is missing in the game folder: {};Mip-Datei fehlt im Spielordner: {};�
 Model not in the catalogue: {};Modell nicht im Katalog: {};카탈로그에 없는 모델: {};umgebung.py
 Model table of the project is unreadable: {};Modelltabelle des Projekts ist nicht lesbar: {};;umgebung.py
 Model {} copied incompletely: {} is missing;Modell {} unvollständig kopiert: {} fehlt;모델 {}을(를) 불완전하게 복사했습니다. {}이(가) 없습니다;umgebung.py
-Models neither in the carrier nor in the catalogue: {};Modelle weder im Träger noch im Katalog: {};캐리어에도 카탈로그에도 없는 모델: {};umgebung.py
 Mountain {} at world x {}, z {} {};Berg {} bei Welt x {}, z {} {};산 {}의 세계 좌표 x {}, z {} {};umgebung.py
 "Mountain {} reaches the track area; the terrain stays flat at the edge and the mountain is cut off there (centre {} m from the edge, radius {} m)";"Berg {} reicht bis an den Streckenbereich; am Rand bleibt das Gelände flach, der Berg wird dort abgeschnitten (Mitte {} m vor dem Rand, Radius {} m)";산 {}이(가) 트랙 영역에 닿습니다. 가장자리의 지형은 평평하게 남고 산은 그 자리에서 잘립니다 (중심이 가장자리에서 {} m, 반경 {} m);umgebung.py
 Normal buffer of the outer terrain has stride {} (expected 8);Normalenpuffer des Außenterrains mit Stride {} (erwartet 8);바깥 지형의 노멀 버퍼 보폭이 {}입니다 (기대 8);umgebung.py
@@ -539,9 +520,7 @@ Object {}: object ({}) expected;Objekt {}: Objekt ({}) erwartet;오브젝트 {}:
 Object {}: own model {} is missing or faulty in the project ({});Objekt {}: eigenes Modell {} fehlt im Projekt oder ist fehlerhaft ({});;umgebung.py
 Object {}: scale {} outside {}–{};Objekt {}: skala {} außerhalb {}–{};오브젝트 {}: 배율 {}이(가) {}–{} 밖입니다;umgebung.py
 Object {}: ueber_fahrbahn must be true/false ({});Objekt {}: ueber_fahrbahn muss true/false sein ({});객체 {}: ueber_fahrbahn은 true/false여야 합니다 ({});umgebung.py
-Outer terrain (TerrainRes *outer_terrain*) is missing in the carrier;Außenterrain (TerrainRes *outer_terrain*) fehlt im Träger;캐리어에 바깥 지형 (TerrainRes *outer_terrain*) 이 없습니다;umgebung.py
 Own model could not be converted: {};Eigenes Modell ließ sich nicht umsetzen: {};;umgebung.py
-Own model {}{}: identifier already exists in the carrier: {};Eigenes Modell {}{}: Kennung gibt es im Träger schon: {};;umgebung.py
 Own models missing or faulty in the project: {};Eigene Modelle fehlen im Projekt oder sind fehlerhaft: {};;umgebung.py
 Own models need the project folder: {};Eigene Modelle brauchen den Projektordner: {};;umgebung.py
 projekt.json names {}, the file is missing;projekt.json nennt {}, die Datei fehlt;projekt.json 이 {}을(를) 가리키지만 파일이 없습니다;umgebung.py
@@ -561,7 +540,6 @@ vorderseiten: key must be a model ID eaid://… ({});vorderseiten: Schlüssel mu
 {} {}: hoehe_m {} outside {}…{};{} {}: hoehe_m {} außerhalb {}…{};{} {}: hoehe_m {}이(가) {}…{} 밖입니다;umgebung.py
 {} {}: radius_m {} outside {}…{};{} {}: radius_m {} außerhalb {}…{};{} {}: radius_m {}이(가) {}…{} 밖입니다;umgebung.py
 Animations are ignored;Animationen werden ignoriert;;unbenutzt
-Carrier contains no Portimão terrain or no TRN~;Träger enthält kein Portimão-Terrain bzw. keine TRN~;캐리어에 포르티망 지형 또는 TRN~ 이 없습니다;unbenutzt
 Image {}×{} resized to {}×{} (powers of two, at most {});Bild {}×{} auf {}×{} umgerechnet (Zweierpotenzen, höchstens {});;unbenutzt
 Material {}: KHR_texture_transform is ignored;Material {}: KHR_texture_transform wird ignoriert;;unbenutzt
 Material {}: texture uses UV set {}, the game material uses UV0;Material {}: Textur nutzt UV-Satz {}, das Spielmaterial nimmt UV0;;unbenutzt
@@ -626,7 +604,65 @@ kurven.einzeln must be a list;kurven.einzeln muss eine Liste sein;kurven.einzeln
 {}.randstein must be auto, beide, innen, aussen or aus;{}.randstein muss auto, beide, innen, aussen oder aus sein;{}.randstein은 auto, beide, innen, aussen 또는 aus여야 합니다;kurven_einzeln.py
 {}.{} must be auto, an or aus;{}.{} muss auto, an oder aus sein;{}.{}는 auto, an 또는 aus여야 합니다;kurven_einzeln.py
 Bollard copied incompletely, missing: {};Poller unvollständig übernommen, es fehlt: {};볼라드를 완전히 가져오지 못했습니다. 누락: {};spiel_poller.py
-Carrier layer {} has no PhysicsEntity to clone;Ebene {} des Trägers hat keine PhysicsEntity zum Klonen;캐리어 레이어 {}에 복제할 PhysicsEntity가 없습니다;spiel_poller.py
 No game track with the corner bollard found (looked in {});Keine Spielstrecke mit dem Eckpoller gefunden (gesucht in {});코너 볼라드가 있는 게임 트랙을 찾지 못했습니다({}에서 찾음);spiel_poller.py
 {}.poller must be a whole number 0–20;{}.poller muss eine ganze Zahl von 0 bis 20 sein;{}.poller는 0–20의 정수여야 합니다;kurven_einzeln.py
 {}.poller_seite must be innen or aussen;{}.poller_seite muss innen oder aussen sein;{}.poller_seite는 innen 또는 aussen이어야 합니다;kurven_einzeln.py
+Minimap of {} incomplete ({} of {} resources);Minimap von {} unvollständig ({} von {} Ressourcen);{}의 미니맵이 불완전합니다({}/{} 리소스);spieltraeger.py
+Minimap of {} not found in the game folder;Minimap von {} nicht im Spielordner gefunden;게임 폴더에서 {}의 미니맵을 찾을 수 없습니다;spieltraeger.py
+Track row of {} not found in the game database;Streckenzeile von {} nicht in der Spieldatenbank gefunden;게임 데이터베이스에서 {}의 트랙 행을 찾을 수 없습니다;spieltraeger.py
+Track {} missing in minimap.uidb;Strecke {} fehlt in minimap.uidb;minimap.uidb에 트랙 {}이(가) 없습니다;spieltraeger.py
+Menu image {} must be {}×{} RGBA, not {};Menübild {} muss {}×{} RGBA sein, nicht {};메뉴 이미지 {}은(는) {}×{} RGBA여야 합니다({}이(가) 아님);ui_bilder.py
+no asphalt mesh {};kein Asphaltnetz {};아스팔트 메시 {} 없음;spiel_weltkarten.py
+Kerb texture {} has no texels to recolour (mode {});Randsteintextur {} hat keine umzufärbenden Texel (Modus {});연석 텍스처 {}에 다시 칠할 텍셀이 없습니다 (모드 {});randstein_farbe.py
+GfxModelRes with undecoded remainder: mesh references not found;GfxModelRes mit unentschlüsseltem Rest: Mesh-Verweise nicht gefunden;해독되지 않은 나머지가 있는 GfxModelRes: 메시 참조를 찾을 수 없습니다;streckencode.py
+Clothoid transition shortened after segment {}: the neighbouring segment is too short for the full length;Klothoiden-Übergang nach Segment {} gekürzt: das Nachbarsegment ist für die volle Länge zu kurz;세그먼트 {} 뒤의 클로소이드 전환을 줄였습니다. 이웃 세그먼트가 전체 길이에 비해 짧습니다;definition.py
+{} missing in the base package;{} fehlt im Grundpaket;기본 패키지에 {}이(가) 없습니다;asphalt_vorlagen.py
+The base package has no suitable template material (object_opaque with three maps);Das Grundpaket hat kein passendes Vorlagenmaterial (object_opaque mit drei Karten);기본 패키지에 알맞은 템플릿 재질 (지도 세 장이 있는 object_opaque)이 없습니다;eigene_modelle.py
+Material {}: the base package has no {} material, the effect {} is left out;Material {}: Das Grundpaket hat kein {}-Material, der Effekt {} entfällt;재질 {}: 기본 패키지에 {} 재질이 없어 효과 {}을(를) 뺍니다;modell_import.py
+Material {}: the base package has no {} material, transparency ({}) is drawn opaque;Material {}: Das Grundpaket hat kein Material {}, Transparenz ({}) wird deckend gezeichnet;재질 {}: 기본 패키지에 {} 재질이 없어 투명도 ({})를 불투명하게 그립니다;modell_import.py
+Unpacking and reading the base package;Grundpaket entpacken/erfassen;기본 패키지를 풀고 읽기;neue_strecke_tool.py
+ERP {}: {} known wrong MD5 of the base package;ERP {}: {} bekannte falsche MD5 des Grundpakets;ERP {}: 기본 패키지의 알려진 잘못된 MD5 {};pruefregeln.py
+The track has no pit lane, but every base package needs one (pit line and pit zones);Die Strecke hat keine Boxengasse, jedes Grundpaket braucht aber eine (Boxenlinie und Boxenzonen);트랙에 피트 레인이 없지만 모든 기본 패키지에는 피트 레인(피트 라인과 피트 존)이 필요합니다;pruefregeln.py
+Package: {} known wrong MD5 of the Portimão base package;Paket: {} bekannte falsche MD5 des Portimão-Grundpakets;패키지: 포르티망 기본 패키지의 알려진 잘못된 MD5 {};pruefregeln.py
+{} (Portimão base package: {} main braking lines);{} (Grundpaket Portimão: {} Haupt-Bremslinien);{} (포르티망 기본 패키지: 메인 브레이킹 라인 {});pruefregeln.py
+{} corners, the base package has {} braking lines: the build merges {} corner pairs with the shortest straight between them (like chicanes in the originals);{} Kurven, das Grundpaket hat {} Bremslinien – der Bau legt {} Kurvenpaare mit der kürzesten Geraden dazwischen zusammen (wie Schikanen im Original);코너 {}개, 기본 패키지의 브레이킹 라인은 {}개: 빌드가 그 사이 직선이 가장 짧은 코너 쌍 {}개를 합칩니다 (오리지널의 시케인과 같음);pruefregeln.py
+{} custom Straight Mode zone(s) instead of the base package zones;{} eigene Straight-Mode-Zone(n) statt der Zonen des Grundpakets;기본 패키지 존 대신 직접 만든 스트레이트 모드 존 {}개;pruefregeln.py
+{} pit boxes requested, the build places {} (the base package has {} teams plus MyTeam);{} Boxen angegeben, der Bau setzt {} (das Grundpaket hat {} Teams plus MyTeam);피트 박스 {}개를 지정했지만 빌드는 {}개를 배치합니다 (기본 패키지에는 {}개 팀과 MyTeam이 있음);pruefregeln.py
+Base package does not fit: the Portimão mod (version {}) has no {}. Tested versions: {} (mod download page, History tab).;Grundpaket passt nicht: In der Portimão-Mod (Version {}) fehlt {}. Getestet sind die Versionen {} (Download-Seite der Mod, Reiter „History“).;기본 패키지가 맞지 않습니다. 포르티망 모드(버전 {})에 {}이(가) 없습니다. 시험한 버전: {} (모드 다운로드 페이지, History 탭).;spiel_geometrie.py
+No ERP in the base package;Keine ERP im Grundpaket;기본 패키지에 ERP가 없습니다;spiel_kameras.py
+Base package has no layer {}: no template for distance boards;Grundpaket ohne Ebene {} – keine Vorlage für Entfernungstafeln;기본 패키지에 레이어 {}이(가) 없습니다. 거리 표지판의 템플릿이 없습니다;spiel_welt.py
+Base package has no layer {};Grundpaket ohne Layer {};기본 패키지에 레이어 {}이(가) 없습니다;umgebung.py
+Catalogue has no base package, model {} only exists in the base package;Katalog ohne Grundpaket, Modell {} nur im Grundpaket;카탈로그에 기본 패키지가 없습니다. 모델 {}은(는) 기본 패키지에만 있습니다;umgebung.py
+Models neither in the base package nor in the catalogue: {};Modelle weder im Grundpaket noch im Katalog: {};기본 패키지에도 카탈로그에도 없는 모델: {};umgebung.py
+Outer terrain (TerrainRes *outer_terrain*) is missing in the base package;Außenterrain (TerrainRes *outer_terrain*) fehlt im Grundpaket;기본 패키지에 바깥 지형 (TerrainRes *outer_terrain*) 이 없습니다;umgebung.py
+Own model {}{}: identifier already exists in the base package: {};Eigenes Modell {}{}: Kennung gibt es im Grundpaket schon: {};직접 만든 모델 {}{}: 기본 패키지에 이미 있는 식별자: {};umgebung.py
+Base package layer {} has no PhysicsEntity to clone;Ebene {} des Grundpakets hat keine PhysicsEntity zum Klonen;기본 패키지 레이어 {}에 복제할 PhysicsEntity가 없습니다;spiel_poller.py
+Track {} cannot be used as a base package (only {});Strecke {} taugt nicht als Grundpaket (nur {});트랙 {}은(는) 기본 패키지로 사용할 수 없습니다({}만 가능);spieltraeger.py
+The asphalt material of the base package has no slot {};Das Asphaltmaterial des Grundpakets hat keinen Slot {};기본 패키지의 아스팔트 재질에 슬롯 {}이(가) 없습니다;asphalt_vorlagen.py
+The asphalt material of the base package has none of the slots {};Das Asphaltmaterial des Grundpakets hat keinen der Slots {};기본 패키지의 아스팔트 재질에 슬롯 {} 중 어느 것도 없습니다;asphalt_vorlagen.py
+Unknown texture measures in the base package profile: {};Unbekannte Texturmaße im Grundpaket-Profil: {};기본 패키지 프로필에 알 수 없는 텍스처 치수: {};spiel_geometrie.py
+Without a base package the minimap must come from the game;Ohne Grundpaket muss die Minimap aus dem Spiel kommen;기본 패키지가 없으면 미니맵은 게임에서 가져와야 합니다;spieltraeger.py
+Base package {}: field of the game track unknown (rebuild the base package);Grundpaket {}: Feld der Spielstrecke unbekannt (Grundpaket neu bauen);기본 패키지 {}: 게임 트랙의 영역을 알 수 없습니다 (기본 패키지를 다시 만드세요);traegerprofil.py
+Base package: no unique main terrain with driving physics ({} found);Grundpaket: kein eindeutiges Hauptgelände mit Fahrphysik ({} gefunden);기본 패키지: 주행 물리가 있는 고유한 주 지형이 없습니다 ({}개 발견);traegerprofil.py
+No base package code for {};Kein Grundpaket-Code für {};{}의 기본 패키지 코드가 없습니다;spieltraeger.py
+"{} points of the TrackSpace or AI line lie outside all TS volumes (the game crashes while loading); first: {}";"{} Punkte der TrackSpace- oder KI-Linie liegen außerhalb aller TS-Volumen (das Spiel stürzt beim Laden ab); erster: {}";TrackSpace 또는 AI 라인의 점 {}개가 모든 TS 볼륨 밖에 있습니다 (게임이 불러오는 중에 멈춥니다). 첫 번째: {};pruefregeln.py
+Barrier model {} not found in your game (looked in {});Barrierenmodell {} nicht in deinem Spiel gefunden (gesucht in {});게임에서 방호벽 모델 {}을(를) 찾지 못했습니다(찾은 곳: {});spiel_barrieren.py
+Barrier models copied incompletely, missing: {};Barrierenmodelle unvollständig kopiert, es fehlt: {};방호벽 모델이 불완전하게 복사되었습니다. 없는 것: {};spiel_barrieren.py
+Game folder not found (needed for barrier models);Spielordner nicht gefunden (nötig für die Barrierenmodelle);게임 폴더를 찾지 못했습니다(방호벽 모델에 필요);spiel_barrieren.py
+No source track known for barrier model {};Keine Quellstrecke für das Barrierenmodell {} bekannt;방호벽 모델 {}의 원본 트랙을 알 수 없습니다;spiel_barrieren.py
+Too many barrier pieces (more than {});Zu viele Barrierenstücke (mehr als {});방호벽 조각이 너무 많습니다({}개 초과);barrieren.py
+{}.barriere_art must be one of {};{}.barriere_art muss einer der Werte {} sein;{}.barriere_art은(는) {} 중 하나여야 합니다;definition.py
+Crossing at {} m / {} m: the upper track is only {} m above the lower one, a bridge needs {} m;Kreuzung bei {} m / {} m: Die obere Strecke liegt nur {} m über der unteren, eine Brücke braucht {} m;{} m / {} m 지점의 교차: 위쪽 트랙이 아래쪽보다 {} m만 높습니다. 다리에는 {} m가 필요합니다;pruefregeln.py
+Crossing at {} m meets at {}° (bridge {} m long);Kreuzung bei {} m unter {}° (Brücke {} m lang);{} m 지점의 교차 각도 {}° (다리 길이 {} m);pruefregeln.py
+Crossings at {} m and {} m: three parts of the track would lie on top of each other;Kreuzungen bei {} m und {} m: Drei Teile der Strecke lägen übereinander;{} m와 {} m의 교차: 트랙의 세 부분이 포개집니다;pruefregeln.py
+Crossings at {} m and {} m: one part of the track would pass over one and under the other at the same place;Kreuzungen bei {} m und {} m: Ein Teil der Strecke führte an derselben Stelle über den einen und unter dem anderen hindurch;{} m와 {} m의 교차: 트랙의 한 부분이 같은 곳에서 한쪽 위와 다른 쪽 아래를 지나갑니다;pruefregeln.py
+Crossing at {} m lies in the {};Kreuzung bei {} m liegt in der {};{} m 지점의 교차가 {} 안에 있습니다;pruefregeln.py
+Sector {} ends at {} m, between the passes at {} m and {} m of a crossing: the game counts a lap or restarts the lap time there. Put the sector boundary before {} m or after {} m;Sektor {} endet bei {} m, zwischen den Durchfahrten bei {} m und {} m einer Kreuzung: Das Spiel zählt dort eine Runde oder startet die Rundenzeit neu. Die Sektorgrenze vor {} m oder hinter {} m legen;섹터 {}이(가) {} m에서 끝나며, 교차의 {} m와 {} m 통과 지점 사이입니다: 게임이 그곳에서 랩을 세거나 랩 타임을 다시 시작합니다. 섹터 경계를 {} m 앞 또는 {} m 뒤에 두세요;pruefregeln.py
+Crossing at {} m: the upper track is only {} m above the lower one (a bridge needs {} m);Kreuzung bei {} m: Die obere Strecke liegt nur {} m über der unteren (eine Brücke braucht {} m);{} m 지점의 교차: 위쪽 트랙이 아래쪽보다 {} m만 높습니다 (다리에는 {} m 필요);erzeugung.py
+bruecke.{} must be between {} and {};bruecke.{} muss zwischen {} und {} liegen;bruecke.{}은(는) {}에서 {} 사이여야 합니다;definition.py
+Raising a bridge works on control points only;Brücke anheben geht nur mit Kontrollpunkten;다리 높이기는 제어점에서만 됩니다;kreuzung.py
+Raising a bridge does not work on a reversed centre line;Brücke anheben geht nicht bei umgekehrter Mittellinie;중앙선을 뒤집은 경우에는 다리 높이기가 되지 않습니다;kreuzung.py
+Kerbs inside the AI track limits at {} points: the road edge was moved to the inner edge of the kerb.;Randsteine innerhalb der KI-Streckengrenzen an {} Punkten: Der Fahrbahnrand wurde an die Innenkante des Randsteins gelegt.;{}개 지점에서 연석이 AI 트랙 한계 안쪽에 있습니다: 도로 가장자리를 연석 안쪽 가장자리로 옮겼습니다.;importe.py
+bruecke.einzeln must be a list;bruecke.einzeln muss eine Liste sein;bruecke.einzeln은 목록이어야 합니다;kreuzung.py
+{} needs x and z (crossing point);{} braucht x und z (Kreuzungspunkt);{}에는 x와 z(교차 지점)가 필요합니다;kreuzung.py
+{}.{} must be between {} and {};{}.{} muss zwischen {} und {} liegen;{}.{}은(는) {}에서 {} 사이여야 합니다;kreuzung.py

@@ -330,3 +330,24 @@ def test_keine_barriere_im_panel(app):
     assert not panel.no_barrier.isChecked() and panel.barrier.isEnabled()
     panel.load(querschnitt.effective(raw, 50.0, "rechts"))
     assert panel.no_barrier.isChecked()
+
+
+def test_barrierenart_im_panel(app):
+    """I8-15 (4.12.2026): Auswahl „Barrier type“ schreibt barriere_art (Betonmauer = kein Feld), lädt sie wieder und
+    ist mit „No barrier“ gesperrt."""
+    from mapeditor.querschnitt import BARRIER_TYPES, CrossPanel
+    from strecke.definition import BARRIERENARTEN
+    assert set(k for k in BARRIER_TYPES if k) == set(BARRIERENARTEN) - {"mauer"}
+    panel = CrossPanel()
+    assert panel.fields()["barriere_art"] is None                  # Standard: Betonmauer, kein Eintrag
+    panel.barrier_type.setCurrentIndex(panel.barrier_type.findData("fangzaun"))
+    raw = {}
+    querschnitt.apply_section(raw, 0.0, 100.0, "links", panel.fields())
+    assert raw["seitenraum"]["abschnitte"][0]["barriere_art"] == "fangzaun"
+    assert querschnitt.effective(raw, 50.0, "links")["barriere_art"] == "fangzaun"
+    panel.load({})
+    assert panel.barrier_type.currentData() is None
+    panel.load(querschnitt.effective(raw, 50.0, "links"))
+    assert panel.barrier_type.currentData() == "fangzaun"
+    panel.no_barrier.setChecked(True)
+    assert not panel.barrier_type.isEnabled() and panel.fields()["barriere_art"] is None

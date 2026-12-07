@@ -135,6 +135,21 @@ def traeger_entpacken(args):
         return ziel, p.manifest, p.images_roh, p.minimap_roh
 
 
+def _traeger_ausgleich(traeger):
+    """Zusatzversatz für den Träger (``traegerprofil.versatz_ausgleich``) aus seinem Manifest; (0, 0, 0) für Portimão und
+    wenn das Paket (noch) nicht lesbar ist – dann meldet der Bau den fehlenden Träger an seiner Stelle."""
+    from strecke import traegerprofil
+    try:
+        with zipfile.ZipFile(traeger) as z:
+            manifest = json.loads(z.read("manifest.json").decode("utf-8-sig"))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return (0.0, 0.0, 0.0)
+    try:
+        return traegerprofil.versatz_ausgleich(manifest)
+    except ValueError as e:
+        raise BauFehler(str(e))
+
+
 def modul_laden(name):
     try:
         return importlib.import_module(name), None
@@ -207,23 +222,33 @@ def _abstand_polylinie(p, punkte, geschlossen=True):
     return float(np.min(np.linalg.norm(A + t[:, None] * ab - q, axis=1)))
 
 
-def raster_netz(v, tri, surf, namen, aufl=1.0, halb=1024):
-    """Höhen- und Oberflächenraster (1 m) des Generatornetzes in Weltkoordinaten."""
+def raster_netz(v, tri, surf, namen, aufl=1.0, halb=1024, zweite_ebene=False):
+    """Höhen- und Oberflächenraster (1 m) des Generatornetzes in Weltkoordinaten.
+
+    ``zweite_ebene`` (Brücken): zusätzlich ein Höhenraster in umgekehrter Dreiecksfolge; wo zwei Ebenen übereinander
+    liegen (Kreuzung), steht dann in einem Raster die obere, im anderen die untere Höhe. Rückgabe (hoehe, art) bzw.
+    (hoehe, art, hoehe_2)."""
     n = int(2 * halb / aufl)
     hoehe = Image.new("F", (n, n), -9999.0)
     art = Image.new("L", (n, n), 0)
     dh, da = ImageDraw.Draw(hoehe), ImageDraw.Draw(art)
     # Mauer zuletzt (oben), sonst Reihenfolge der Klassen
     reihen = sorted(range(len(namen)), key=lambda i: namen[i] == "mauer")
-    for si in reihen:
-        for t in tri[surf == si]:
-            pts = [((v[j, 0] + halb) / aufl, (v[j, 2] + halb) / aufl) for j in t]
-            dh.polygon(pts, fill=float(v[t, 1].mean()))
-            da.polygon(pts, fill=si + 1)
-    return np.asarray(hoehe), np.asarray(art)
+    folge = [(si, t) for si in reihen for t in tri[surf == si]]
+    for si, t in folge:
+        pts = [((v[j, 0] + halb) / aufl, (v[j, 2] + halb) / aufl) for j in t]
+        dh.polygon(pts, fill=float(v[t, 1].mean()))
+        da.polygon(pts, fill=si + 1)
+    if not zweite_ebene:
+        return np.asarray(hoehe), np.asarray(art)
+    hoehe2 = Image.new("F", (n, n), -9999.0)
+    d2 = ImageDraw.Draw(hoehe2)
+    for _si, t in reversed(folge):
+        d2.polygon([((v[j, 0] + halb) / aufl, (v[j, 2] + halb) / aufl) for j in t], fill=float(v[t, 1].mean()))
+    return np.asarray(hoehe), np.asarray(art), np.asarray(hoehe2)
 
 
-def trn_pruefen(archiv, original_hash, hoehe, art, namen, aufl=1.0, halb=1024):
+def trn_pruefen(archiv, original_hash, hoehe, art, namen, aufl=1.0, halb=1024, hoehe_2=None):
     r = next((x for x in archiv if x.resource_type == "TRN~"), None)
     if r is None:
         return {"fehler": "keine TRN~"}
@@ -244,11 +269,25 @@ def trn_pruefen(archiv, original_hash, hoehe, art, namen, aufl=1.0, halb=1024):
     fahrbahn[ok] = np.isin(art[iz[ok], ix[ok]], fb_ids)
     dy = np.full(len(zent), np.nan)
     dy[ok] = zent[ok, 1] - hoehe[iz[ok], ix[ok]]
-    fremd = fahrbahn & (np.abs(dy) > 1.0)
+    zwischen = np.zeros(len(zent), bool)
+    if hoehe_2 is not None:                     # Brücken: die nähere der beiden Ebenen zählt
+        dy2 = np.full(len(zent), np.nan)
+        dy2[ok] = zent[ok, 1] - hoehe_2[iz[ok], ix[ok]]
+        # An der Kreuzung (Zellen, in denen die beiden Raster mehr als 2 m auseinanderliegen, plus 3 m Rand) zählt die
+        # Prüfung nicht: Brückenkörper und die schmalen Mauern oben liegen dort über einer Zelle der unteren Fahrbahn
+        doppelt = np.abs(hoehe - hoehe_2) > 2.0
+        for _ in range(3):
+            d = doppelt.copy()
+            d[1:] |= doppelt[:-1]; d[:-1] |= doppelt[1:]
+            d[:, 1:] |= doppelt[:, :-1]; d[:, :-1] |= doppelt[:, 1:]
+            doppelt = d
+        zwischen[ok] = doppelt[iz[ok], ix[ok]]
+        dy = np.where(np.abs(dy2) < np.abs(dy), dy2, dy)
+    fremd = fahrbahn & (np.abs(dy) > 1.0) & ~zwischen
     code_str = [c.decode("ascii", "replace") if isinstance(c, bytes) else str(c) for c in codes]
     return {"geaendert": bool(geaendert), "kacheln": len(kacheln), "dreiecke": int(len(dre)),
             "im_neuen_streckenbereich": int(innen.sum()), "auf_neuer_fahrbahn": int(fahrbahn.sum()),
-            "auf_fahrbahn_hoehe_abweichend_gt_1m": int(fremd.sum()),
+            "auf_fahrbahn_hoehe_abweichend_gt_1m": int(fremd.sum()), "an_kreuzungen_ausgenommen": int(zwischen.sum()),
             "codes_auf_fahrbahn": dict(Counter(code_str[i] for i in np.where(fahrbahn)[0]).most_common(12)),
             "codes_abweichend": dict(Counter(code_str[i] for i in np.where(fremd)[0]).most_common(12))}
 
@@ -313,12 +352,12 @@ def ressourcen_neu_parsen(pfad, kennungen):
     return dict(ergebnis), fehler
 
 
-def logik_pruefen(pfad, lg, plaetze, netz):
+def logik_pruefen(pfad, lg, plaetze, netz, code="portimao"):
     """Neu einlesen über streckenlogik.lade/Schreiber; Lage der Plätze auf dem Netz."""
     v, tri, surf, namen = netz
     out = {}
     with erp.open_erp(pfad) as a:
-        s = Schreiber(a, "portimao")   # prüft Brems-IDs gegen alle 38 .brakelinesettings
+        s = Schreiber(a, code)   # prüft Brems-IDs gegen alle .brakelinesettings (Portimão 38)
         st = s.original
         out["brems_ids"] = sorted(int(l["id"]) for l in st.linien["brake_lines"])
         out["bremsressourcen"] = len(s.bremsressourcen)
@@ -444,7 +483,7 @@ class BauAbbruch(Exception):
 #: Phasen des Baus mit Anteil am Gesamtfortschritt (gemessen am Bau `--profil empfohlen`, 16.10.2026: 149 s;
 #: Fortschritt = Anteil beim Phasenbeginn, keine Zeitprognose).
 PHASEN = (("vorbereiten", "Input and options", 0.005), ("pruefen_vorab", "Check without build", 0.005),
-          ("generator", "Generator", 0.04), ("traeger", "Unpacking and reading the carrier", 0.03),
+          ("generator", "Generator", 0.04), ("traeger", "Unpacking and reading the base package", 0.03),
           ("geometrie", "Geometry and driving physics", 0.08), ("minimap", "Minimap", 0.04),
           ("umgebung", "Environment (trees, objects)", 0.01), ("welt", "Cleaning up the world", 0.01),
           ("logik", "Track logic", 0.01), ("pruefen_logik", "Checking the logic", 0.005), ("licht", "Lighting", 0.005),
@@ -517,7 +556,7 @@ def _meldungen_senden(bericht_regeln, stufe, alle, gesehen):
 
 def _streng_pruefen(args, z, stufe):
     if args.pruefregeln == "streng" and not z["ok"]:
-        raise BauFehler("Prüfregeln (%s): %d Fehler – Bau gestoppt (--pruefregeln melden zum Fortsetzen)"
+        raise BauFehler("Check (%s): %d error(s) – build stopped (--pruefregeln melden builds anyway)"
                         % (stufe, z["fehler"]), code=2)
 
 
@@ -560,6 +599,15 @@ def cmd_bauen(args):
             _log("Hinweis: --streckencode wirkt nur beim Verpacken (--ohne-pakete gesetzt)")
     if args.versatz is not None:
         platzierung.setzen(args.versatz)
+    # Prüfregeln rechnen im Bezug des Portimão-Felds (Lochgrenzen ``umgebung.LOCH`` usw.) wie der Editor; der Ausgleich
+    # eines Spielträgers gilt nur für die Platzierung. UX B12 (3.12.2026): Mit Spielberg meldete UM-03 zwei importierte
+    # Bäume als „außerhalb“, weil die um den Ausgleich verschobenen Koordinaten mit Portimãos Grenzen verglichen wurden
+    # (im Feld von Spielberg lagen sie innen, der Editor meldete richtig nichts).
+    versatz_regeln = tuple(platzierung.VERSATZ)
+    ausgleich = _traeger_ausgleich(args.traeger)
+    if any(ausgleich):   # Spielstrecke als Träger: Projekt liegt relativ zum Loch wie im Portimão-Feld (traegerprofil)
+        platzierung.setzen(tuple(v + d for v, d in zip(platzierung.VERSATZ, ausgleich)))
+        _log("Träger mit anderem Feld: Versatz um %s ergänzt" % (tuple(round(d, 2) for d in ausgleich),))
     _log("Platzierung: Versatz %s" % (platzierung.VERSATZ,))
     paketnamen = [] if args.ohne_pakete else (
         ([] if args.nur_original_pvs else [args.name]) + ([] if args.nur_hauptvariante else [args.name + "_original_pvs"]))
@@ -590,13 +638,13 @@ def cmd_bauen(args):
                     skid_vorlage=getattr(args, "skid_vorlage", None) or "traeger")
     _phase("pruefen_vorab")
     if args.pruefregeln != "aus":
-        b = pruefregeln.vorab_pruefen(args.definition, versatz=platzierung.VERSATZ, bauoptionen=optionen)
+        b = pruefregeln.vorab_pruefen(args.definition, versatz=versatz_regeln, bauoptionen=optionen)
         geprueft |= set(b["geprueft"])
         _streng_pruefen(args, _meldungen_senden(b, "eingabe", regel_meldungen, gesehen), "eingabe")
     _phase("generator")
     npz, logik_pfad = generator(args)
     if args.pruefregeln != "aus":
-        b = pruefregeln.vorab_pruefen(args.definition, versatz=platzierung.VERSATZ, generator=args.generator_ausgabe,
+        b = pruefregeln.vorab_pruefen(args.definition, versatz=versatz_regeln, generator=args.generator_ausgabe,
                                       **({"umgebung": args.umgebung} if args.umgebung else {}))
         geprueft |= set(b["geprueft"])
         _streng_pruefen(args, _meldungen_senden(b, "generator", regel_meldungen, gesehen), "generator")
@@ -618,8 +666,17 @@ def cmd_bauen(args):
                 _log("Träger: Mod-Version %s, Code %s, %d Ressourcen; Terrain-Kennungen: %s"
                      % (manifest.get("version", "?"), manifest.get("track_code", "?"), len(a), ", ".join(nah[:6]) or "keine"))
                 raise
-    _log("Träger erfassen …")
-    zustand = spiel_welt.TraegerZustand.erfassen(a)
+    from strecke import traegerprofil
+    try:
+        profil = traegerprofil.erkennen(a)
+    except ValueError as e:
+        raise BauFehler(str(e))
+    _log("Träger erfassen (Profil %s, Code %s) …" % (profil.name, profil.code))
+    zustand = spiel_welt.TraegerZustand.erfassen(a, profil.code)
+    zustand.profil = profil
+    if getattr(args, "traeger_teilen", False) and profil.name != traegerprofil.PORTIMAO.name:
+        _log("Träger aus dem Spiel: kein geteilter Träger nötig, die Texturen bleiben im Spielordner")
+        args.traeger_teilen = False
     zustand.raster = args.raster
     trn_hash = next(r.hash for r in a if r.resource_type == "TRN~")
     bericht["traeger"].update(ressourcen=len(a), layer=len(zustand.layer_uids), welten=len(zustand.welten),
@@ -674,11 +731,17 @@ def cmd_bauen(args):
                                           code=zustand.code, **extra)
             bericht["schritte"]["geometrie"] = _kurz(
                 {k: v for k, v in geo.items() if k != "mipmaps"} if isinstance(geo, dict) else geo)
+            if isinstance(geo, dict) and geo.get("gelaende_ausserhalb"):
+                _log("Originalgelände außerhalb des Felds behalten: %d Dreiecke"
+                     % geo["gelaende_ausserhalb"]["dreiecke"])
+            for z in (geo.get("zusatzgelaende") or []) if isinstance(geo, dict) else []:
+                _log("Zusatzgelände %s: %d von %d Dreiecken im Feld entfernt"
+                     % (z["kennung"], z["entfernt"], z["dreiecke_vorher"]))
             farbe = _randstein_farbe(args.definition)
             if farbe != "rot":
                 # I8-13: rote Randsteinstreifen in der gewählten Farbe (Textur aus dem Trägerpaket, vollständig im Paket)
                 from strecke import randstein_farbe
-                rf = randstein_farbe.einsetzen(a, args.traeger, farbe)
+                rf = randstein_farbe.einsetzen(a, args.traeger, farbe, profil=zustand.profil)
                 bericht["schritte"]["randstein_farbe"] = rf
                 _log("Randsteinfarbe %s: %.0f %% der Texel umgefärbt" % (farbe, 100 * rf.get("anteil", 0)))
             if isinstance(geo, dict) and (geo.get("asphalt_vorlage") or geo.get("skid_vorlage")):
@@ -700,10 +763,31 @@ def cmd_bauen(args):
             bericht["warnungen"].append(text)
         else:
             _log("Minimap einsetzen (AP11c) …")
-            erg = mod.minimap_einsetzen(a, logik_pfad, ausgabe=os.path.join(aus, "minimap"))
+            extra = {}
+            if zustand.profil is not None and zustand.profil.name != "portimao":
+                # Spielträger: Texturnamen der Minimap aus dem Träger (Zandvoort „zandvoort_short_…“, Monza „mza_…“),
+                # nicht nach dem Muster <code>_ai_trackspace (1.12.2026)
+                try:
+                    with zipfile.ZipFile(args.traeger) as z:
+                        m_tr = json.loads(z.read("manifest.json").decode("utf-8-sig"))
+                        vorlage = json.loads(z.read(m_tr["ui"]["minimap_file"]).decode("utf-8-sig"))
+                    extra["minimap_vorlage"] = {
+                        "dimensions": 1024.0, "padding": 20.0, "rotation": 0.0, "schema_version": 1, "zoom_factor": 1.0,
+                        **{g: {"resources": dict(vorlage[g]["resources"])} for g in ("textures", "textures_om_xm")}}
+                except (OSError, KeyError, ValueError, zipfile.BadZipFile) as e:
+                    _log("Hinweis: Minimap-Vorlage des Trägers nicht lesbar (%s), Namen nach Muster" % e)
+            erg = mod.minimap_einsetzen(a, logik_pfad, ausgabe=os.path.join(aus, "minimap"), code=zustand.code,
+                                        **extra)
             minimap_json = erg["minimap_json"]
             bericht["schritte"]["minimap"] = {"bilder": erg["bericht"].get("anzahl_bilder"),
                                               "ecken": minimap_json["textures"]["corners"]}
+    if zustand.profil is not None and zustand.profil.name != "portimao" and not args.ohne_minimap:
+        # Spielträger (1.12.2026): seine Vorschaubilder zeigen ihren Umriss; neu aus der eigenen Strecke zeichnen
+        from strecke import ui_bilder
+        haupt = next(sp for sp in logik["spielformate"]["TrackSpace"]["splines"] if sp.get("closed"))
+        punkte = [(float(q[0]), float(q[2])) for q in haupt["position"]]
+        bericht["schritte"]["vorschauen"] = ui_bilder.vorschauen_ersetzen(a, zustand.code, punkte)
+        _log("Menü-Vorschauen aus der eigenen Strecke gezeichnet (%d)" % len(bericht["schritte"]["vorschauen"]))
     if args.flagge:   # Flagge im Menü: drei Bilder des Trägers ersetzen (docs/flagge.md)
         from strecke import spiel_flagge
         _log("Flagge einsetzen: %s …" % args.flagge)
@@ -762,6 +846,13 @@ def cmd_bauen(args):
         pb = spiel_poller.poller_setzen(a, zustand, logik["poller"], protokoll=_log)
         poller_mips = pb.pop("mipmaps")
         bericht["schritte"]["poller"] = dict(pb, mipmaps=len(poller_mips))
+    if logik.get("barrieren"):
+        # I8-15 (4.12.2026): Barrierenarten – Modellreihen statt sichtbarer Mauer (Kollision bleibt), vor dem Aufräumen
+        from strecke import spiel_barrieren
+        _log("Barrierenreihen setzen (%d Stücke) …" % len(logik["barrieren"]))
+        bb = spiel_barrieren.einsetzen(a, zustand, logik["barrieren"], protokoll=_log)
+        poller_mips = list(poller_mips) + [m for m in bb.pop("mipmaps") if m not in poller_mips]
+        bericht["schritte"]["barrieren"] = bb
     garagen = spiel_welt.garagen_modell(logik)
     if garagen == "traeger":
         # 29.10.2026: Portimãos Garagenmodule bleiben und werden nach der Platzberechnung an die neuen Boxen versetzt
@@ -781,6 +872,15 @@ def cmd_bauen(args):
             _log("WARNUNG: " + text)
             bericht["warnungen"].append(text)
     bericht["schritte"]["welt"] = welt
+    if not args.ohne_geometrie:
+        # 4.12.2026: Billboard-Bäume des Grundpakets (Spielstrecken behalten speedtrees-distant) im eigenen Boden
+        # herausnehmen, wenn sie schweben, im Boden stecken oder an der Strecke stehen (strecke/spiel_vegetation.py)
+        from strecke import spiel_vegetation
+        from strecke import spiel_geometrie as _sg
+        loch = (bericht["schritte"].get("geometrie") or {}).get("loch") or {}
+        feld = (loch["x0"], loch["z0"], loch["kante"]) if loch.get("kante") else None
+        bericht["schritte"]["billboard_baeume"] = spiel_vegetation.billboards_anpassen(
+            a, gelaende_kennung=_sg.TERRAIN, feld=feld, protokoll=_log)
     physik = spiel_welt.verbliebene_physik(a)
     bericht["schritte"]["physik_verblieben"] = physik
     # --- Logik
@@ -863,8 +963,13 @@ def cmd_bauen(args):
         from strecke import spiel_weltkarten
         _log("Weltkarten (Biom %s, Farbton %s) …" % (args.biom, args.farbton))
         ideal = dict(lg["ideallinie"], position=platzierung.punkte(np.asarray(lg["ideallinie"]["position"], float)))
+        # dasselbe Welt-UV-Quadrat wie die Geometrie (sonst liegt die Grashöhenkarte verschoben, Suzuka 4.12.2026)
+        bereich = (bericht["schritte"].get("geometrie") or {}).get("welt_uv_bereich")
         bericht["schritte"]["weltkarten"], welt_mips = spiel_weltkarten.weltkarten_einsetzen(
-            a, zustand.code, npz, ideal, biom=args.biom, farbton=args.farbton)
+            a, zustand.code, npz, ideal, biom=args.biom, farbton=args.farbton, welt_uv_bereich=bereich)
+        if bericht["schritte"]["weltkarten"].get("warnung"):
+            _log("WARNUNG: " + bericht["schritte"]["weltkarten"]["warnung"])
+            bericht["warnungen"].append(bericht["schritte"]["weltkarten"]["warnung"])
     # --- ERP schreiben: zuerst Original-PVS-Variante, dann PVS „alles sichtbar“
     _phase("erp_schreiben")
     erp_b = os.path.join(aus, args.name + "_original_pvs.erp")
@@ -917,11 +1022,12 @@ def cmd_bauen(args):
         pr[name]["geaendert_typen"] = dict(Counter(_typ(pfad, diff["daten"])).most_common())
         pr[name]["neu_geparst"], pr[name]["parse_fehler"] = ressourcen_neu_parsen(pfad, diff["daten"] + diff["nur_b"])
         _abbruch_pruefen()
-    pr["logik"] = logik_pruefen(erp_a, lg, plaetze, netz)
+    pr["logik"] = logik_pruefen(erp_a, lg, plaetze, netz, zustand.code)
     _log("TRN-Prüfung …")
-    hoehe, art = raster_netz(*netz)
+    zwei = bool(logik.get("kreuzungen"))       # Brücken: zwei Ebenen übereinander
+    hoehe, art, *hoehe_2 = raster_netz(*netz, zweite_ebene=zwei)
     with erp.open_erp(erp_a) as b:
-        pr["trn"] = trn_pruefen(b, trn_hash, hoehe, art, netz[3])
+        pr["trn"] = trn_pruefen(b, trn_hash, hoehe, art, netz[3], hoehe_2=hoehe_2[0] if hoehe_2 else None)
     bericht["pruefungen"] = pr
     if args.pruefregeln != "aus":
         m = []
@@ -964,6 +1070,8 @@ def cmd_bauen(args):
     if not args.ohne_pakete:
         _phase("paket")
         neu_manifest = json.loads(json.dumps(manifest))
+        if "mapeditor" in neu_manifest:   # Spielstrecke als Träger: Vermerk „Stufe 0“ der Referenz nicht weitergeben
+            neu_manifest["mapeditor"] = {"traeger": zustand.profil.name if zustand.profil else "portimao"}
         tm = {z["Type"]: z for z in lg["spielformate"]["TM"]["markup"]}
         ers = neu_manifest.get("ers", {})
         if "OverrideDetectionLapProgress" in ers:
@@ -1007,6 +1115,11 @@ def cmd_bauen(args):
         if welt_mips:                                # Biom: Mip-Stufen kopierter Texturen (mipmaps/wt_<Datei>)
             vorhanden = {n for n, _ in mip}
             mip += [(n, q) for n, q in welt_mips if n not in vorhanden]
+        if mip and not neu_manifest.get("copy_directories"):
+            # Spielstrecke als Träger: das Paket hat sonst keine Mip-Dateien; kopierte Texturen (Umgebung, Asphalt, Biom …)
+            # brauchen das Kopierziel wie beim Portimão-Mod
+            neu_manifest["copy_directories"] = [{"destination": "asset_groups/environment_package/tracks/%s/mipmaps/"
+                                                 % zustand.code, "source": "mipmaps/"}]
         bericht["pakete"] = {}
         tmp = os.path.join(aus, "_paket_tmp")
         if args.atomar:
@@ -1022,9 +1135,11 @@ def cmd_bauen(args):
                 if args.streckencode == streckencode.STANDARD_ALT:
                     groesse = paket.paket_bauen(ziel, neu_manifest, images_roh, mm, pfad, mip, ueberschreiben=True)
                 else:  # AP16: ERP, Manifest und UI-JSONs auf den neuen Code umbenennen (docs/streckencode.md)
+                    # Spielstrecke als Träger (traegerprofil): ihre Mip-Pfade zeigen in den Spielordner und enthalten den
+                    # Trägercode nicht; nur kopierte Texturen (mipmaps/) werden wie bei Portimão umbenannt
+                    umb = streckencode.Umbenennung(zustand.code, args.streckencode)
                     erg = streckencode.paket_bauen_umbenannt(
-                        ziel, neu_manifest, images_roh, mm, pfad, mip,
-                        streckencode.Umbenennung(streckencode.STANDARD_ALT, args.streckencode),
+                        ziel, neu_manifest, images_roh, mm, pfad, mip, umb,
                         os.path.join(aus, "%s_%s" % (name, args.streckencode)), name=args.streckenname,
                         aktivierung_vorlage=args.aktivierung_vorlage, ueberschreiben=True, protokoll=_log, zusatz=zusatz)
                     groesse = erg["groesse"]
@@ -1048,7 +1163,8 @@ def cmd_bauen(args):
                 z = {"ok": True}
                 if args.pruefregeln != "aus":
                     m = []
-                    geprueft |= pruefregeln.paket_pruefung_bewerten(pruefung, m)
+                    geprueft |= pruefregeln.paket_pruefung_bewerten(
+                        pruefung, m, spieltraeger=zustand.code != streckencode.STANDARD_ALT)
                     z = _meldungen_senden(pruefregeln.bericht(m, geprueft, ["paket"]), "paket", regel_meldungen, gesehen)
                 if args.ziel == streckencode.ZIEL_SWOFTY and (z["ok"] or args.fehlerhafte_behalten):
                     _phase("swofty")

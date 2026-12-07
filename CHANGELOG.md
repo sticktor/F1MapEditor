@@ -1,11 +1,241 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
+
+- Bridges: a track may now cross itself, like Suzuka's figure eight. Where the centre line crosses, the higher part is
+  built as a bridge with a concrete deck, barriers close beside the road on the bridge, and abutments, retaining walls and
+  embankments below; the ground follows both levels. The check makes sure the upper road lies high enough (BR-01, 5.5 m
+  by default) and reports shallow crossings (BR-02), crossings in the pit lane or starting grid (BR-03) and more than two
+  levels (BR-04). Suzuka can now be loaded from *Game track from F1 25*. Tested in Time Trial with the AI driving laps
+  under and over the bridge
+
+- Bridges can be adjusted under *Properties → Bridges*: deck thickness, clearance below, barrier distance on the
+  bridge, the taper before it and the slope of the abutments. *Bridges (each)* gives a single bridge its own values. Lap timing on tracks that cross themselves is right: the
+  build keeps every sector boundary away from the stretch between the two passes of a crossing (the game briefly
+  mixes up the two levels there), and the new check BR-05 warns when fixed sector boundaries lie in between. A bridge
+  above the pit entry is no longer cut open
+
+- Barrier types: in the cross-section tab each section can show its barrier as a concrete wall, guardrail,
+  TecPro, tyre wall or catch fence. The build places a row of game models (copied from your own F1 25) along the
+  barrier line; the cars still hit the same wall behind it. The 3D view shows the rows instead of the wall (layer
+  *Barrier models*), and in curves the pieces close up without gaps
+- Loading a game track from *New from template* takes over the barrier type from the game's driving physics:
+  guardrails, catch fences and tyre walls where the original has them, instead of a concrete wall everywhere
+
+- *Calculate cameras automatically* places high replay cameras at every bridge: two trigger zones before each
+  crossing (one on the upper, one on the lower road) switch to cameras above the bridge that show both levels;
+  dragging such a camera on the map keeps its height
+
+- Spa, Interlagos, Madrid and Shanghai as base package: no more see-through gravel beds (Shanghai: walls; Interlagos
+  has no solid gravel and uses grass). The base package no longer uses transition materials that only work on top of
+  another ground
+
+- 3D view: *Game look* works on every base package from your own game (Catalunya, Spa, Suzuka …); before it stayed
+  empty on all of them except Silverstone
+
+- Tracks with tight corners and barriers close to the track (such as the Monaco layout) no longer crash the
+  game while loading: the build places more TrackSpace gates in tight corners, and the new check ZO-06 reports
+  points of the racing or AI line outside the TrackSpace volumes
+
+- Swofty add-ons built on a base package from your own F1 25 no longer describe themselves as built on the
+  Portimão mod; a Portimão mod of an untested version is reported with its version again (instead of “no unique
+  main terrain”)
+
+- Monaco is no longer offered as a base package (its town climbs the slope right up to the barriers, there is no free
+  area). Its layout stays: in *New from template* Monaco is marked “layout only” and is built into Silverstone, which
+  the editor now suggests (tested in the game; Baku and Singapore put water over the harbour section or leave parts of
+  their own track floating). *Learn more* opens the new help section *Why not Monaco?*; the README lists Monaco,
+  bridges and the single barrier type as known limitations
+
+- New tracks, templates and suggestions let the AI use half of the kerb width, like on the game's own tracks
+  (*Racing line → AI uses kerbs*, tested in game); before, the AI kept 1.5 m away from the white line and was
+  slower than the player. Existing projects keep their setting
+
+- Saving a new project asks for a *Name* (the track's name) and a *Location* (Documents\Mapeditor by default,
+  remembered); the folder is created for you. Before, a bare folder picker opened in the program's directory
+- *New from template* starts with *Game track from F1 25* when your game was found (no file needed); the TUM source
+  is called “TUM race track (CSV file)”, its columns are in the tooltip
+- A new project starts in *Track* with *Select*, the overview on the right and the map on the play area (±1024 m);
+  before, it kept the view, workspace and armed building of the previous project, and new points could land outside
+  the area. Points outside the play area get a red ring at once
+- Yes/no fields in Properties are checkboxes: one click or Space (before: double-click, open the list, choose, Enter)
+- A fitted map stays fitted when the window is maximised or resized, until you zoom or pan; switching the workspace
+  keeps the spot you were looking at, and leaving *Environment* disarms the model you were placing
+- Environment objects can be deleted and edited from the context menu in *Track* too
+- **F1** in the height or banking profile opens their help (the category on the right no longer wins); the help on
+  the pit lane explains the fine-tuning, the course diagram and *Switch on pit lane*
+- Readable names in Environment (“Building commercial A”, “Spruce A 01”, “From the game files (Bahrain)”), the
+  file name and source are in the tooltip; the playtest log shows “03.12.2026 11:57” and no playtest state for
+  failed builds; *Recently opened* lists project names (path in the tooltip); *Clean up* shows small builds in MB
+- “*” in the title only after real changes; keyboard focus is visible on buttons, fields and lists
+- No more short messages on top of the status line: the language switch and template imports show a notice over
+  the map, the full status text is in its tooltip, and the automatic recovery copy shows its time next to
+  “unsaved changes” instead of replacing the preview state every minute
+- The check list keeps its scroll position while it is rebuilt; empty tree tables of the 3D view no longer write
+  128 warnings to the log, and in the game look trees keep their leaves from any distance: the whole-track
+  overview shows crowns instead of bare dark strokes, close-ups and tree shadows stay as they were
+
+- Messages after a build stay readable: a new build replaces the messages of the previous one, the same message from
+  the editor's check and the build appears once, and after a change they are marked “from the last build” and no
+  longer counted (before: 2 errors · 87 warnings · 18 hints with errors that were already fixed)
+- Five or more equal messages become one line with the number of places, e.g. “Environment object on a slope · 62
+  places”, with one button for all of them (*Put all 62 objects on foundations*, *Delete all …*) and *List each*; on
+  the map they are small dots instead of 62 signs
+- The two pit line cases of BO-08 have their own titles; the unit-less ratio of BO-09 is no longer shown; all check
+  rules and messages say “base package” instead of “carrier”, and BO-00, KO-01 and PV-01 are worded in plain language
+- In the build dialog, buttons of a message hide the dialog so their effect is visible (*Show object* used to act
+  behind it), *Delete object* for objects outside the area, the settings fold away once the build starts, and
+  extracting a base package shows a running bar instead of a full one
+
+- The layout follows the window: maximising and restoring keep the proportions of the side columns (before: the map
+  took all new space or became a narrow strip), and the values in Properties always keep their column (long
+  names are shortened instead of the values)
+- The lower area (profiles, check list) can no longer collapse to nothing when the window gets small; a collapsed
+  layout saved by an older version is ignored
+- *Fit* leaves room for the two hint lines at the top of the map; check markers lie below labels and hints; the
+  hint above the height and banking profiles wraps instead of being cut off
+- The 3D view's control hint is as wide as its text (two lines instead of a narrow column), the disabled *Build*
+  button looks disabled, the template dialog shows all of its texts, and switching the language keeps the
+  workspace and tool
+
+- **Fixed:** with a base package from your own game, the build stopped with “Environment object outside the track
+  area” for objects that lay inside its field (the check compared shifted positions with Portimão's limits). The
+  build now checks exactly like the editor
+- A stopped build says what to do (“The check found 2 errors – the build stopped. Fix them (list below) and build
+  again.”) instead of a German line with a command-line option
+- New tracks, templates and suggestions start with a pit lane (before: error BO-00 right away); BO-00 has a button
+  *Switch on pit lane*. Templates and suggestions are named “Spielberg (template)” and “Suggestion 417433”
+  instead of “Vorlage austria (Spiel)”
+- Without Swofty Launcher, the editor explains what it is and offers *Get Swofty Launcher …*; Settings shows the
+  game folder the tools use (also when found automatically) and no longer calls an extracted game track “Portimão
+  mod”
+- The note “… rules are checked during the build” above the check list is a link to these rules
+
+- Older projects that stored a fixed count of 22 grid slots (taken over from the example track) now follow the build
+  grid when opened: 24 slots, or 26 with the 26-car grid. The status bar says so and the project counts as changed;
+  a count you set yourself afterwards stays
+- Help you can find your way in: a table of contents on the left, grouped along the work (getting started, shaping
+  the track, race operation, scenery, 3D view, checking, building, settings and maintenance), and a search field
+  that keeps only the matching sections. **F1** opens the help at the part you are working on – the workspace,
+  the tool, the category on the right or the dialog – instead of at the top. The table of keyboard shortcuts is
+  read from the menus, so it is always complete; the 3D view has its own section
+- *Tools → Settings …* (Ctrl+,) collects language, update check, F1 25 game folder, Swofty Launcher and base package
+  in one dialog. *Tools* keeps check, build, playtest, add-ons and clean-up; project and developer commands
+  moved to *Tools → Advanced*. *Project* has only file commands and one *Open project …* (Ctrl+O); the reference
+  image is in *Map*, the live map in *View*
+- Check messages appear as ✖ ▲ ⓘ markers on the map (several at one place show their number); a click selects the
+  message. *View → Map layers → Check messages* switches them off
+- *Clean up old builds* has a *Project* column and preselects only older builds of the open project – never the
+  newest, builds with playtest “ok”, the package in the game, other projects' builds or shared base packages
+  (before: 14 of 15 builds from all projects)
+- The playtest log explains itself: what it is for, labelled result and notes, a *Close* button
+- No more developer notes in the interface (dates, “test track so far”, “not yet confirmed”)
+
+- Basic settings first: pit lane, centreline, kerb and racing line show their everyday fields at the top (the pit
+  lane 10 instead of 31); *▸ Fine tuning* below the table opens the rest and says how many of them have your own
+  values. The table is as tall as its rows, so the buttons below it stay in view
+- No more data format in fields: the pit lane shape is set only in its diagram (the list field "[[m, m], …]" is
+  gone), the finish line with *Finish line at the station cursor* instead of typing "[X,Z]", the clothoid
+  transition of a segment with *auto / on / off* plus an optional length instead of "yes/no/length m", and the
+  closing rule reads *spread over the lap / stop with an error*; the garage model field has a name
+
+- Properties at a glance: with nothing selected the right column shows an overview of all settings in groups (look,
+  track, trackside, race, racing line), each with one sentence; a green dot marks settings with your own values, also
+  in the drop-down list. Click a title to open it, *← Overview* leads back
+- One number of cars: the starting grid now has as many slots as the build grid (24 by default, 26 with the 26-car
+  grid; it was 22, and the build put slots 23/24 straight behind slot 22 without checking them). The grid choice in the
+  build dialog is stored in the project at once; preview, check SA-01 and the pit boxes use the same numbers as the
+  build. Imported game tracks no longer store a slot count
+- One word for "decided by the editor": *auto* in the cross-section (kerb, grass strip, run-off, barrier, kerb and
+  sausage kerb details; it said *Automation* or *Default*) and for each corner (it said *automatic*); *—* means the road
+  width is not changed; the button *Reset to auto* removes your own sections
+- Left column: one line per segment or point, the commands in two rows (*+ Straight*, *+ Arc* / *Split segment*,
+  *Delete*); *Straight ↔ arc* and *Convert to control points* are in the *Edit* menu and the right-click menu of a
+  segment
+- At 1366 px the side columns get their intended width again: a long hint line in the height profile tab used to need
+  866 px, which squeezed both side columns to their minimum
+
+- Check list with a way forward: one line per message (symbol, what it is about, where, rule number) instead of two
+  or three lines of toolkit text. Next to the list the selected message explains its consequence (an error stops the
+  build, a warning does not, a hint is information only) and what to do – written for the rules that occur in real
+  projects and build reports. Where the fix is clear, a button does it: *Centre track in the play area*, *Set game
+  world offset …*, *Scale track …*, *Set 11 pit boxes*, *Put on a foundation*, *Show object*, *Show properties* or
+  the matching properties (starting grid, DRS, Straight Mode, pit lane, centreline); Ctrl+Z takes each back. The
+  build dialog shows its messages the same way
+- One way of counting: above the list "0 errors · 1 warning · 4 hints · 49 rules are checked during the build"
+  instead of "not checked: 49", and the tab shows the same counts ("Checks · ▲ 1 ⓘ 4") instead of "Check (3)"
+- Centreline notes (IN-02) say what happened – "Clothoid transitions shortened at short segments", "Small closing gap
+  spread over the lap" … – instead of "Note from the definition loader/centreline"; the clothoid message no longer
+  contains the setting name `max_anteil`
+
+- Base package: choose when creating a project (*New*, *New from template*, *Generate suggestion*) and in the build
+  dialog which world the track is built into: the Portimão mod (download) or a track from your own F1 25 (no download;
+  extracted once from the game folder, read only, at the first build): every calendar track from Melbourne to Abu
+  Dhabi, each tested in the game; Monaco is listed as not suitable. Every entry has a tooltip and an info line
+  explaining what the base package decides
+- Game tracks as carrier: the ground around a new track rises to the surrounding hills instead of leaving a gap to the
+  sky (Spielberg, Hungaroring); the start light gantry of each game track is found by its distance to the start light,
+  so the lights no longer float (Austin, Interlagos, Abu Dhabi …); old walls, kerbs and markings of the original
+  layout are removed inside the area, and the original ground outside it stays
+- The carrier profile of a game track is derived from its data (main terrain, connecting terrain, materials per class,
+  field centre and ground height), so every calendar track can be extracted; the track is lifted to the ground height
+  of the original (Imola lay 37 m below its surroundings before)
+- Game tracks as carrier are now part of the release (`strecke/spieltraeger.py`)
 
 - Pit wall at the pit exit: the last wall panel took the widest wall offset of the whole pit wall and could stick out up
   to 20 m sideways into the exit, blocking the car. It now follows the wall. The build and check BO-02
   also remove wall triangles that cross the pit driving line. Rebuild tracks with a pit wall; only the wall end
   changes. Contributed by fb41974-lang (PR #10)
+
+- *Tools → Set up base package …* (formerly *Set up carrier package …*): building the base package from your own F1 25 is now the main
+  option at the top (no download, Silverstone preselected, highlighted button *Build from my game*); the Portimão mod
+  download follows as the alternative
+- Environment tab without overflow: the catalogue stays on the left, on the right the tabs *Model*, *Plant area* and
+  *Row along the track* (the tool picks the matching one; *Row* used to be cut off on 1920 px and invisible on
+  1366 px), and Plant and Row name the models they use; the catalogue buttons sit in their own row,
+  *Reload* is now *Reload catalogue*. The right column shows the fields of a selection only with a selection and
+  the height/radius of hills and mountains only when one is chosen or armed, so *Look and identity* is in view
+- Own models appear on top of the catalogue without the internal `usr_` prefix; after an import the model is chosen,
+  the Place tool is active and a note over the map says to click to place it
+- No more dead ends: importing a model into an unsaved project offers *Save project now …* and then continues;
+  *Tools → Swofty add-ons …* without a known launcher offers *Choose swofty.exe …* and then opens the list
+- Crash and error log: every session writes to `%LOCALAPPDATA%\Mapeditor\protokoll` – `absturz.log` (start and end
+  of each session, the program location of a crash) and `fehler.log` (unexpected errors with details, which the
+  windowed EXE used to lose); the help explains what to attach to a bug report
+- Map like an editor: a right-click opens the commands for the spot under the mouse (point or segment, line, zone,
+  camera, corner, environment object or empty map; also with the Menu key), dragging with the right mouse button pans
+  the map (laptops without a middle button), and small − / Fit / + buttons sit in the bottom left corner. New menu
+  *Map* with all tools and their keys; the keys V, P, U, B, N and K now work anywhere in the window unless a text
+  field, list or table has the keyboard. The 3D view shows its controls in a hint line at the bottom (switched with
+  *Hint labels*)
+- *Look and identity*: a new properties category (preselected in the *Environment* workspace) holds the track name in
+  the game, the flag, the track surface and tyre marks of a game track, own ground and surroundings maps, landscape
+  and colour tone. They used to be in the build dialog; every change can now be undone, and the build dialog shows
+  them as one summary line with a *change …* link
+- Build dialog: AI driving data, race data and the shared base package moved under *Advanced build options*; one
+  main button per state (*Check and build*, after the build *Install and start*), everything else under *More*; the
+  instructions match the buttons; one accent colour (green) for the main action everywhere
+- First steps with only F1 25: *View example* opens the test track with the game world offset it was driven with, so
+  it checks without errors; when the track does not fit into the play area, the check list offers *Centre track in
+  the play area* (the offset the check suggests, undo with Ctrl+Z) and no longer repeats the same cause as a second
+  warning; *Tools → Set game world offset* has three number fields instead of a JSON list
+- Base package list: headings “From your F1 25 · no download” (first) and “Download”, tracks already extracted are
+  marked “ready”; the info line names what differs from the Portimão mod; choosing a game track as template suggests
+  the same track as base package
+- Empty project: the tabs below the map, *Check* and *Build* appear once the lap is closed; the toolbar shows *Close
+  lap* only while the lap is open (*Open lap* stays in the *Edit* menu); the start screen no longer cuts off two-line
+  descriptions on small screens
+- The interface says “base package” everywhere instead of “carrier” (German “Grundpaket”, Korean “기본 패키지”)
+- Small usability fixes: the filter of the check list says “All” again (it showed “Every”, in Korean “간격”); the
+  *Build* button and the quick start of the help describe the Swofty Launcher instead of the old Track Installer; the
+  build dialog separates the package size (“package about 0.45 GB”) from the space a build needs, and a failed build
+  without a reason no longer shows a German message; the carrier dialog grows with its text instead of squeezing it;
+  the right panel scrolls sideways in a narrow window instead of cutting text off; the suggested build name follows
+  this project's own builds, not the newest build of another project in a shared folder; tooltips no longer show a
+  command line or claim that everything stays Portimão with another base package
+- Checks: a spread closing error below 0.5 m is no longer reported, a larger one is a hint (IN-02); “more PVS cells
+  than any original” is a hint when the build narrows the corridor itself, a warning only when even 30 m is too many
+  (PV-01)
 
 ## 0.7.1
 

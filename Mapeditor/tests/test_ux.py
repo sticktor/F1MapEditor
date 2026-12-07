@@ -70,6 +70,53 @@ def test_welcome_example_opens_test_track(app):
         QTest.mouseClick(w.welcome.buttons["beispiel"], Qt.LeftButton)
         assert w.document.ml.get("art") == "segmente" and not w.welcome.isVisible()
         assert w.document.project.raw.get("name")
+        # UX E1 (2.12.2026): mit dem Versatz, mit dem die Teststrecke im Spiel lief, sonst scheitert sie an KO-02
+        assert w.document.project.manifest["versatz"] == [-591.0, 0.0, -473.0]
+    finally:
+        w.document.undo.setClean()
+        w.close()
+
+
+def test_welcome_panel_fits_its_wrapped_text_on_a_notebook(app):
+    """UX L4: bei 1366 × 728 waren zweizeilige Beschreibungen abgeschnitten (Höhe aus sizeHint ohne Umbruch)."""
+    from PySide6.QtWidgets import QLabel
+    w = MainWindow(Project(), auto_preview=False)
+    w.resize(1366, 728)
+    w.show()
+    QTest.qWait(50)
+    try:
+        assert w.welcome.isVisible() and not w.results.isVisible()           # E2: mehr Höhe für die Karte
+        labels = [l for l in w.welcome.findChildren(QLabel) if l.isVisible() and l.wordWrap()]
+        assert labels and all(l.heightForWidth(l.width()) <= l.height() + 2 for l in labels)
+        assert w.welcome.geometry().bottom() <= w.map.height()
+    finally:
+        w.document.undo.setClean()
+        w.close()
+
+
+def test_check_offers_to_centre_the_track(app, point_project):
+    """UX M7 (2.12.2026): KO-02 bringt den Versatz mit, ein Knopf übernimmt ihn (rückgängig machbar); der Dialog hat
+    drei Zahlenfelder statt einer JSON-Liste."""
+    w = MainWindow(point_project, auto_preview=False)
+    w.show()
+    try:
+        assert w.issue_fix_button.isHidden()
+        w.set_issues([{"id": "LAGE_AUSSERHALB_LOCH", "kurz": "KO-02", "level": "Fehler",
+                       "text": "Track extends beyond the hole of the outer terrain", "versatz_vorschlag": [-487.0, 0.0, -450.0]}])
+        assert not w.issue_fix_button.isHidden() and w.issue_fix_button.text() == "Strecke im Spielbereich zentrieren"
+        dialog, fields = w.shift_dialog()
+        assert [f.value() for f in fields] == [0.0, 0.0, 0.0]
+        vorschlag = [b for b in dialog.findChildren(type(w.issue_fix_button)) if "Vorschlag" in b.text()]
+        assert vorschlag
+        vorschlag[0].click()
+        assert [f.value() for f in fields] == [-487.0, 0.0, -450.0]
+        dialog.reject()
+        w.issue_fix_button.click()
+        assert w.document.project.manifest["versatz"] == [-487.0, 0.0, -450.0]
+        w.document.undo.undo()
+        assert w.document.project.manifest.get("versatz", [0, 0, 0]) in ([0, 0, 0], [0.0, 0.0, 0.0])
+        w.set_issues([])
+        assert w.issue_fix_button.isHidden()
     finally:
         w.document.undo.setClean()
         w.close()
@@ -130,22 +177,29 @@ def test_toolbar_grouping_and_help(journey):
 
 
 def test_close_lap_button_shows_the_next_step(app):
+    """Leiste: nur „Runde schließen“, solange die Runde offen ist; Öffnen nur im Menü (UX E4). Ohne geschlossene Runde
+    sind Prüfen und Bauen aus und der Bereich unter der Karte eingeklappt (UX E2, 2.12.2026)."""
     w = MainWindow(Project(), auto_preview=False)
     w.show()
     QApplication.processEvents()
-    button = w.toolbar.widgetForAction(w.close_action)
+    button = w.toolbar.widgetForAction(w.close_tool)
     assert button.isVisible() and button.objectName() == "runde"
-    assert not w.close_action.isEnabled() and "mindestens vier" in w.close_action.toolTip()
+    assert not w.close_tool.isEnabled() and "mindestens vier" in w.close_tool.toolTip()
+    assert not w.check_action.isEnabled() and not w.build_action.isEnabled() and not w.results.isVisible()
+    assert "Runde schließen" in w.build_action.toolTip()
     for x, z in [(0, 0), (100, 0), (100, 100), (0, 100)]:
         w.document.insert(x, z)
     QApplication.processEvents()
-    assert w.close_action.isEnabled() and w.close_action.text() == "Runde schließen" and button.property("offen") is True
-    w.close_action.trigger()
+    assert w.close_tool.isEnabled() and w.close_tool.text() == "Runde schließen" and button.property("offen") is True
+    w.close_tool.trigger()
     QApplication.processEvents()
-    assert w.document.project.closed and w.close_action.text() == "Runde öffnen" and button.property("offen") is False
-    w.close_action.trigger()
+    assert w.document.project.closed and w.close_action.text() == "Runde öffnen" and not button.isVisible()
+    assert w.check_action.isEnabled() and w.build_action.isEnabled() and w.results.isVisible()
+    assert "Swofty" in w.build_action.toolTip()
+    w.close_action.trigger()                               # Öffnen geht über das Menü Bearbeiten
     QApplication.processEvents()
-    assert not w.document.project.closed and w.close_action.isEnabled()
+    assert not w.document.project.closed and w.close_action.isEnabled() and button.isVisible()
+    assert not w.results.isVisible() and not w.build_action.isEnabled()
     w.document.undo.setClean()
     w.close()
 

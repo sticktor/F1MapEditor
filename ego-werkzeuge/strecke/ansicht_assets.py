@@ -89,7 +89,7 @@ class Traeger:
             name = next((n for n in self._zip.namelist() if n.lower().endswith('.erp') and '/' not in n.strip('/')),
                         None)
             if name is None:
-                raise AssetFehler('No ERP in the carrier package')
+                raise AssetFehler('No ERP in the base package')
             self.code = os.path.splitext(name)[0]
         else:
             self.code = os.path.splitext(os.path.basename(self.pfad))[0]
@@ -97,6 +97,17 @@ class Traeger:
         self.archiv = umgebung.traeger_oeffnen(self.pfad)
         self.index = g.RessourcenIndex()
         self.index.hinzufuegen(self.archiv)
+        from . import traegerprofil
+        try:
+            self.profil = traegerprofil.erkennen(self.archiv)
+        except ValueError:
+            self.profil = traegerprofil.PORTIMAO
+        # Spielträger: Texturen liegen im Spielordner (nur lesend), nicht im Paket
+        self._spiel_ordner = []
+        if self.profil.name != traegerprofil.PORTIMAO.name:
+            spiel = umgebung.spielordner_finden(None)
+            if spiel:
+                self._spiel_ordner = [os.path.join(spiel, '2025_asset_groups'), spiel]
 
     def schliessen(self):
         try:
@@ -119,7 +130,7 @@ class Traeger:
         if self._zip is not None:
             mitglied = self._mips.get(name) or next((v for k, v in self._mips.items() if k.endswith('_' + name)), None)
             if mitglied is None:
-                return None
+                return gx.extern_datei_finden(t, self._spiel_ordner) if self._spiel_ordner else None
             ziel = os.path.join(self.arbeit, 'mips', mitglied.rsplit('/', 1)[-1])
             if not os.path.exists(ziel):
                 os.makedirs(os.path.dirname(ziel), exist_ok=True)
@@ -233,6 +244,43 @@ def _tint(material: Optional[g.Material], name: Optional[str], faktor=(1.0, 1.0,
 
 
 # ------------------------------------------------------------------ A: Oberflächen
+def uv_profil(profil):
+    """Profil für die UV-Rechnung der Oberflächen (``spiel_geometrie.vorschau_netze``).
+
+    ``traegerprofil.aus_manifest`` kennt bei Spielträgern außer Silverstone nur Code, Feld und Texturmaße, keine
+    Materialien (die kommen erst mit dem Archiv). ``profil_setzen`` übernahm die leere Klassentabelle, die UV-Rechnung
+    brach mit ``KeyError 'asphalt'`` ab, *Game look* blieb auf jedem solchen Grundpaket leer (Trailer 7.12.2026,
+    Halo Dunes auf Catalunya). Für die UV zählen nur die Texturmaße; Klassen, Grund und Kunstrasen kommen dann von
+    Portimão (die Texturen je Klasse liefert ``oberflaechen_tabelle`` aus dem Archiv)."""
+    import dataclasses
+    from . import traegerprofil
+    if profil.klassen:
+        return profil
+    p = traegerprofil.PORTIMAO
+    return dataclasses.replace(profil, klassen=dict(p.klassen), grund=tuple(p.grund), kunstrasen=p.kunstrasen)
+
+
+def oberflaechen_tabelle(tr: Traeger) -> dict:
+    """``OBERFLAECHEN`` für den Träger: Portimão fest, Spielträger aus den Materialien des Profils (Albedo-Slot, UV-Faktor
+    aus ``me_baseMapUScale/VScale`` und Tönung nach Shader; Grasmaterialien wie Portimão, gleicher Shader)."""
+    if tr.profil.name == 'portimao':
+        return OBERFLAECHEN
+    erg = {}
+    for klasse, (por_mat, por_slot, por_uv, por_tint) in OBERFLAECHEN.items():
+        material = tr.profil.klassen.get(klasse, (por_mat,))[0]
+        m = tr.material(material)
+        shader = (m.shader if m else '').rsplit('/', 1)[-1]
+        k = m.konstanten() if m else {}
+        if shader.startswith(('ts_ribbon', 'ts_rumble', 'ts_painted_line')):
+            uv = (float(k.get('me_baseMapUScale', (1.0,))[0]), float(k.get('me_baseMapVScale', (1.0,))[0]))
+            erg[klasse] = (material, 'me_albedoMap', uv, 'me_baseMapTint' if shader.startswith('ts_ribbon') else None)
+        elif shader.startswith('terrain_single'):
+            erg[klasse] = (material, 'me_diffuseMap', (1.0, 1.0), 'me_diffuseTint')
+        else:
+            erg[klasse] = (material, por_slot, por_uv, por_tint)
+    return erg
+
+
 def oberflaechen_texturen(tr: Traeger, ordner: str, *, asphalt=None, kunstrasen='melbourne', biom='standard',
                           farbton='standard', spielordner=None, meldungen=None) -> dict:
     """{Klasse: {"png", "tint", "uv_faktor"}} plus ``_boden``; Texturen aus dem Träger, der Fahrbahnvorlage (Asphalt),
@@ -259,7 +307,7 @@ def oberflaechen_texturen(tr: Traeger, ordner: str, *, asphalt=None, kunstrasen=
             bilder[key] = pfad if os.path.exists(pfad) else ablegen(key, tr.bild(kennung) if kennung else None)
         return bilder[key]
 
-    for klasse, (material, slot, uv_f, tint_name) in OBERFLAECHEN.items():
+    for klasse, (material, slot, uv_f, tint_name) in oberflaechen_tabelle(tr).items():
         m = tr.material(material)
         erg[klasse] = {'png': aus_traeger(material, slot), 'tint': _tint(m, tint_name), 'uv_faktor': list(uv_f),
                        'material': material}
@@ -390,11 +438,21 @@ def aussengelaende(tr: Traeger, ordner: str, versatz, *, umgebung_daten=None, we
     from PIL import Image
     os.makedirs(ordner, exist_ok=True)
     v = np.asarray(versatz, np.float64)
-    if umgebung_daten and (umgebung_daten.get('gelaende') or {}).get('berge'):
+    spieltraeger = tr.profil.name != 'portimao'
+    if umgebung_daten and (umgebung_daten.get('gelaende') or {}).get('berge') and not spieltraeger:
         umgebung.berge_einsetzen(tr.archiv, umgebung_daten, versatz=tuple(v))
-    netze = wk.aussen_netze(tr.archiv)
+    if spieltraeger:      # Anschlussgelände der Spielstrecke (Silverstone: mid_terrain) mit ihrem Luftbild
+        from ego import grafik_terrain as gtr
+        res = tr.archiv.find(tr.profil.aussen) if tr.profil.aussen else None
+        netze = {}
+        if res is not None:   # ohne Anschlussgelände (Abu Dhabi, Baku …): nur das Feld
+            t_aussen = g.Terrain.aus_bytes(res.data())
+            netze = {t_aussen.materialien[n.material].rsplit('/', 1)[-1]: n
+                     for n in gtr.terrain_lesen(tr.archiv, tr.profil.aussen)}
+    else:
+        netze = wk.aussen_netze(tr.archiv)
     bilder = {}
-    if weltkarten:
+    if weltkarten and not spieltraeger:
         f = np.array(wk.FARBTOENE.get(farbton, (1.0, 1.0, 1.0)))
         farben = tuple(np.clip(c * f, 0, 255) for c in wk.AUSSEN_FARBEN.get(biom, wk.AUSSEN_FARBEN['standard']))
         for material, (rgb, loch, _h, _k) in wk.aussen_bilder(netze, farben, groesse).items():
@@ -406,6 +464,8 @@ def aussengelaende(tr: Traeger, ordner: str, versatz, *, umgebung_daten=None, we
         if bild is None:
             m = tr.material(material)
             slot = AUSSEN_LUFTBILD.get(material, 'me_diffuseMap')
+            if m is not None and slot not in m.texturen():
+                slot = next((x for x in ('me_diffuseMap', 'me_diffuse2Map', 'me_macroMap') if x in m.texturen()), slot)
             kennung = (m.texturen() if m else {}).get(slot)
             bild = tr.bild(kennung, 2048) if kennung else None
             tint = _tint(m, 'me_diffuse2Tint' if slot == 'me_diffuse2Map' else 'me_diffuseTint')
@@ -419,7 +479,11 @@ def aussengelaende(tr: Traeger, ordner: str, versatz, *, umgebung_daten=None, we
         npz = _netz_speichern(os.path.join(ordner, 'aussen_%s.npz' % material.split('.')[0]), p, nor, n.uvs,
                               n.dreiecke)
         erg['netze'].append({'npz': npz, 'png': png, 'tint': tint, 'material': material})
-    loch = sg.loch_lesen(tr.archiv)
+    if spieltraeger and not netze:          # ohne Anschlussgelände: Feld des Profils
+        x0, z0, kante = tr.profil.loch
+        loch = dict(x0=x0, z0=z0, kante=kante, rand=np.zeros((0, 3)))
+    else:
+        loch = sg.loch_lesen(tr.archiv, tr.profil.aussen)
     rand = np.asarray(loch['rand'], np.float64).reshape(-1, 3) - v
     rand_npz = os.path.join(ordner, 'lochrand.npz')
     np.savez(rand_npz, rand=rand.astype(np.float32))
@@ -447,7 +511,8 @@ def _welt_instanzen(tr, logik, reste, boxen_korrektur, raster, protokoll):
     from ego import pkg
     from . import spiel_reste, spiel_welt
     a = tr.archiv
-    zustand = spiel_welt.TraegerZustand.erfassen(a)
+    zustand = spiel_welt.TraegerZustand.erfassen(a, tr.profil.code)
+    zustand.profil = tr.profil
     zustand.raster = raster or None
     if logik.get('bremsmarker'):
         spiel_welt.bremsmarker_setzen(a, zustand, logik['bremsmarker'])
@@ -465,8 +530,9 @@ def _welt_instanzen(tr, logik, reste, boxen_korrektur, raster, protokoll):
     if reste:
         spiel_reste.reste_anpassen(a, zustand, lg, prot)
     erg = []
+    doppelt = set(tr.profil.sponsorenebenen[1:])   # Sponsorenebenen je Spielmodus liegen deckungsgleich übereinander
     for kurz, r in spiel_welt.layer_ressourcen(a, zustand.code).items():
-        if kurz in WELT_EBENEN_AUS or (kurz.startswith('objects_garages') and kurz not in WELT_GARAGEN):
+        if kurz in WELT_EBENEN_AUS or kurz in doppelt or (kurz.startswith('objects_garages') and kurz not in WELT_GARAGEN):
             continue
         p = pkg.lesen(r.fragments[0].read())
         for i in p.instanzen():
@@ -630,6 +696,15 @@ def vorbereiten(traeger, szene_npz: str, cache: str, *, welt_json: Optional[str]
     Ladezeit (3d_ladeperformance.md): Zwischenspeicher-Treffer ohne den Träger zu öffnen; fehlende Teile (Texturen,
     Außengelände, Welt) laufen gleichzeitig in Arbeitsprozessen (``ego.parallel``, ``EGO_PROZESSE=1`` = nacheinander)."""
     from ego import parallel
+    from . import traegerprofil
+    try:
+        with zipfile.ZipFile(traeger) as z:
+            manifest = json.loads(z.read('manifest.json').decode('utf-8-sig'))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        manifest = {}
+    profil = traegerprofil.aus_manifest(manifest)
+    # Spielträger (1.12.2026): Projekt liegt wie im Bau um den Versatzausgleich verschoben im Feld des Trägers
+    versatz = tuple(float(x) + d for x, d in zip(versatz, traegerprofil.versatz_ausgleich(manifest)))
     bauen = bauen or {}
     meldungen = []
     stand = _datei_stand(traeger)
@@ -676,10 +751,16 @@ def vorbereiten(traeger, szene_npz: str, cache: str, *, welt_json: Optional[str]
             meldungen.extend(mel)
     if 'oberflaechen' in teile:
         ordner = os.path.join(cache, 'uv_' + _schluessel('uv', _datei_stand(szene_npz), param.get('geometrie'),
-                                                          param.get('randstein'), param.get('fahrbahn')))
+                                                          param.get('randstein'), param.get('fahrbahn'), profil.name))
         netze = _info_lesen(ordner)
         if netze is None:
-            netze = oberflaechen_netze(szene_npz, param, ordner)
+            from . import spiel_geometrie as sg
+            vorher = sg.PROFIL
+            sg.profil_setzen(uv_profil(profil))   # Texturmaße (Randstein-Atlas …) des Trägers für die UV
+            try:
+                netze = oberflaechen_netze(szene_npz, param, ordner)
+            finally:
+                sg.profil_setzen(vorher or traegerprofil.PORTIMAO)
             _info_schreiben(ordner, netze)
         tex = fertig.get('tex') or {}
         erg['oberflaechen'] = {kl: dict(tex.get(kl) or {}, npz=p) for kl, p in netze.items()}

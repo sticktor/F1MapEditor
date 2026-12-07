@@ -35,9 +35,9 @@ Die Oberfläche gibt es auf Deutsch und Englisch.
 | Spiel | [F1 25 bei Steam](https://store.steampowered.com/app/3059520/F1_25/) | Wird nur gelesen, nötig für Katalog und Bau |
 | Installer, einer von beiden | **[Swofty Launcher](https://f1.swofty.net/) (empfohlen)** | Baut ein Addon: eigener Streckenname im Menü, keine Grenze durch Installer-Plätze, Installieren und Starten aus dem Editor, Absturzauswertung nach jeder Sitzung. Gespielt wird offline und ohne EA AntiCheat |
 | | [EGO GameDatabases Editor](https://apps.sztefek.eu/app/ego-gamedatabases-editor) | Version 1.6.0 oder neuer, um eine Strecke zu installieren und einmal zu aktivieren |
-| Träger-Paket | [Algarve International Circuit (Portimao) for F1 25](https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/) | `portimao.zip`, **Version 1.0.0 oder 1.0.2** (1.0.2 ist der aktuelle Download, 1.0.0 steht im [Reiter „History“](https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/history) der Modseite). **Nicht enthalten**. Der Bau nutzt sie als Grundlage, du wählst sie im Baudialog. Nicht entpacken |
+| Grundpaket (optional) | [Algarve International Circuit (Portimao) for F1 25](https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/) | `portimao.zip`, **Version 1.0.0 oder 1.0.2** (1.0.2 ist der aktuelle Download, 1.0.0 steht im [Reiter „History“](https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/history) der Modseite). **Nicht enthalten**. Optional: ohne sie erzeugt der Editor das Grundpaket aus einer Strecke deines eigenen F1 25 (*Werkzeuge → Grundpaket einrichten …*, jede Kalenderstrecke außer Monaco). Das Grundpaket wählst du im Baudialog. Die Mod nicht entpacken |
 
-Zeichnen und Prüfen geht ohne das Spiel. Nur zum Bauen brauchst du Spiel und Träger-Paket.
+Zeichnen und Prüfen geht ohne das Spiel. Nur zum Bauen brauchst du das Spiel.
 
 Installer und Portimão-Mod sind Community-Projekte anderer Autoren, Bedingungen und Neuerungen stehen auf deren Seiten.
 Version 1.0.0 der Mod kann mit AMD-Grafikkarten abstürzen, die Version 1.0.2 behebt das. Strecken, die Mapeditor auf 1.0.2 baut, sind im Zeitfahren und im Grand Prix mit KI-Boxenstopps getestet; ob sie auf AMD-Karten laufen, ist nicht getestet.
@@ -51,8 +51,10 @@ Version 1.0.0 der Mod kann mit AMD-Grafikkarten abstürzen, die Version 1.0.2 be
 
 ## Bekannte Grenzen
 
+- Monaco geht als Verlauf (*Neu aus Vorlage → Spielstrecke aus F1 25*), nicht als Grundpaket: Die Stadt steigt bis an die Leitplanken den Hang hinauf, für eine neue Strecke ist kein Platz. Es wird nicht als Grundpaket angeboten; der Verlauf wird in Silverstone gebaut.
+- Brücken (ein Verlauf, der sich selbst kreuzt, wie die Acht von Suzuka) sind im Zeitfahren mit fahrender KI getestet; selbst fahren und Rennen mit vollem Feld sind noch nicht getestet.
 - Boxengasse links der Strecke ist über den Swofty Launcher getestet, noch nicht über den EGO-Installer.
-- Licht und Garagen-Lichtkarten stammen von der Trägerstrecke.
+- Licht und Garagen-Lichtkarten stammen von der Strecke des Grundpakets.
 - Sehr lange Strecken funktionieren, überschreiten aber die Größen aller Originale; die Prüfung zeigt dann Warnungen.
 - Am besten getestet sind Zeitfahren und Grand Prix, andere Modi weniger.
 - Swofty Launcher: Nach dem Entfernen eines Strecken-Addons einen neuen Grand Prix starten, nicht „Fortsetzen“. Ein Spielstand auf einer fehlenden Strecke lässt das Spiel abstürzen.

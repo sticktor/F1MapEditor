@@ -213,7 +213,11 @@ class Schreiber:
                 if linien:
                     vorhanden = {int(l.get('id')) for l in linien}
                     if not ids <= vorhanden:
-                        raise ValueError('Brake IDs are missing in %s/%s' % (r.identifier, gruppe.name))
+                        if '/tracks/portimao/' in r.identifier:
+                            raise ValueError('Brake IDs are missing in %s/%s' % (r.identifier, gruppe.name))
+                        # Spielträger (Madrid, 1.12.2026): einzelne Sätze ohne alle IDs; nur vermerken
+                        self.bremswarnungen = getattr(self, 'bremswarnungen', []) + [
+                            '%s/%s: %d IDs fehlen' % (r.identifier, gruppe.name, len(ids - vorhanden))]
                     self.bremspruefung.append((r.identifier, gruppe.name, len(vorhanden)))
         if not self.bremsressourcen:
             raise ValueError('No AIBrakeSettings in the template')

@@ -239,7 +239,10 @@ def _bremsen(daten, gates, linien, splines, profil, modus, pit_limit, tempo=None
             raise ValueError('Duplicate brake ID in tyre group')
         # Vorlagenmodus erfindet keine Kalibrierung für neue IDs.
         if modus == 'vorlage' and set(ids) != set(lookup):
-            raise ValueError('Brake ID sets differ; profile mode or consistent logic needed')
+            # Spielträger mit unvollständigen Reifengruppen (Madrid, 1.12.2026): fehlende IDs bekommen wie im
+            # Profilmodus nur das Parametergerüst mit neutralen Modifikatoren; überzählige entfallen
+            bericht.append({'gruppe': gruppe.name, 'ids_ergaenzt': sorted(set(ids) - set(lookup)),
+                            'ids_entfallen': sorted(set(lookup) - set(ids))})
         neu = []
         for linie in linien:
             nummer = int(linie['id'])

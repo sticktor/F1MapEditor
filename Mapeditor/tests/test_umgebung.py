@@ -272,7 +272,9 @@ def test_katalogliste_suche_kategorie_und_modelleigenschaften(env_window, monkey
     assert set(names()) == {BAUM, BAUM_B}
     choose_model(w, BAUM)
     text = panel.details.text()
-    assert "st_oak_a_05" in text and "9,0 × 9,0 × 14,0 m" in text and "schon im Trägerpaket" in text
+    assert "Oak A 05" in text and "9,0 × 9,0 × 14,0 m" in text and "schon im Grundpaket" in text   # UX T12: lesbar
+    assert "Aus den Spieldateien (Bahrain)" in text and "bahrain_common.erp" not in text
+    assert panel.details.toolTip().startswith("st_oak_a_05\n") and "bahrain_common.erp" in panel.details.toolTip()
     # Vorschaubild: gleiche Anfrage wird beim Wählen gestellt
     anfragen = []
     panel.preview_requested.connect(anfragen.append)
@@ -503,7 +505,7 @@ def test_umgebungsmeldungen_in_der_pruefliste_und_sprung_zum_objekt(env_window, 
     wait_until(lambda: w.env_check_job is None and w.env_issues)
     texte = [w.issues.item(i).text() for i in range(w.issues.count())]
     zeile = next(i for i, t in enumerate(texte) if "UM-04" in t)
-    assert "Objekt o2" in texte[zeile] and texte[zeile].startswith("Warnung")
+    assert "Objekt o2" in texte[zeile] and texte[zeile].startswith("▲")                # UX M3: Symbol statt Wort
     w.document.env_select({"o1"})
     w.map.centerOn(0, 0)
     item = w.issues.item(zeile)
@@ -530,7 +532,7 @@ def test_kaputte_umgebungsdatei_ist_ein_fehler_und_nur_lesend(tmp_path, app, poi
     w.show()
     w.set_env_catalog(KATALOG)
     w.render_issues()
-    assert any("UM-01" in w.issues.item(i).text() and w.issues.item(i).text().startswith("Fehler") for i in range(w.issues.count()))
+    assert any("UM-01" in w.issues.item(i).text() and w.issues.item(i).text().startswith("✖") for i in range(w.issues.count()))
     assert not w.document.env_editable
     w.document.env_place(BAUM, 1, 1)
     assert w.document.env_objects == []                                              # nichts geschrieben

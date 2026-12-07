@@ -85,7 +85,7 @@ def test_issue_list_sorted_by_severity_then_station(app):
             {"id": "D", "kurz": "W-1", "level": "Warnung", "text": "w1", "ort": {"station_m": 20.0}},
             {"id": "E", "kurz": "W-0", "level": "Warnung", "text": "w0"},
         ])
-        order = [w.issues.item(i).text().split(" · ")[1] for i in range(w.issues.count())]
+        order = [w.issues.item(i).text().rsplit("·", 1)[1].strip() for i in range(w.issues.count())]   # Regel am Ende
         assert order == ["F-1", "W-0", "W-1", "W-2", "H-1"]
         assert issue_order({"level": "Nicht geprüft"})[0] == 3
     finally:

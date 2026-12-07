@@ -446,6 +446,20 @@ def standard_traeger() -> Optional[str]:
     return p if os.path.exists(p) else None
 
 
+def katalog_dateien(tracks: str) -> List[str]:
+    """ERPs der Spielstrecken unter ``tracks``. Nur Ordner der Spielstrecken (``streckencode.SPIELSTRECKEN``) und
+    gemeinsame Dateien direkt im Ordner (``common_all_tracks.erp``): Während einer Swofty-Sitzung liegen dort auch die
+    Strecken der Addons, deren Ressourcen schon auf ihren Code umgeschrieben sind und nach der Sitzung wieder
+    verschwinden (Trailer-Bau 5.12.2026: Tribünen aus ``forest_ridge``, „Mip file is missing“)."""
+    from .streckencode import SPIELSTRECKEN
+    erg = []
+    for f in sorted(glob.glob(os.path.join(tracks, "**", "*.erp"), recursive=True)):
+        teile = os.path.relpath(f, tracks).replace("\\", "/").split("/")
+        if len(teile) == 1 or teile[0] in SPIELSTRECKEN:
+            erg.append(f)
+    return erg
+
+
 def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protokoll=None) -> dict:
     """Kulissenmodelle aller Spielstrecken (Vertrag Abschnitt 2).
 
@@ -463,7 +477,7 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
     if traeger == "standard":
         traeger = standard_traeger()
     tracks = os.path.join(so, TRACKS_REL)
-    dateien = sorted(glob.glob(os.path.join(tracks, "**", "*.erp"), recursive=True))
+    dateien = katalog_dateien(tracks)
     stempel = {"spiel": _stempel(dateien), "traeger": _traeger_stempel(traeger)}
     cache = cache or katalog_pfad()
     if not neu and os.path.exists(cache):
@@ -556,7 +570,7 @@ def quelle_pfad(eintrag: dict, katalog_daten: dict) -> str:
     """Absoluter Pfad der Quell-ERP eines Katalogeintrags (``traeger`` = Träger aus dem Katalog)."""
     if eintrag["quelle"] == "traeger":
         if not katalog_daten.get("traeger"):
-            raise UmgebungFehler("Catalogue has no carrier, model %s only exists in the carrier" % eintrag["modell"])
+            raise UmgebungFehler("Catalogue has no base package, model %s only exists in the base package" % eintrag["modell"])
         return katalog_daten["traeger"]
     return os.path.join(katalog_daten["spielordner"], "2025_asset_groups", "environment_package",
                         *eintrag["quelle"].split("/"))
@@ -850,7 +864,7 @@ def eigene_einsetzen(archiv, namen, projekt, code="portimao", cache="standard", 
             um = em.umsetzen(basis, em.eintrag(tabelle, n), vorlage, code=code, cache=cache)
             vorhanden = [r for r in um.ressourcen if archiv.find(r.kennung) is not None]
             if vorhanden:
-                raise UmgebungFehler("Own model %s%s: identifier already exists in the carrier: %s" % (
+                raise UmgebungFehler("Own model %s%s: identifier already exists in the base package: %s" % (
                     em.PRAEFIX, n, vorhanden[0].kennung))
             modell_import.in_archiv(archiv, um.ressourcen)
             kennungen[n] = um.modell
@@ -1037,7 +1051,7 @@ def _layer(archiv, kurz, code):
     for name in (kurz,) + LAYER_ALIAS.get(kurz, ()):
         if name in vorhanden:
             return vorhanden[name], name
-    raise UmgebungFehler("Carrier has no layer %s" % kurz)
+    raise UmgebungFehler("Base package has no layer %s" % kurz)
 
 
 def _text_setzen(p, block, pfad, text):
@@ -1439,7 +1453,7 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
             index = {}
     unbekannt =[m for m in fehlen if m not in index]
     if unbekannt:
-        raise UmgebungFehler("Models neither in the carrier nor in the catalogue: %s" % ", ".join(unbekannt[:5]))
+        raise UmgebungFehler("Models neither in the base package nor in the catalogue: %s" % ", ".join(unbekannt[:5]))
     # --- fehlende Modelle samt Abhängigkeiten kopieren (je Quell-ERP ein Index)
     je_quelle: Dict[str, List[str]] = {}
     for m in fehlen:
@@ -1559,7 +1573,7 @@ def berge_einsetzen(archiv, daten, versatz=None, protokoll=None) -> dict:
     liste = [(f["id"], f["x"] + v[0], f["z"] + v[2], f["radius_m"], f["hoehe_m"]) for f in berge]
     kandidaten = [x for x in archiv if x.resource_type == "TerrainRes" and "outer_terrain" in x.identifier]
     if not kandidaten:
-        raise UmgebungFehler("Outer terrain (TerrainRes *outer_terrain*) is missing in the carrier")
+        raise UmgebungFehler("Outer terrain (TerrainRes *outer_terrain*) is missing in the base package")
     r = kandidaten[0]
 
     def gewicht(p):

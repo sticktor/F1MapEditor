@@ -12,7 +12,7 @@ import time
 import numpy as np
 
 from ego import spielpfade
-from . import definition, mittellinie, querprofil, rennlinie, geometrie, logik
+from . import definition, mittellinie, querprofil, rennlinie, geometrie, logik, kreuzung
 
 
 def ausgabe_pruefen(ordner, quellen=()):
@@ -36,11 +36,24 @@ def berechnen(defn):
     beginn = time.perf_counter()
     ml = mittellinie.Mittellinie(defn)
     pruefung = mittellinie.raender_pruefen(ml)
+    kreuzungen = []
     if not pruefung['ok']:
-        raise ValueError('Track edges folded or intersecting: %s' % pruefung)
+        # Brücken (B1, docs/bruecken.md): Randschnitte einer Kreuzung der Mittellinie sind erlaubt, wenn der obere
+        # Ast hoch genug liegt; alle anderen Schnitte und Faltungen lehnt der Generator weiter ab
+        kreuzungen = kreuzung.kreuzungen(ml, defn.param)
+        rest = kreuzung.schnitte_ohne_kreuzung(pruefung, kreuzungen, ml.laenge)
+        if pruefung['faltungen_links'] or pruefung['faltungen_rechts'] or rest:
+            raise ValueError('Track edges folded or intersecting: %s' % dict(pruefung, schnitte=rest))
+        for k in kreuzungen:
+            if not k['ok']:
+                raise ValueError('Crossing at %.0f m: the upper track is only %.1f m above the lower one '
+                                 '(a bridge needs %.1f m)' % (k['s_unten'], k['hoehenabstand_m'], k['noetig_m']))
     pk = defn.param['kurven']
     kurven = mittellinie.kurven_finden(ml, pk['kruemmung_schwelle'],pk['mindestwinkel_grad'],pk['zusammenfassen_m'])
     qp = querprofil.querprofil_berechnen(ml,defn.param,kurven)
+    if kreuzungen:                               # Zonen mit dem berechneten Seitenraum
+        kreuzungen = kreuzung.kreuzungen(ml, defn.param, qp)
+        kreuzung.konflikte_setzen(kreuzungen, ml, qp, defn.param)
     from . import poller as _poller
     poller_liste = _poller.berechnen(ml, qp, kurven, defn.param)      # I8-12: Eckpoller je Kurve (kurven.einzeln)
     # I8-6: mit ideallinie.randstein_nutzen rechnet die Ideallinie mit um den Randsteinanteil breiteren Rändern
@@ -48,9 +61,15 @@ def berechnen(defn):
         rennlinie.mit_randstein(ml, qp, defn.param['ideallinie'].get('randstein_nutzen', 0.0)), defn.param)
     # Querprofil (Randsteine, Kiesbetten) bleibt bei den erkannten Kurven; nur die Logik bekommt die geteilten (Issue 5)
     kurven = mittellinie.kurven_teilen(ml, kurven, pk.get('teilen_ab_grad'))
-    daten = logik.logik_berechnen(ml,qp,rl,defn.param,kurven)
+    daten = logik.logik_berechnen(ml,qp,rl,defn.param,kurven,kreuzungen=kreuzungen)
     if poller_liste:
         daten['poller'] = poller_liste
+    from . import barrieren as _barrieren
+    barrieren_liste = _barrieren.berechnen(ml, qp, defn.param)       # I8-15: Modellreihen statt Mauer
+    if barrieren_liste:
+        daten['barrieren'] = barrieren_liste
+    if kreuzungen:
+        daten['kreuzungen'] = kreuzungen
     pit_markings = (daten.get('boxengasse') or {}).get('markierungen')
     netz = geometrie.netz_erzeugen(ml, qp, defn.param, pit_markings)
     bericht = {'name': defn.name, 'laenge_m': ml.laenge, 'kurven': len(kurven),

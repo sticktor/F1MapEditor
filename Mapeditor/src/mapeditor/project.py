@@ -35,11 +35,24 @@ def encoded(data):
     return (json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode("utf-8")
 
 
+#: Merkstelle im Manifest: Startplätze folgen dem Raster (24/26). Alte Projekte speicherten „anzahl: 22“ aus der
+#: Beispielvorlage; sie werden beim ersten Öffnen einmal umgestellt (Nutzer 3.12.2026). Eine danach bewusst gesetzte
+#: Zahl bleibt, weil die Merkstelle dann im Manifest steht.
+GRID_MARK = "startplaetze_nach_raster"
+OLD_GRID_COUNT = 22
+#: Anteil der Randsteinbreite, den Ideallinie und KI neuer Projekte nutzen (Issue #8, I8-6: die Spielstrecken lassen
+#: die KI auf den Randstein, mit 0,5 im Spiel getestet 29.11.2026; 1,0 wurde rechnerisch wieder langsamer).
+#: Ältere Projekte ohne Wert behalten 0 (Werkzeugkasten-Vorgabe, Bauten bitgleich).
+KI_RANDSTEIN_NEU = 0.5
+
+
 class Project:
     def __init__(self, raw=None, manifest=None, folder=None, source=None):
         self.raw = copy.deepcopy(raw if raw is not None else {
             "name": tr("New track"), "mittellinie": {"art": "kontrollpunkte", "punkte": [],
-                                                     "hoehe_monoton": True}})   # formtreue Höhe (I8-7)
+                                                     "hoehe_monoton": True},   # formtreue Höhe (I8-7)
+            "boxengasse": {"aktiv": True},   # UX E11: jedes Grundpaket braucht eine Boxengasse (sonst BO-00)
+            "ideallinie": {"randstein_nutzen": KI_RANDSTEIN_NEU}})
         self.manifest = copy.deepcopy(manifest if manifest is not None else {
             "schema": 1, "definition": "definition.json", "runde_geschlossen": False,
             "thema": "dunkel", "versatz": [0, 0, 0]})
@@ -62,6 +75,22 @@ class Project:
         # im Manifest unter ``bildvorlage`` (Teil des Rückgängig-Verlaufs), die Bytes nicht.
         self.bildvorlage_daten = None
         self._load_bildvorlage()
+        self.grid_migrated = self._migrate_grid()
+
+    def _migrate_grid(self):
+        """Gespeichertes Projekt ohne Merkstelle mit ``startaufstellung.anzahl`` 22: Zahl entfernen, die Plätze folgen
+        dann dem Raster des Baus. Neue Entwürfe und einzeln geöffnete Definitionen (Beispiele) bleiben, wie sie sind,
+        und bekommen nur die Merkstelle. Gibt True zurück, wenn umgestellt wurde (Projekt dann ungespeichert)."""
+        if self.readonly or GRID_MARK in self.manifest:
+            return False
+        umgestellt = False
+        aufstellung = self.raw.get("startaufstellung")
+        if (self.folder is not None and isinstance(aufstellung, dict)
+                and aufstellung.get("anzahl") == OLD_GRID_COUNT and not isinstance(aufstellung.get("anzahl"), bool)):
+            del aufstellung["anzahl"]
+            umgestellt = True
+        self.manifest[GRID_MARK] = True
+        return umgestellt
 
     def bildvorlage_path(self, folder=None):
         """Pfad des Bilds der Bildvorlage im Projektordner oder None (keine Vorlage oder ungültiger Name)."""

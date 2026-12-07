@@ -28,8 +28,9 @@ KOPIEREN = [("strecke", ["*.py", "beispiele/*.json", "fahrzeuge/*.json", "daten/
                           "daten/vorschau/asphalt/*.png", "daten/vorschau/skid/*.png"]), ("ego", ["*.py"]),
             (".", ["neue_strecke_tool.py", "paket_tool.py", "erp_tool.py", "strecke_tool.py", "injektor_tool.py"])]
 MAX_DATEI = 1_000_000  # Sicherung: nichts über 1 MB (keine ERPs/Pakete)
-#: zurückgehalten (Entscheidung 27.11.2026): experimentell, im Editor und CLI nicht erreichbar, bleibt nur im Arbeitsstand
-ZURUECKHALTEN = {"strecke/spieltraeger.py"}
+#: zurückgehalten: nichts mehr. ``strecke/spieltraeger.py`` (Träger aus dem eigenen Spiel) war vom 27.11. bis 1.12.2026
+#: zurückgehalten und ist seit dem Grundpaket-Wahl-Ausbau freigegeben (Nutzer 1.12.2026)
+ZURUECKHALTEN = set()
 
 
 def version():

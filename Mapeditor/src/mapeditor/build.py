@@ -1,6 +1,7 @@
 """Bauen/Paket und dauerhaftes Spieltest-Protokoll; keine Generatorlogik."""
 
 import copy
+import html
 from datetime import datetime
 import json
 import os
@@ -15,16 +16,20 @@ from PySide6.QtCore import QElapsedTimer, QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QGridLayout, QScrollArea, QSizePolicy, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget,
+    QSplitter, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .adapter import (BUILD_PVS, TRACK_CODES, BuildJob, ProcessJob, build_command, swofty_auswerten,
                       swofty_ids_aus_liste, swofty_installieren, swofty_liste_befehl, swofty_programm, swofty_traeger_ids, swofty_traeger_plan, swofty_starten, check_key, default_carrier,
-                      game_status_command, injector_command, parse_game_status, toolkit_path, worker_command)
+                      game_status_command, generator_raw, injector_command, parse_game_status, tool_command, toolkit_path,
+                      worker_command)
 from .i18n import N_, meldung, tr, trn
 from .paths import writable_path
-from .ux import zahl
+from . import traeger
+from .traeger_ui import BaseChoice
+from .aussehen_ui import flag_path, look_summary, look_values, template_key
+from .ux import PRIMARY_BUTTON_STYLE, help_key, zahl
 
 #: Werte im Spieltest-Protokoll (gespeichert deutsch, angezeigt übersetzt)
 PLAYTEST_STATES = [N_("offen"), N_("ok"), N_("Absturz"), N_("Problem")]
@@ -36,6 +41,7 @@ GOOD_BUILDS = {"ok", "mit_traegerabweichung"}
 #: Alte gespeicherte Skid-Schlüssel → Katalogschlüssel (fahrbahn.json).
 #: Zustände der Statuskarte: Kennung → (Text, Farbe, Symbol)
 BUILD_STATES_UI = {"ready": (N_("Ready"), "#5BD08A", "●"), "checking": (N_("Checking"), "#D6A94A", "◐"),
+                   "preparing": (N_("Preparing"), "#5AA9E6", "◐"),
                    "building": (N_("Building"), "#5AA9E6", "◐"), "working": (N_("Working"), "#5AA9E6", "◐"),
                    "done": (N_("Done"), "#5BD08A", "✔"), "error": (N_("Failed"), "#F07878", "✖"),
                    "cancelled": (N_("Cancelled"), "#9AA3AD", "○")}
@@ -101,13 +107,14 @@ def check_space(work, packages):
 
 
 def space_text(work, packages):
-    """„Bedarf etwa 4,0 GB · frei 130 GB auf G:“ (je Datenträger)."""
+    """„Der Bau braucht bis zu 4,0 GB (samt Zwischendateien) · frei 130 GB auf G:“ (je Datenträger; UX B8: getrennt
+    von der Paketgröße der Kopfzeile)."""
     try:
         parts = []
         for path, required in space_needs(work, packages):
             free = shutil.disk_usage(path).free
             drive = path.anchor.rstrip("\\/") or str(path)
-            parts.append(tr("Needs about {required} · free {free} on {drive}", required=zahl(required / 1000000000.0, 1, 'GB'), free=zahl(free / 1000000000.0, 0 if free >= 10000000000.0 else 1, 'GB'), drive=drive) + (tr(" – not enough!") if free < required else ""))
+            parts.append(tr("Building needs up to {required} (temporary files included) · free {free} on {drive}", required=zahl(required / 1000000000.0, 1, 'GB'), free=zahl(free / 1000000000.0, 0 if free >= 10000000000.0 else 1, 'GB'), drive=drive) + (tr(" – not enough!") if free < required else ""))
         return " · ".join(parts)
     except (OSError, ValueError) as error:
         return tr("Storage cannot be checked: {error}", error=error)
@@ -130,8 +137,11 @@ def _taken(name, output, packages):
 
 def next_build_name(project, output, packages):
     """Fortlaufender Bauname: letzter nummerierter Bau des Projekts + 1 (``testedit10_tafeln50`` → ``testedit11``),
-    sonst Projektordnername + 1. Zeitstempel-Namen (``bau_20261025_…``) zählen nicht."""
-    known = [entry.get("name", "") for entry in project.playtests]
+    sonst Projektordnername + 1. Zeitstempel-Namen (``bau_20261025_…``) zählen nicht. Den Präfix bestimmen nur die
+    eigenen Bauten (Spieltest-Protokoll), Bau- und Paketordner zählen nur für die Nummer: Liegen dort Bauten anderer
+    Projekte, hieß der Vorschlag sonst nach ihnen („boxe_i9“ für Feature GP, UX B4/B11, 2.12.2026)."""
+    own = [entry.get("name", "") for entry in project.playtests]
+    known = list(own)
     for folder, pattern in ((Path(output), "*"), (Path(packages), "*.zip")):
         try:
             entries = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime)
@@ -139,7 +149,7 @@ def next_build_name(project, output, packages):
             entries = []
         known += [p.stem if p.suffix == ".zip" else p.name for p in entries if p.is_dir() or p.suffix == ".zip"]
     prefix, number = None, 0
-    for name in known:                                  # jüngster nummerierter Name bestimmt den Präfix
+    for name in own:                                    # jüngster eigener nummerierter Bau bestimmt den Präfix
         match = NAME_NUMBER.match(name)
         if match:
             prefix = match.group(1)
@@ -203,6 +213,7 @@ EGO_DEPRECATED = N_("Building for the EGO GameDatabases Editor / Track Installer
 class BuildDialog(QDialog):
     def __init__(self, main):
         super().__init__(main)
+        help_key(self, "build")                # F1: Hilfe an dieser Stelle (UX H5, Paket 8)
         self.main = main
         self.project = main.document.project
         self.job = None
@@ -221,9 +232,7 @@ class BuildDialog(QDialog):
         self.tick = QTimer(self)
         self.tick.setInterval(1000)
         self.tick.timeout.connect(self._show_elapsed)
-        self.setStyleSheet('QPushButton[primary="true"] {background: #2F7DD1; color: white; font-weight: 600; '
-                           'padding: 5px 16px; border-radius: 4px;} '
-                           'QPushButton[primary="true"]:disabled {background: #55657a; color: #cfd6de;}')
+        self.setStyleSheet(PRIMARY_BUTTON_STYLE)          # eine Akzentfarbe im ganzen Programm (UX B3)
         self.resize(900, 520)
         outer = QVBoxLayout(self)
         self.scroll = QScrollArea()
@@ -242,12 +251,12 @@ class BuildDialog(QDialog):
         self.carrier_banner = QFrame()                  # Träger fehlt: gleich beim Öffnen sagen, nicht erst beim Bauen
         self.carrier_banner.setStyleSheet("QFrame {border: 1px solid #D6A94A; border-radius: 4px;}")
         banner = QHBoxLayout(self.carrier_banner)
-        banner_text = QLabel(tr("The carrier package (Portimão mod) is missing. Builds need it."))
+        banner_text = QLabel(tr("The base package is missing. Builds need one: a track from your own F1 25 (no download) or the Portimão mod."))
         banner_text.setStyleSheet("border: none;")
         banner_text.setWordWrap(True)
         banner.addWidget(banner_text, 1)
-        banner_button = QPushButton(tr("Set up carrier package …"))
-        banner_button.setToolTip(tr('Guides you to the Portimão mod download and keeps one copy for all projects.'))
+        banner_button = QPushButton(tr("Set up base package …"))
+        banner_button.setToolTip(tr('Sets up a base package for all projects: a track built from your own game or the Portimão mod download.'))
         banner_button.clicked.connect(lambda: self.setup_carrier())
         banner.addWidget(banner_button)
         self.carrier_banner.hide()
@@ -276,52 +285,49 @@ class BuildDialog(QDialog):
         self.note.setToolTip(tr('Short note on what is new in this build – it appears in the playtest log.'))
         self.note.setPlaceholderText(tr("What's new? (e.g. “Turn 11 apex, 50 m boards”) – appears in the playtest log"))
         form.addRow(tr("What's new?"), self.note)
-        # Flagge im Menü: beliebiges Bild statt der Flagge des Trägers (Portugal), docs/flagge.md
-        self.flag_path = ""
-        self.flag_preview = QLabel()
-        self.flag_preview.setFixedSize(48, 32)
-        self.flag_text = ElidedLabel()
-        self.flag_choose = QPushButton(tr("Choose …"))
-        self.flag_choose.setToolTip(tr('Choose any image as the flag of the track in the game menus.'))
-        self.flag_clear = QPushButton(tr("Remove"))
-        self.flag_clear.setToolTip(tr("Use the carrier's flag again (Portugal)."))
-        self.flag_choose.clicked.connect(self.choose_flag)
-        self.flag_clear.clicked.connect(lambda: self.set_flag(""))
-        flag_row = QHBoxLayout()
-        flag_row.addWidget(self.flag_preview)
-        flag_row.addWidget(self.flag_text, 1)
-        flag_row.addWidget(self.flag_choose)
-        flag_row.addWidget(self.flag_clear)
-        self.flag_label = QLabel(tr("Flag"))
-        tip = tr("Flag shown with the track in the game menus. Any picture works, ideally about 3:2; it is cropped to "
-                 "fill. Without a picture the track shows the carrier's flag (Portugal).")
-        for widget in (self.flag_label, self.flag_preview, self.flag_text, self.flag_choose):
-            widget.setToolTip(tip)
-        form.addRow(self.flag_label, flag_row)
-        self.set_flag(settings.get("flagge", ""))
+        # Aussehen (Name, Flagge, Oberfläche, Reifenspuren, Landschaft) steht seit 2.12.2026 im Projekt, Kategorie
+        # „Look and identity“ (UX A7); hier nur noch eine Zeile mit Link dorthin
+        self.look_summary = QLabel()
+        self.look_summary.setWordWrap(True)
+        self.look_summary.setTextFormat(Qt.RichText)
+        self.look_summary.setToolTip(tr("Name, flag, track surface, tyre marks and landscape are set in the project: "
+                                        "Properties → Look and identity (workspace Environment)."))
+        self.look_summary.linkActivated.connect(lambda _link: self.main.show_look_settings())
+        form.addRow(tr("Look"), self.look_summary)
+        self.main.document.changed.connect(self._look_changed)
+        from .ansicht import settings as app_settings
         try:
             root = toolkit_path(self.project.manifest.get("werkzeugkasten"))
             carrier = str(default_carrier(root))
         except ValueError:
-            carrier = ""
+            root, carrier = None, ""
+        self.toolkit_root = root
         stored = settings.get("traeger")
-        self.carrier = QLineEdit(stored if stored and Path(stored).is_file() else carrier or stored or "")
+        start = stored if stored and Path(stored).is_file() else carrier or stored or ""
+        # Grundpaket (1.12.2026): Portimão-Mod, Spielstrecke aus dem eigenen Spiel oder eine andere Träger-ZIP
+        base_key = settings.get("grundpaket") or traeger.key_for_carrier(start)
+        if base_key != traeger.FILE_KEY and traeger.key_for_carrier(start) != base_key:
+            start = str(traeger.carrier_for_key(base_key, app_settings(), root) or start)
+        self.carrier = QLineEdit(start)
+        self.base = BaseChoice(root, base_key, with_file=True)
+        self.base.changed.connect(self._base_changed)
+        form.addRow(tr("Base package"), self.base)
         # Ordner und Träger ändert man selten: eingeklappt mit Einzeiler, klappen bei einem Fehler von selbst auf
         self.paths_box = QWidget()
         paths_form = QFormLayout(self.paths_box)
         paths_form.setContentsMargins(0, 0, 0, 0)
         for label, field, file in ((tr("Working folder"), self.output, False), (tr("Package folder"), self.packages, False),
-                                   (tr("Carrier package (ZIP)"), self.carrier, True)):
+                                   (tr("Base package (ZIP)"), self.carrier, True)):
             row = QHBoxLayout()
             row.addWidget(field)
-            field.setToolTip(tr("Folder for the build's working files, for the packages, or the Portimão mod ZIP used as carrier."))
+            field.setToolTip(tr("Folder for the build's working files, for the packages, or the base package (ZIP)."))
             button = QPushButton(tr("Choose …"))
             button.setToolTip(tr('Choose the folder or file.'))
             button.clicked.connect(lambda checked=False, field=field, file=file: self.choose(field, file))
             row.addWidget(button)
             paths_form.addRow(label, row)
         self.paths_toggle = QPushButton(tr("Folders ▸"))
-        self.paths_toggle.setToolTip(tr('Show or hide the working, package and carrier folders.'))
+        self.paths_toggle.setToolTip(tr('Show or hide the working, package and base package folders.'))
         self.paths_toggle.setCheckable(True)
         self.paths_toggle.setFlat(True)
         self.paths_toggle.setStyleSheet("text-align: left;")
@@ -338,8 +344,8 @@ class BuildDialog(QDialog):
         self.ki_profil = QCheckBox(tr("Adapt AI driving data to the track"))
         self.ki_profil.setChecked(bool(settings.get("ki_profil", True)))
         self.ki_profil.setToolTip(tr("Braking points of the driving assist and AI pace.") + " " + tr("Generates the AI time/speed curve (VPTimes) from the track's own profile instead "
-                                     "of taking over Portimão's data. Without this option braking zones have no "
-                                     "relation to the corners (25.10.2026). New, not yet confirmed in game."))
+                                     "of taking over the data of the base package. Without this option braking zones "
+                                     "have no relation to the corners."))
         self.race_data = QCheckBox(tr("Race data from the track"))
         self.race_data.setChecked(bool(settings.get("renndaten", True)))
         self.race_data.setToolTip(tr("Laps, fuel, tyres, AI, pit lane.") + " " + tr("Race distance and fuel follow the rules of Portimão mod 1.0.2, AI times come "
@@ -369,16 +375,17 @@ class BuildDialog(QDialog):
         deprecation.addWidget(self.deprecation_button)
         self.deprecation_banner.setToolTip(tr(EGO_DEPRECATED))
         fields_layout.addWidget(self.deprecation_banner)
-        self.shared_carrier = QCheckBox(tr("Use a shared carrier (0.45 instead of 3 GB per track)"))
+        self.shared_carrier = QCheckBox(tr("Use a shared base package (0.45 instead of 3 GB per track)"))
         self.shared_carrier.setChecked(bool(settings.get("traeger_teilen", True)))
-        self.shared_carrier.setToolTip(tr("The Portimão mod's textures sit once in a carrier addon next to the "
-                                          "packages, and every track only points to it. The launcher needs the carrier "
-                                          "addon as well."))
-        options_grid.addWidget(self.shared_carrier, 2, 0, 1, 4)
+        self.shared_carrier_tip = tr("The Portimão mod's textures sit once in a base package add-on next to the "
+                                     "packages, and every track only points to it. The launcher needs the base package "
+                                     "add-on as well.")
+        self.shared_carrier.setToolTip(self.shared_carrier_tip)
         self.grid_size = QComboBox()
         self.grid_size.addItem(tr("24 cars (default)"), 0)
         self.grid_size.addItem(tr("26 cars"), 26)
         self.grid_size.setCurrentIndex(max(0, self.grid_size.findData(settings.get("raster", 0))))
+        self.grid_size.currentIndexChanged.connect(self._grid_changed)
         self.grid_size.setToolTip(tr("Adds grid slots, garages and pit boxes for 26 cars. For 26 cars to actually "
                                      "race, the game also needs an addon such as Custom Grid Size."))
         options_grid.addWidget(QLabel(tr("Grid")), 0, 2)
@@ -400,24 +407,20 @@ class BuildDialog(QDialog):
         self.code_info.setWordWrap(True)
         self.code_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         options_grid.addWidget(self.code_info, 1, 2, 1, 2)
-        options_grid.addWidget(self.ki_profil, 3, 0, 1, 2)
-        options_grid.addWidget(self.race_data, 3, 2, 1, 2)
         self.code.currentIndexChanged.connect(self._update_code_info)
         self.target.currentIndexChanged.connect(self._update_code_info)
         # Erweiterte Bauoptionen (überschreiben das Profil); eingeklappt
         self.advanced_toggle = QPushButton(tr("Advanced build options ▸"))
-        self.advanced_toggle.setToolTip(tr('Show or hide the advanced options (track name, visibility, maps, race data …).'))
+        self.advanced_toggle.setToolTip(tr('Show or hide the advanced options (visibility, shared base package, AI and '
+                                           'race data).'))
         self.advanced_toggle.setCheckable(True)
         self.advanced_toggle.setFlat(True)
         self.advanced_toggle.setStyleSheet("text-align: left;")
         self.advanced = QWidget()
         advanced = self.advanced_form = QFormLayout(self.advanced)
         advanced.setContentsMargins(0, 0, 0, 0)
-        self.track_name = QLineEdit(settings.get("streckenname", ""))
-        self.track_name.setToolTip(tr('Name of the track in the game menus – empty = name of the definition.'))
-        self.track_name.setPlaceholderText(tr("from the definition: {name}", name=self.project.raw.get('name') or tr("Test track")))
         self.pvs = QComboBox()
-        self.pvs.setToolTip(tr("Visibility data (PVS): cells along the track (recommended) or the carrier's cells."))
+        self.pvs.setToolTip(tr("Visibility data (PVS): cells along the track (recommended) or the base package's cells."))
         self.pvs.addItem(tr("along the track (recommended)"), "strecke")
         self.pvs.addItem(tr("Original cells see everything"), "alles")
         self.pvs.setCurrentIndex(max(0, self.pvs.findData(settings.get("pvs_variante", "strecke"))))
@@ -427,81 +430,18 @@ class BuildDialog(QDialog):
         self.pvs_corridor.setSuffix(" m")
         self.pvs_corridor.setSpecialValueText(tr("Automatic"))
         self.pvs_corridor.setValue(int(settings.get("pvs_korridor") or 0))
-        self.pvs_corridor.setToolTip(tr("Width of the visibility corridor on each side of the track (only carriers with "
+        self.pvs_corridor.setToolTip(tr("Width of the visibility corridor on each side of the track (only base packages with "
                                         "visibility data). Automatic: 60 m, narrower in 5 m steps down to 30 m if the "
                                         "track would get more cells than any original track (otherwise the game can "
                                         "crash while loading)."))
         self.pvs.currentIndexChanged.connect(lambda _i: self.pvs_corridor.setEnabled(self.pvs.currentData() == "strecke"))
         self.pvs_corridor.setEnabled(self.pvs.currentData() == "strecke")
-        self.world_maps = QCheckBox(tr("Own ground and surroundings maps"))
-        self.world_maps.setToolTip(tr("Replaces Portimão's aerial photos: ground from the track surfaces, racing line "
-                                      "on the asphalt, surroundings matching hills and mountains."))
-        self.world_maps.setChecked(bool(settings.get("weltkarten", True)))
-        self.biome = QComboBox()
-        self.biome.setToolTip(tr('Landscape of the ground and surroundings maps: grass or desert.'))
-        self.biome.addItem(tr("Grass (default)"), "standard")
-        self.biome.addItem(tr("Desert"), "wueste")
-        self.biome.setCurrentIndex(max(0, self.biome.findData(settings.get("biom", "standard"))))
-        self.tint = QComboBox()
-        self.tint.setToolTip(tr('Colour tone of grass and surroundings.'))
-        self.tint.addItem(tr("Default"), "standard")
-        self.tint.addItem(tr("Dry"), "trocken")
-        self.tint.addItem(tr("Lush"), "saftig")
-        self.tint.addItem(tr("Autumn"), "herbst")
-        self.tint.setCurrentIndex(max(0, self.tint.findData(settings.get("farbton", "standard"))))
-        self.world_maps.toggled.connect(self.biome.setEnabled)
-        self.world_maps.toggled.connect(self.tint.setEnabled)
-        self.biome.setEnabled(self.world_maps.isChecked())
-        self.tint.setEnabled(self.world_maps.isChecked())
-        self.track_name_label = QLabel(tr("Track name"))
-        advanced.addRow(self.track_name_label, self.track_name)
         advanced.addRow(tr("Visibility (PVS)"), self.pvs)
         advanced.addRow(tr("Visibility corridor"), self.pvs_corridor)
-        advanced.addRow("", self.world_maps)
-        advanced.addRow(tr("Landscape"), self.biome)
-        advanced.addRow(tr("Colour tone"), self.tint)
+        advanced.addRow("", self.shared_carrier)
+        advanced.addRow("", self.ki_profil)
+        advanced.addRow("", self.race_data)
         advanced.setLabelAlignment(Qt.AlignRight | Qt.AlignTop)
-        self.asphalt = QComboBox()
-        self.asphalt.setToolTip(tr("Replaces the asphalt textures with the chosen circuit (copied from the F1 25 "
-                                   "game folder at build time). The pit lane stays Portimão. Needs Tools → Set F1 25 "
-                                   "game folder. Rebuild the list with: python -m strecke.asphalt_vorlagen "
-                                   "analysieren <game folder>."))
-        self.asphalt_preview = QLabel()
-        self.asphalt_preview.setFixedSize(160, 160)
-        self.asphalt_preview.setAlignment(Qt.AlignCenter)
-        asphalt_row = QWidget()
-        asphalt_layout = QHBoxLayout(asphalt_row)
-        asphalt_layout.setContentsMargins(0, 0, 0, 0)
-        asphalt_layout.setAlignment(Qt.AlignTop)
-        asphalt_layout.addWidget(self.asphalt, 1, Qt.AlignTop)
-        asphalt_layout.addWidget(self.asphalt_preview, 0, Qt.AlignTop)
-        self.asphalt_tone = QCheckBox(tr("Keep the template's colour tone"))
-        self.asphalt_tone.setToolTip(tr(
-            "Off (recommended): only the brightness of the template's base and dust colour is used, the colour itself "
-            "stays neutral. The colour belongs to the ground maps of the template circuit and otherwise tints the "
-            "asphalt edges (Silverstone: olive green). On: keep the colour as in the game. The preview shows the "
-            "difference."))
-        self.asphalt_tone.setChecked(settings.get("asphalt_farbton") == "vorlage")
-        self._fill_asphalt(settings.get("asphalt_vorlage", "traeger"))
-        self.asphalt.currentIndexChanged.connect(self._asphalt_preview)
-        self.asphalt_tone.toggled.connect(self._asphalt_preview)
-        advanced.addRow(tr("Track surface"), asphalt_row)
-        advanced.addRow("", self.asphalt_tone)
-        self.skid = QComboBox()
-        self.skid.setToolTip(tr("Replaces the dark tyre marks along the track (copied from the game at build time). "
-                                "Carrier leaves Portimão unchanged. Needs the F1 25 game folder."))
-        self.skid_preview = QLabel()
-        self.skid_preview.setFixedSize(160, 160)
-        self.skid_preview.setAlignment(Qt.AlignCenter)
-        skid_row = QWidget()
-        skid_layout = QHBoxLayout(skid_row)
-        skid_layout.setContentsMargins(0, 0, 0, 0)
-        skid_layout.setAlignment(Qt.AlignTop)
-        skid_layout.addWidget(self.skid, 1, Qt.AlignTop)
-        skid_layout.addWidget(self.skid_preview, 0, Qt.AlignTop)
-        self._fill_skid(settings.get("skid_vorlage", "traeger"))
-        self.skid.currentIndexChanged.connect(self._skid_preview)
-        advanced.addRow(tr("Tyre marks"), skid_row)
         fixed = QLabel(tr(("Fixed in the profile: pit lane correction, activation template portimao, main variant "
                            "only.")))
         fixed.setWordWrap(True)
@@ -512,8 +452,16 @@ class BuildDialog(QDialog):
         fields_layout.addWidget(self.advanced_toggle)
         fields_layout.addWidget(self.advanced)
         self.pvs.currentIndexChanged.connect(self._update_profile_hint)
-        self.track_name.textChanged.connect(self._update_profile_hint)
+        self._update_look_summary()
         self._update_profile_hint()
+        self.settings_toggle = QPushButton()           # UX B18: Formular nach dem Start eingeklappt
+        self.settings_toggle.setCheckable(True)
+        self.settings_toggle.setFlat(True)
+        self.settings_toggle.setStyleSheet("text-align: left; padding: 2px 0;")
+        self.settings_toggle.setToolTip(tr("Show or hide the settings of this build."))
+        self.settings_toggle.toggled.connect(self._einstellungen_zeigen)
+        self.settings_toggle.hide()
+        layout.addWidget(self.settings_toggle)
         layout.addWidget(self.fields)
         self.space = QLabel()
         self.space.setWordWrap(True)
@@ -528,7 +476,7 @@ class BuildDialog(QDialog):
         top = QHBoxLayout()
         self.state_badge = QLabel()
         top.addWidget(self.state_badge)
-        self.phase = QLabel(tr("Ready to build."))
+        self.phase = QLabel(tr("Press “Check and build” to start."))       # UX B17: nicht „Ready Ready to build.“
         self.phase.setWordWrap(True)
         top.addWidget(self.phase, 1)
         self.elapsed_label = QLabel()
@@ -578,11 +526,27 @@ class BuildDialog(QDialog):
         issue_head.addWidget(self.issue_show)
         issue_layout.addLayout(issue_head)
         self.issue_list = QListWidget()
-        self.issue_list.setWordWrap(True)
-        self.issue_list.setMinimumHeight(70)
-        self.issue_list.setMaximumHeight(170)
+        # UX M3/M7 (2.12.2026): eine Zeile je Meldung, daneben Was / Folge / Was tun und Knöpfe des Hauptfensters
+        self.issue_list.setWordWrap(False)
+        self.issue_list.setTextElideMode(Qt.ElideRight)
+        self.issue_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.issue_list.itemClicked.connect(self.jump_message)
-        issue_layout.addWidget(self.issue_list, 1)
+        from .meldungen_ui import MeldungsDetails
+        def aktionen(issue):
+            liste = self.main._issue_actions(issue) if hasattr(self.main, "_issue_actions") else []
+            return [(text, self._ausblenden_und(funktion)) for text, funktion in liste]
+        self.issue_details = MeldungsDetails(aktionen)
+        self.issue_list.currentItemChanged.connect(
+            lambda aktuell, _vorher: self.issue_details.zeigen(aktuell.data(Qt.UserRole) if aktuell is not None else None))
+        self.issue_split = QSplitter(Qt.Horizontal)
+        self.issue_split.addWidget(self.issue_list)
+        self.issue_split.addWidget(self.issue_details)
+        self.issue_split.setStretchFactor(0, 3)
+        self.issue_split.setStretchFactor(1, 2)
+        self.issue_split.setSizes([550, 450])            # Gewichte: Details etwa 45 %
+        self.issue_split.setMinimumHeight(110)
+        self.issue_split.setMaximumHeight(200)
+        issue_layout.addWidget(self.issue_split, 1)
         self.issue_box.hide()
         layout.addWidget(self.issue_box)
         self.field_error = QLabel()
@@ -631,10 +595,10 @@ class BuildDialog(QDialog):
         self.inject_button.setEnabled(False)
         self.inject_button.clicked.connect(self.inject_start)
         self.install_button = QPushButton(tr("Install in launcher"))
-        self.install_button.setToolTip(tr('Install and enable the add-on in Swofty Launcher (with the shared carrier if it is missing).'))
+        self.install_button.setToolTip(tr('Install and enable the add-on in Swofty Launcher (with the shared base package if it is missing).'))
         self.install_button.setEnabled(False)
         self.install_button.clicked.connect(lambda: self.launcher_start(False))
-        self.play_button = QPushButton(tr("Install in launcher and start"))
+        self.play_button = QPushButton(tr("Install and start"))
         self.play_button.setToolTip(tr('Install the add-on, start F1 25 through Swofty Launcher and read the session afterwards.'))
         self.play_button.setEnabled(False)
         self.play_button.clicked.connect(lambda: self.launcher_start(True))
@@ -645,8 +609,29 @@ class BuildDialog(QDialog):
         self.close_button = QPushButton(tr("Close"))
         self.close_button.setToolTip(tr("During a build the window hides and the build continues."))
         self.close_button.clicked.connect(self.close)
+        # Ein Hauptknopf je Zustand (vor dem Bau „Check and build“, danach „Install and start“), Nebenaktionen im
+        # Menü „More“ (UX B3, 2.12.2026: vorher fünf Knöpfe nebeneinander). Die Knöpfe bleiben als Objekte (unsichtbar)
+        # bestehen, das Menü löst sie aus.
+        self.more_button = QPushButton(tr("More ▾"))
+        self.more_button.setToolTip(tr("Further actions: show the package, open the check report, read the last "
+                                       "session, install without starting, rebuild."))
+        self.more_menu = QMenu(self.more_button)
+        self.more_menu.setToolTipsVisible(True)
+        self.more_button.setMenu(self.more_menu)
+        self.more_buttons = {"play": self.play_button, "install": self.install_button,
+                             "inject": self.inject_button, "rebuild": self.start_button,
+                             "explorer": self.explorer_button, "report": self.report_button,
+                             "diagnosis": self.diagnosis_button}
+        self.more_actions = {}
+        for key, button in self.more_buttons.items():
+            action = self.more_menu.addAction(button.text())
+            action.setToolTip(button.toolTip())
+            action.triggered.connect(lambda checked=False, button=button: button.click())
+            self.more_actions[key] = action
         for button in (self.explorer_button, self.report_button, self.diagnosis_button, self.install_button):
-            buttons.addWidget(button)                  # Nebenaktionen links, die nächste Hauptaktion rechts
+            button.setParent(self)
+            button.hide()                              # nur über „More“
+        buttons.addWidget(self.more_button)
         buttons.addStretch(1)
         for button in (self.cancel_button, self.start_button, self.inject_button, self.play_button, self.close_button):
             buttons.addWidget(button)
@@ -666,6 +651,7 @@ class BuildDialog(QDialog):
         self.read_game = getattr(main, "interactive", False)     # Tests lesen den Spielordner nicht
         for field in (self.name, self.output, self.packages, self.carrier):
             field.textChanged.connect(self.validate)
+        self.carrier.textChanged.connect(self._carrier_edited)
         self.set_state("ready")
         self.validate()
         self._update_code_info()
@@ -722,7 +708,38 @@ class BuildDialog(QDialog):
             seconds = self.clock.elapsed() // 1000
             self.elapsed_label.setText(f"{seconds // 60}:{seconds % 60:02d}")
 
+    def _puls(self, an):
+        """Laufender Balken ohne bekannte Dauer (Extraktion): ein Abschnitt wandert, statt eines vollen Balkens."""
+        if not hasattr(self, "puls_takt"):
+            self.puls_takt = QTimer(self)
+            self.puls_takt.setInterval(40)
+            self.puls_takt.timeout.connect(lambda: self.progress.setValue((self.progress.value() + 2) % 101))
+        if an:
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.progress.setFormat(tr("working …"))
+            self.puls_takt.start()
+        else:
+            self.puls_takt.stop()
+            self.progress.setRange(0, 1000)
+            self.progress.setValue(0)
+            self.progress.setFormat(tr("%p % · phase progress"))
+
+    def _einstellungen_einklappen(self):
+        """Nach dem Start (UX B18): Formular einklappen, Platz für Fortschritt und Meldungen; ein Klick klappt es auf."""
+        self.settings_toggle.show()
+        self.settings_toggle.blockSignals(True)
+        self.settings_toggle.setChecked(False)
+        self.settings_toggle.blockSignals(False)
+        self._einstellungen_zeigen(False)
+
+    def _einstellungen_zeigen(self, offen):
+        self.fields.setVisible(offen)
+        self.space.setVisible(offen)
+        self.settings_toggle.setText(tr("Build settings ▾") if offen else tr("Build settings ▸"))
+
     def _begin_run(self):
+        self._einstellungen_einklappen()
         self.steps_log = []
         self.clock.start()
         self.tick.start()
@@ -800,10 +817,15 @@ class BuildDialog(QDialog):
             if (paths[self.packages] / (name + ".zip")).exists() or (paths[self.output] / name).exists():
                 problems[self.name] = tr("Build name already exists. Suggestion: {name}_neu", name=name)
         carrier = self.carrier.text().strip()
-        if not carrier:
+        extract = traeger.needs_extraction(self.base.key(), carrier)
+        self.base.set_note(tr("Not extracted yet: the build extracts it from your game first (about a minute, once).")
+                           if extract else "")
+        if extract:
+            pass                                           # Spielstrecke: wird zu Beginn des Baus extrahiert
+        elif not carrier:
             problems[self.carrier] = tr("Please enter a value.")
         elif not Path(carrier).expanduser().is_file():
-            problems[self.carrier] = tr("Carrier package missing: {carrier}", carrier=carrier)
+            problems[self.carrier] = tr("Base package missing: {carrier}", carrier=carrier)
         self.carrier_banner.setVisible(self.carrier in problems)
         for field in (self.name, self.output, self.packages, self.carrier):
             field.setStyleSheet("border: 1px solid #F07878;" if field in problems else "")
@@ -834,25 +856,12 @@ class BuildDialog(QDialog):
     def swofty(self):
         return self.target.currentData() == "swofty"
 
-    def _place_track_name(self):
-        """Für Swofty bestimmt der Name auch den Streckencode: dann in den Hauptteil, sonst unter Erweitert."""
-        if not hasattr(self, "track_name_label"):
-            return
-        target, source = (self.main_form, self.advanced_form) if self.swofty() else (self.advanced_form, self.main_form)
-        if source.getWidgetPosition(self.track_name)[0] < 0:
-            return
-        source.takeRow(self.track_name)
-        row = 2 if self.swofty() else 0                  # unter „Was ist neu?“ bzw. oben in den Erweiterten Optionen
-        target.insertRow(row, self.track_name_label, self.track_name)
-        self.track_name_label.show()
-        self.track_name.show()
-
     def _update_code_info(self, *args):
-        self._place_track_name()
         if hasattr(self, "deprecation_banner"):
             self.deprecation_banner.setVisible(not self.swofty())
         if hasattr(self, "shared_carrier"):
             self.shared_carrier.setVisible(self.swofty())
+            self._update_shared_carrier()
         self._update_buttons()
         self.code.setVisible(not self.swofty())
         self.code_label.setVisible(not self.swofty())
@@ -860,9 +869,9 @@ class BuildDialog(QDialog):
                      self.code.currentData() in (self.game_state.get("installiert") or {}))
         self.install_hint.setVisible(not self.swofty() and not installed)    # nur der Track Installer, nur beim ersten Mal
         if self.swofty():
-            self.code_info.setText(tr("Creates an addon: drag it onto the launcher's Addons page, then start the game "
-                                      "from the launcher. The code comes from the track name, and the menus show that "
-                                      "name."))
+            self.code_info.setText(tr("Creates an add-on for Swofty Launcher. After the build, “Install and start” "
+                                      "installs it and starts the game; or drag the ZIP onto Swofty's Addons page. The "
+                                      "code comes from the track name, and the menus show that name."))
             self._update_profile_hint()
             return
         code = self.code.currentData()
@@ -914,184 +923,54 @@ class BuildDialog(QDialog):
         self.advanced.setVisible(on)
         self.advanced_toggle.setText(tr("Advanced build options ▾") if on else tr("Advanced build options ▸"))
 
-    def flag_file(self):
-        """Gewähltes Flaggenbild als Pfad (Namen ohne Ordner liegen im Projektordner); None ohne Flagge."""
-        if not self.flag_path:
-            return None
-        path = Path(self.flag_path).expanduser()
-        return path if path.is_absolute() else Path(self.project.basis) / path
+    def _look(self):
+        """Aussehen des Projekts (``manifest["bauen"]``, Kategorie „Look and identity“)."""
+        return look_values(self.project.manifest)
 
-    def set_flag(self, path):
-        """Flagge setzen oder mit leerem Pfad entfernen; Bilder im Projektordner merkt sich das Projekt ohne Ordner."""
-        path = str(path or "")
-        folder = self.project.folder
-        if path and folder and Path(path).is_absolute() and Path(path).parent == Path(folder):
-            path = Path(path).name
-        self.flag_path = path
-        file = self.flag_file()
-        image = QPixmap(str(file)) if file and file.is_file() else QPixmap()
-        self.flag_preview.setPixmap(image.scaled(self.flag_preview.size(), Qt.KeepAspectRatioByExpanding,
-                                                 Qt.SmoothTransformation) if not image.isNull() else QPixmap())
-        if not path:
-            self.flag_text.set_full(tr("carrier's flag (Portugal)"))
-        elif image.isNull():
-            self.flag_text.set_full(tr("Picture cannot be read: {pfad}", pfad=file))
-        else:
-            self.flag_text.set_full(str(file))
-        self.flag_clear.setEnabled(bool(path))
+    def _look_changed(self):
+        """Aussehen im Hauptfenster geändert: Zusammenfassung und Kopfzeile nachziehen."""
+        try:
+            self._update_look_summary()
+            self._update_profile_hint()
+        except RuntimeError:                               # Dialog schon gelöscht
+            pass
 
-    def choose_flag(self):
-        start = str(self.flag_file() or self.project.folder or "")
-        value, _ = QFileDialog.getOpenFileName(self, tr("Choose flag picture"), start,
-                                               tr("Pictures (*.png *.jpg *.jpeg *.bmp *.webp)"))
-        if value:
-            self.set_flag(value)
+    def _update_look_summary(self):
+        self.look_summary.setText(html.escape(look_summary(self.project)) + ' &nbsp;<a href="aussehen" '
+                                  'style="color: #63BFCF;">' + html.escape(tr("change …")) + "</a>")
 
     def options(self):
-        return {"ziel": self.target.currentData(), "traeger_teilen": self.shared_carrier.isChecked(),
-                "flagge": str(self.flag_file() or ""),
+        look = self._look()
+        return {"ziel": self.target.currentData(),
+                "traeger_teilen": self.shared_carrier.isChecked() and not self._game_base(),
+                "flagge": str(flag_path(self.project, look["flagge"]) or ""),
                 "streckencode": self.code.currentData(),
                 "renndaten": self.race_data.isChecked(), "raster": self.grid_size.currentData(),
-                "streckenname": self.track_name.text().strip(),
+                "streckenname": look["streckenname"],
                 "pvs_variante": self.pvs.currentData(), "pvs_korridor": self.pvs_corridor.value(),
-                "weltkarten": self.world_maps.isChecked(),
-                "biom": self.biome.currentData(), "farbton": self.tint.currentData(),
-                "asphalt_vorlage": self.asphalt.currentData() or "traeger",
-                "asphalt_farbton": "vorlage" if self.asphalt_tone.isChecked() else "neutral",
-                "skid_vorlage": self.skid.currentData() or "traeger"}
+                "weltkarten": bool(look["weltkarten"]), "biom": look["biom"], "farbton": look["farbton"],
+                "asphalt_vorlage": template_key(self.project, "asphalt", look["asphalt_vorlage"]),
+                "asphalt_farbton": "vorlage" if look["asphalt_farbton"] == "vorlage" else "neutral",
+                "skid_vorlage": template_key(self.project, "skid", look["skid_vorlage"])}
 
-    def _fahrbahn_katalog(self):
-        """``strecke/daten/fahrbahn.json`` aus dem Werkzeugkasten (ohne Spieltexturen)."""
-        pfad = (toolkit_path(self.project.manifest.get("werkzeugkasten"))
-                / "strecke" / "daten" / "fahrbahn.json")
-        return json.loads(pfad.read_text(encoding="utf-8"))
+    def _grid_changed(self, *_):
+        """Raster sofort im Projekt merken (UX A11, 2.12.2026): Startplätze, Boxen, Vorschau und SA-01 rechnen mit
+        derselben Autozahl wie der Bau; Strg+Z nimmt es zurück."""
+        wert = self.grid_size.currentData() or 0
+        if ((self.project.manifest.get("bauen") or {}).get("raster") or 0) == wert:
+            return
+        self.main.document.edit(tr("Grid size"), lambda raw, meta: meta.setdefault("bauen", {}).__setitem__("raster", wert))
 
-    def _fahrbahn_vorschau_ordner(self, art):
-        """Vorschaubilder: Werkzeugkasten, dann %LOCALAPPDATA%\\Mapeditor\\fahrbahn_vorschau\\<art>."""
-        root = toolkit_path(self.project.manifest.get("werkzeugkasten"))
-        kandidaten = [
-            root / "strecke" / "daten" / "vorschau" / art,
-            Path(os.environ.get("LOCALAPPDATA") or "") / "Mapeditor" / "fahrbahn_vorschau" / art,
-        ]
-        return [p for p in kandidaten if p.is_dir()]
+    def _game_base(self):
+        """Grundpaket aus dem eigenen Spiel? (Texturen bleiben im Spielordner, es gibt nichts zu teilen.)"""
+        return hasattr(self, "base") and traeger.game_track(self.base.key()) is not None
 
-    def _fahrbahn_vorschau_setzen(self, label, eintrag, art, schluessel=None, farbe=None):
-        """160×160-Vorschau aus PNG; fehlt die Datei → Gedankenstrich. ``farbe``: RGB-Faktoren für den Farbton."""
-        name = (eintrag or {}).get("vorschau") or ((schluessel or "") + ".png")
-        datei = None
-        for ordner in self._fahrbahn_vorschau_ordner(art):
-            kandidat = ordner / name
-            if kandidat.is_file():
-                datei = kandidat
-                break
-        if datei is not None:
-            pixmap = QPixmap(str(datei)) if farbe is None else self._getoent(datei, farbe)
-            label.setPixmap(pixmap.scaled(
-                160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            label.setText("")
-        else:
-            label.setPixmap(QPixmap())
-            label.setText("–")
-
-    def _fill_asphalt(self, gewählt):
-        """Fahrbahnoberflächen aus fahrbahn.json, Anzeige als Streckenname."""
-        self._asphalt_katalog = {}
-        self.asphalt.clear()
-        alias = {}
-        reihenfolge = []
-        try:
-            daten = self._fahrbahn_katalog().get("asphalt") or {}
-            self._asphalt_katalog = daten.get("vorlagen") or {}
-            reihenfolge = list(daten.get("reihenfolge") or [])
-        except (OSError, ValueError, json.JSONDecodeError):
-            self._asphalt_katalog = {}
-        if "traeger" in reihenfolge:
-            reihenfolge = ["traeger"] + [k for k in reihenfolge if k != "traeger"]
-        for key in reihenfolge:
-            eintrag = self._asphalt_katalog.get(key) or {}
-            data = "traeger" if eintrag.get("traeger") else key
-            for alt in eintrag.get("aliase") or []:
-                alias[alt] = data
-            label = (tr("Carrier (Portimão)") if eintrag.get("traeger")
-                     else eintrag.get("name") or key.replace("_", " ").title())
-            self.asphalt.addItem(label, data)
-        gewählt = alias.get(gewählt, gewählt)
-        if self.asphalt.count() == 0:
-            self.asphalt.addItem(tr("Carrier (Portimão)"), "traeger")
-        idx = self.asphalt.findData(gewählt)
-        self.asphalt.setCurrentIndex(idx if idx >= 0 else 0)
-        self._asphalt_preview()
-
-    def _asphalt_eintrag(self):
-        data = self.asphalt.currentData()
-        if data in self._asphalt_katalog:
-            return self._asphalt_katalog[data]
-        if data == "traeger":
-            return next((e for e in self._asphalt_katalog.values() if e.get("traeger")), {})
-        return {}
-
-    @staticmethod
-    def _getoent(datei, farbe):
-        """Vorschau mit dem Farbton der Vorlage: RGB je Kanal mal ``farbe`` (Mittel 1, Helligkeit bleibt)."""
-        import numpy as np
-        bild = QImage(str(datei)).convertToFormat(QImage.Format_RGBA8888)
-        w, h = bild.width(), bild.height()
-        roh = np.frombuffer(bild.constBits(), np.uint8).reshape(h, bild.bytesPerLine())[:, :w * 4].reshape(h, w, 4)
-        neu = roh.astype(np.float32)
-        neu[..., :3] *= np.asarray(farbe, np.float32)
-        daten = np.ascontiguousarray(np.clip(neu, 0, 255).astype(np.uint8))
-        return QPixmap.fromImage(QImage(daten.data, w, h, w * 4, QImage.Format_RGBA8888).copy())
-
-    def _asphalt_preview(self, *_args):
-        """Albedo-Vorschau der gewählten Oberfläche; mit „Farbton behalten“ im Grundton der Vorlage (20.11.2026)."""
-        eintrag = self._asphalt_eintrag()
-        vorlage = (self.asphalt.currentData() or "traeger") != "traeger"
-        tone = getattr(self, "asphalt_tone", None)
-        if tone is not None:
-            tone.setEnabled(vorlage)
-        farbe = None
-        ton = eintrag.get("grundton")
-        if vorlage and tone is not None and tone.isChecked() and ton and len(ton) == 3 and sum(ton) > 0:
-            mittel = sum(ton) / 3.0
-            farbe = [v / mittel for v in ton]
-        self._fahrbahn_vorschau_setzen(
-            self.asphalt_preview, eintrag, "asphalt", self.asphalt.currentData(), farbe)
-
-    def _fill_skid(self, gewählt):
-        """Reifenspuren wie skid_vergleich/목록.txt (gleiche Streifen zusammengefasst)."""
-        self._skid_katalog = {}
-        self.skid.clear()
-        reihenfolge = []
-        try:
-            daten = self._fahrbahn_katalog().get("skid") or {}
-            self._skid_katalog = daten.get("vorlagen") or {}
-            reihenfolge = list(daten.get("reihenfolge") or list(self._skid_katalog))
-            # Aliase aus dem Katalog nachziehen (abu_dhabi → Gruppe)
-            for key, eintrag in self._skid_katalog.items():
-                for alt in eintrag.get("aliase") or []:
-                    if gewählt == alt:
-                        gewählt = key
-        except (OSError, ValueError, json.JSONDecodeError):
-            self._skid_katalog = {}
-        if "traeger" in reihenfolge:
-            reihenfolge = ["traeger"] + [k for k in reihenfolge if k != "traeger"]
-        for key in reihenfolge:
-            eintrag = self._skid_katalog.get(key)
-            if not eintrag:
-                continue
-            self.skid.addItem(tr("Carrier (Portimão)") if eintrag.get("traeger") else eintrag.get("name") or key, key)
-        if self.skid.count() == 0:
-            self.skid.addItem(tr("Carrier (Portimão)"), "traeger")
-        if self.skid.findData(gewählt) < 0:
-            gewählt = "traeger"
-        self.skid.setCurrentIndex(max(0, self.skid.findData(gewählt)))
-        self._skid_preview()
-
-    def _skid_preview(self, *_args):
-        """Kanalvorschau (R/Alpha/B) wie in skid_vergleich."""
-        key = self.skid.currentData()
-        self._fahrbahn_vorschau_setzen(
-            self.skid_preview, self._skid_katalog.get(key) or {}, "skid", key)
+    def _update_shared_carrier(self):
+        game = self._game_base()
+        self.shared_carrier.setEnabled(not game)
+        self.shared_carrier.setToolTip(tr("Not needed with a base package from your game: its textures stay in the game "
+                                          "folder, every track add-on is about 0.6 GB anyway.") if game
+                                       else self.shared_carrier_tip)
 
     def _update_profile_hint(self, *args):
         """Eine Zeile Zusammenfassung vor dem Bau: Ziel, Code, Sichtbarkeit, Raster, Name, Größe."""
@@ -1099,14 +978,15 @@ class BuildDialog(QDialog):
             return
         o = self.options()
         shared = self.swofty() and o["traeger_teilen"]
+        groesse = (tr("package about 0.6 GB") if self._game_base() else       # Paket; Platzbedarf beim Bau: self.space
+                   tr("package about 0.45 GB") if shared else tr("package about 3 GB"))
         self.profile_hint.setText(
-            tr("{ziel} · code {streckencode} · PVS {pvs} · {raster} · name “{name}” · {groesse}",
+            tr("{ziel} · code {streckencode} · {raster} · name “{name}” · {groesse}",
                ziel=self.target.currentText(),
                streckencode=tr("from the name") if self.swofty() else o['streckencode'],
-               pvs=tr("along the track") if o['pvs_variante'] == 'strecke' else tr("Original"),
                raster=self.grid_size.currentText(),
                name=o['streckenname'] or self.project.raw.get('name') or tr("Test track"),
-               groesse=tr("about 0.45 GB") if shared else tr("about 3 GB")))
+               groesse=groesse))
         self.profile_hint.setToolTip(tr("Before the build the project is saved and checked (same state: result of the "
                                         "last check). The build works on a snapshot; you can keep working during the "
                                         "build."))
@@ -1122,7 +1002,7 @@ class BuildDialog(QDialog):
 
     def choose(self, field, file):
         if file:
-            value, _ = QFileDialog.getOpenFileName(self, tr("Choose carrier package"), field.text(), tr("ZIP (*.zip)"))
+            value, _ = QFileDialog.getOpenFileName(self, tr("Choose base package"), field.text(), tr("ZIP (*.zip)"))
         else:
             value = QFileDialog.getExistingDirectory(self, tr("Choose your own output folder"), field.text())
         if value:
@@ -1147,29 +1027,41 @@ class BuildDialog(QDialog):
         self._update_buttons()
 
     def _update_buttons(self):
-        """Die Leiste zeigt nur, was gerade geht: Abbrechen beim Bau, das Weitergeben zum Bauziel, Ergebnisse nach dem Bau.
-        Hauptaktion (blau) ist immer der nächste sinnvolle Schritt."""
+        """Ein Hauptknopf je Zustand (grün): vor dem Bau „Check and build“, danach „Install and start“ (Swofty) bzw.
+        „Transfer to game …“ (Track Installer). Abbrechen nur während des Baus; alles andere im Menü „More“."""
         if not hasattr(self, "launcher_job"):
             return
         busy = getattr(self, "busy_now", False)
         swofty = self.swofty()
         self.start_button.setEnabled(not busy)           # ungültige Eingaben meldet der Klick (Ordner springen auf)
         self.cancel_button.setVisible(self.cancel_button.isEnabled() or self.job is not None)
-        self.inject_button.setVisible(self.inject_record is not None and not swofty)
-        self.install_button.setVisible(self.launcher_record is not None and swofty)
-        self.play_button.setVisible(self.launcher_record is not None and swofty)
-        self.diagnosis_button.setVisible(swofty)
-        self.explorer_button.setVisible(self.explorer_button.isEnabled())
-        self.report_button.setVisible(self.report_button.isEnabled())
         built = self.result is not None and self.job is None and self.state in ("done", "working")
         primary = None
         if built:
             primary = self.play_button if swofty and self.launcher_record else \
                 self.inject_button if not swofty and self.inject_record else None
+        self.start_button.setText(tr("Rebuild") if built else tr("Check and build"))
+        self.start_button.setVisible(primary is None)
         for button in (self.inject_button, self.play_button):
+            button.setVisible(button is primary)
             self._style_primary(button, button is primary)
         self._style_primary(self.start_button, primary is None)
-        self.start_button.setText(tr("Rebuild") if built else tr("Check and build"))
+        for button in (self.explorer_button, self.report_button, self.diagnosis_button, self.install_button):
+            button.hide()
+        if not hasattr(self, "more_actions"):
+            return
+        show = {"play": swofty and self.launcher_record is not None and primary is not self.play_button,
+                "install": swofty and self.launcher_record is not None,
+                "inject": not swofty and self.inject_record is not None and primary is not self.inject_button,
+                "rebuild": primary is not None,
+                "explorer": self.explorer_button.isEnabled(), "report": self.report_button.isEnabled(),
+                "diagnosis": swofty}
+        for key, action in self.more_actions.items():
+            button = self.more_buttons[key]
+            action.setVisible(show[key])
+            action.setEnabled(button.isEnabled())
+            action.setText(button.text())
+        self.more_button.setVisible(any(show.values()))
 
     def start_build(self):
         if self.job:
@@ -1180,9 +1072,12 @@ class BuildDialog(QDialog):
             if self.main.properties.pending():
                 raise ValueError(tr("Correct the invalid field input first."))
             carrier_text = self.carrier.text().strip()
+            if traeger.needs_extraction(self.base.key(), carrier_text):
+                self._extract_base()                     # danach startet der Bau von selbst
+                return
             if not (carrier_text and Path(carrier_text).expanduser().is_file()) and not self._ensure_carrier():
                 self.paths_toggle.setChecked(True)
-                raise ValueError(tr("Carrier package missing: {carrier}", carrier=carrier_text))
+                raise ValueError(tr("Base package missing: {carrier}", carrier=carrier_text))
             self.validate()
             if not self.valid:
                 if self.path_problem:
@@ -1190,19 +1085,19 @@ class BuildDialog(QDialog):
                     self.paths_box.setFocus()
                 raise ValueError(self.field_error.text().splitlines()[0])
             if not all(f.text().strip() for f in (self.name, self.output, self.packages, self.carrier)):
-                raise ValueError(tr("Please enter build name, both output folders and carrier package."))
+                raise ValueError(tr("Please enter build name, both output folders and base package."))
             root = toolkit_path(self.project.manifest.get("werkzeugkasten"))
             output, packages = writable_path(self.output.text()), writable_path(self.packages.text())
             carrier = Path(self.carrier.text()).expanduser().resolve()
             if not carrier.is_file():
-                raise ValueError(tr("Carrier package missing: {carrier}", carrier=carrier))
+                raise ValueError(tr("Base package missing: {carrier}", carrier=carrier))
             # Zielschutz und Namen vor dem Speichern prüfen; Befehl danach neu bilden.
             build_command(root, self.project.basis, output, packages, self.name.text(), carrier=carrier,
                           options=self.options())
             check_space(output, packages)
             settings = {"ausgabe": str(output), "pakete": str(packages), "traeger": str(carrier),
-                        "ki_profil": self.ki_profil.isChecked(), **self.options()}
-            settings["flagge"] = self.flag_path          # im Projektordner nur der Dateiname: Projekt bleibt verschiebbar
+                        "grundpaket": self.base.key(), "ki_profil": self.ki_profil.isChecked(), **self.options()}
+            settings["flagge"] = self._look()["flagge"]  # im Projektordner nur der Dateiname: Projekt bleibt verschiebbar
             self.main.document.edit(tr("Change build settings"), lambda raw, meta: meta.update(bauen=settings))
             if not self.main.save_project():
                 return
@@ -1214,6 +1109,8 @@ class BuildDialog(QDialog):
             self.record = None
             self.messages.clear()
             self.issue_list.clear()
+            if hasattr(self.main, "clear_build_issues"):
+                self.main.clear_build_issues()          # UX B14
             if not self.swofty():
                 self.add_message({"id": "EGO_VERALTET", "kurz": "DEP-01", "schwere": "warnung", "text": tr(EGO_DEPRECATED)})
             self._update_issue_summary()
@@ -1226,7 +1123,8 @@ class BuildDialog(QDialog):
             self._update_buttons()
             self.progress.setValue(0)
             shift = self.project.manifest.get("versatz", [0, 0, 0])
-            self.check_key = check_key(self.project.raw, self.project.folder, shift)
+            eingabe = generator_raw(self.project.raw, self.project.manifest)       # wie der Bau (Raster, UX A11)
+            self.check_key = check_key(eingabe, self.project.folder, shift)
             cached = getattr(self.main, "check_cache", {}).get(self.check_key)
             if cached is not None:
                 self.phase.setText(tr("Pre-check: using the result of the last check of this state"))
@@ -1236,7 +1134,7 @@ class BuildDialog(QDialog):
             self.phase.setText(tr("Pre-check with generator …"))
             self.job = ProcessJob(self)
             self.job.done.connect(self.checked)
-            self.job.start(worker_command(), {"task": "analyse", "raw": copy.deepcopy(self.project.raw),
+            self.job.start(worker_command(), {"task": "analyse", "raw": eingabe,
                                               "basis": str(self.project.folder), "toolkit": str(root), "shift": shift})
         except (ValueError, OSError) as error:
             self.phase.setText(meldung(error))
@@ -1247,11 +1145,95 @@ class BuildDialog(QDialog):
         from .ansicht import settings
         from .traeger_ui import CarrierDialog
         text = self.carrier.text().strip()
-        path = CarrierDialog.ask(self, text if missing and text else None, settings())
+        try:
+            root = toolkit_path(self.project.manifest.get("werkzeugkasten"))
+        except ValueError:
+            root = None
+        path = CarrierDialog.ask(self, text if missing and text else None, settings(), root)
         if path:
             self.carrier.setText(str(path))
             self.validate()
         return bool(path)
+
+    # ------------------------------------------------------------------ Grundpaket
+    def _base_changed(self, key):
+        """Auswahl geändert: Trägerfeld auf das Paket dieses Grundpakets setzen (Spielstrecke: Ablage nach dem
+        Extrahieren, auch wenn es noch fehlt)."""
+        from .ansicht import settings as app_settings
+        if key == traeger.FILE_KEY:
+            self.paths_toggle.setChecked(True)
+            self.carrier.setFocus()
+            return
+        path = traeger.carrier_for_key(key, app_settings(), self.toolkit_root)
+        self.carrier.blockSignals(True)
+        self.carrier.setText(str(path or traeger.carrier_target()))
+        self.carrier.blockSignals(False)
+        self.validate()
+        self._update_paths_summary()
+        self._update_shared_carrier()
+        self._update_profile_hint()
+
+    def _carrier_edited(self, text):
+        """Träger von Hand gewählt: Auswahl folgt (unbekannter Pfad → „Andere Träger-Datei“)."""
+        text = text.strip()
+        key = traeger.key_for_carrier(text) if text and Path(text).is_file() else traeger.FILE_KEY
+        if key == traeger.FILE_KEY:
+            key = next((traeger.game_key(t) for t in traeger.GAME_CARRIERS
+                        if text and Path(text) == traeger.game_carrier_target(t)), key)
+        if key != self.base.key():
+            self.base.set_key(key)
+            self.validate()
+            self._update_shared_carrier()
+            self._update_profile_hint()
+
+    def _extract_base(self):
+        """Träger der gewählten Spielstrecke aus dem eigenen Spiel bauen (``paket_tool.py spieltraeger``), dann bauen."""
+        track = traeger.game_track(self.base.key())
+        target = traeger.game_carrier_target(track)
+        problem = traeger.space_problem(target.parent, 700_000_000)
+        if problem:
+            raise ValueError(problem)
+        if self.toolkit_root is None:
+            raise ValueError(tr("Toolkit not found: the base package cannot be extracted from the game."))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.carrier.blockSignals(True)
+        self.carrier.setText(str(target))
+        self.carrier.blockSignals(False)
+        self.busy(True)
+        self._begin_run()
+        self.set_state("preparing")
+        self._puls(True)                                # UX B17: (0, 0) zeichnete das Stylesheet als vollen Balken
+        self.phase.setText(tr("Extracting the base package {track} from your game folder (read only, about a minute) …",
+                              track=traeger.GAME_CARRIERS.get(track, track)))
+        self._update_buttons()
+        self.job = ProcessJob(self)
+        self.job.done.connect(self._extracted)
+        self.job.start(tool_command(self.toolkit_root, "paket_tool.py", ["spieltraeger", track, str(target)]))
+
+    def _extracted(self, code, text):
+        from .ansicht import settings as app_settings
+        old, self.job = self.job, None
+        if old:
+            old.deleteLater()
+        self._puls(False)
+        self.busy(False)
+        self.cancel_button.setText(tr("Cancel"))
+        target = Path(self.carrier.text().strip())
+        if code == 0 and target.is_file() and traeger.inspect_carrier(target)["ok"]:
+            if getattr(self.main, "interactive", False):
+                traeger.remember_carrier(app_settings(), target)
+            self.validate()
+            self.log.appendPlainText(tr("Base package extracted: {path}", path=target))
+            self.start_build()
+            return
+        if code == -2:
+            self.phase.setText(tr("Extraction cancelled · no build started"))
+            self.set_state("cancelled")
+        else:
+            last = " · ".join(line for line in (text or "").strip().splitlines()[-3:])
+            self.phase.setText(tr("The base package could not be built from your game: {error}", error=last or code))
+            self.set_state("error")
+        self._update_buttons()
 
     def _ensure_carrier(self):
         """Träger fehlt beim Bauen: Nutzer fragen (nur im echten Editor; Tests und Skripte fragen nie)."""
@@ -1331,20 +1313,32 @@ class BuildDialog(QDialog):
     def add_message(self, message):
         from .adapter import issue_from_message
         issue = issue_from_message(message)
+        if any(m.get("id") == issue.get("id") and m.get("text") == issue.get("text") for m in self.messages):
+            return                                      # UX B14: Vorprüfung und Generator melden dasselbe einmal
         self.messages.append(issue)
-        rank, color, symbol = ISSUE_LEVELS.get(issue["level"], ISSUE_LEVELS["Hinweis"])
-        item = QListWidgetItem(f"{symbol} {tr(issue['level'])} · {issue.get('kurz', issue['id'])} · "
-                               f"{meldung(issue['text'])}")
-        item.setData(Qt.UserRole, issue)
-        item.setData(Qt.UserRole + 1, rank)
-        if rank < 2:
-            item.setForeground(QBrush(QColor(color)))
-        row = self.issue_list.count()                  # Fehler vor Warnungen vor Hinweisen, sonst in Eingangsreihenfolge
-        while row > 0 and self.issue_list.item(row - 1).data(Qt.UserRole + 1) > rank:
-            row -= 1
-        self.issue_list.insertItem(row, item)
+        self._liste_neu()
         self._update_issue_summary()
         self.main.add_build_issue(issue, self.record["id"] if self.record else tr("Pre-check"))
+
+    def _liste_neu(self):
+        """Liste der Baumeldungen: Fehler vor Warnungen vor Hinweisen, sonst in Eingangsreihenfolge; gleiche Meldungen
+        ab fünf Stück als Sammelzeile (UX B15)."""
+        from .meldungen_ui import deutsche_zahlen, gruppieren, zeile
+        aktuell = self.issue_list.currentItem()
+        gewaehlt = aktuell.data(Qt.UserRole) if aktuell is not None else None
+        self.issue_list.clear()
+        geordnet = sorted(self.messages, key=lambda i: ISSUE_LEVELS.get(i["level"], ISSUE_LEVELS["Hinweis"])[0])
+        for issue in gruppieren(geordnet):
+            rank, color, symbol = ISSUE_LEVELS.get(issue["level"], ISSUE_LEVELS["Hinweis"])
+            item = QListWidgetItem(zeile(issue))
+            item.setToolTip(zeile(issue) + "\n" + deutsche_zahlen(meldung(issue.get("text", ""))))
+            item.setData(Qt.UserRole, issue)
+            item.setData(Qt.UserRole + 1, rank)
+            if rank < 2:
+                item.setForeground(QBrush(QColor(color)))
+            self.issue_list.addItem(item)
+            if gewaehlt is not None and issue == gewaehlt:
+                self.issue_list.setCurrentItem(item)
 
     def _update_issue_summary(self):
         counts = [0, 0, 0]
@@ -1363,6 +1357,18 @@ class BuildDialog(QDialog):
         for row in range(self.issue_list.count()):
             item = self.issue_list.item(row)
             item.setHidden(item.data(Qt.UserRole + 1) > limit)
+
+    def _ausblenden_und(self, funktion):
+        """Knopf einer Meldung (UX B16): erst den fast bildschirmhohen Dialog ausblenden, sonst geschieht alles dahinter
+        („Show object“ zeigte nichts); „Build“ öffnet ihn mit Ergebnis wieder."""
+        def ausfuehren():
+            self.background_hidden = True
+            self.hide()
+            label = getattr(self.main, "status_label", None)
+            if label is not None:
+                label.setText(tr("The build dialog is hidden; Build opens it again."))
+            funktion()
+        return ausfuehren
 
     def jump_message(self, item):
         self.main.jump_issue(item)
@@ -1403,7 +1409,7 @@ class BuildDialog(QDialog):
                    bool(terminal.get("pakete")) and all(p.get("pruefung_ok") for p in terminal["pakete"]))
         if success:
             self.result = terminal
-            label = tr("Package checked") if terminal["status"] == "ok" else tr("Checked with carrier deviation")
+            label = tr("Package checked") if terminal["status"] == "ok" else tr("Checked with a deviation from the base package")
             self.phase.setText(label + tr(" · playtest open"))
             self.progress.setValue(1000)
             self.set_state("done")
@@ -1427,8 +1433,8 @@ class BuildDialog(QDialog):
             self._update_buttons()
             self.set_inject_target(self.record)
             if self.record["optionen"].get("ziel") == "swofty":
-                self.result_text.appendPlainText(tr(("Drag it onto the Addons page of Swofty Launcher and start the "
-                                                     "game from the launcher.")))
+                self.result_text.appendPlainText(tr("“Install and start” installs it in Swofty Launcher and starts the "
+                                                    "game; or drag the ZIP onto Swofty's Addons page."))
         else:
             self.result = None
             status = "abgebrochen" if code in (3, -2) else "fehlgeschlagen"
@@ -1436,7 +1442,13 @@ class BuildDialog(QDialog):
                 2: tr("Check error · package discarded"), -2: tr(("Timeout while cancelling · process tree ended; "
                                                                "temporary packages removed")),
                 3: tr("Build cancelled"), -1: text,
-            }.get(code, "Bau fehlgeschlagen oder vollständiges Ergebnis fehlt")
+            }.get(code, tr("Build failed or the complete result is missing"))
+            reason = meldung(reason)
+            stopp = re.match(r"^Check \((\w+)\): (\d+) error", str((terminal or {}).get("text") or ""))
+            if stopp:       # UX B13: kein CLI-Schalter in der Oberfläche, sondern der nächste Schritt
+                reason = trn(int(stopp.group(2)),
+                             "The check found {n} error – the build stopped. Fix it (list below) and build again.",
+                             "The check found {n} errors – the build stopped. Fix them (list below) and build again.")
             self.phase.setText(reason)
             self.set_state("cancelled" if code in (3, -2) else "error")
             self.result_text.setPlainText(tr("{status} · exit code {code}\n{reason}", status=tr(status).capitalize(), code=code, reason=reason))
@@ -1492,6 +1504,9 @@ class BuildDialog(QDialog):
         settings = self.project.manifest.get("bauen", {})
         program = swofty_programm(store.value("swofty/programm") or None) or swofty_programm(settings.get("swofty_programm"))
         if program is None:
+            main = self.main
+            if getattr(main, "interactive", False) and hasattr(main, "ask_swofty") and not main.ask_swofty():
+                return None
             value, _ = QFileDialog.getOpenFileName(self, tr("Choose swofty.exe (the launcher's bin folder)"), "", "swofty.exe")
             if not value:
                 return None
@@ -1750,6 +1765,7 @@ class SwoftyAddonsDialog(QDialog):
 
     def __init__(self, programm, parent=None, runner=None):
         super().__init__(parent)
+        help_key(self, "build")                # F1: Hilfe an dieser Stelle (UX H5, Paket 8)
         from .adapter import swofty_addon_befehl, swofty_addons
         self.programm, self._befehl, self._liste = programm, swofty_addon_befehl, swofty_addons
         self.runner = runner or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=600,
@@ -1772,7 +1788,7 @@ class SwoftyAddonsDialog(QDialog):
         self.disable_button = QPushButton(tr("Disable"))
         self.remove_button = QPushButton(tr("Remove …"))
         self.remove_button.setToolTip(tr("Uninstall the selected Mapeditor add-ons from the launcher (the packages in "
-                                         "your package folder stay). Carriers still needed by a track stay."))
+                                         "your package folder stay). Base packages still needed by a track stay."))
         close = QPushButton(tr("Close"))
         self.enable_button.clicked.connect(lambda: self._run("enable"))
         self.disable_button.clicked.connect(lambda: self._run("disable"))
@@ -1822,7 +1838,7 @@ class SwoftyAddonsDialog(QDialog):
         bleiben = [a for a in wahl if any(n not in ids for n in self.gebraucht.get(a["id"], []))]
         weg = [a for a in wahl if a not in bleiben]
         if not weg:
-            self.info.setText(tr("Nothing to remove: only Mapeditor add-ons can be removed here, and carriers that a "
+            self.info.setText(tr("Nothing to remove: only Mapeditor add-ons can be removed here, and base packages that a "
                                  "remaining track needs stay."))
             return
         text = tr("Remove {anzahl} add-ons from the launcher ({gb} GB)?", anzahl=len(weg),
@@ -1834,26 +1850,36 @@ class SwoftyAddonsDialog(QDialog):
         self._run("remove", weg)
 
 
+def groesse_text(byte):
+    """Größe für Menschen (UX T13): unter 1 GB in MB („20 MB“ statt „0.0 GB“), sonst GB."""
+    return zahl(byte / 1e6, 0, "MB") if byte < 1e9 else zahl(byte / 1e9, 2, "GB")
+
+
 class CleanupDialog(QDialog):
     """Alte Bauten (Arbeitsordner) und Pakete mit Größe und Spieltest-Ergebnis; Löschen nach Bestätigung.
 
-    Vorausgewählt ist alles außer dem jüngsten Bau, dem jüngsten Bau mit Spieltest „ok“ und dem zuletzt ins Spiel
-    übertragenen Paket. Gelöscht wird nur direkt in den beiden Ordnern (Name des Baus, ``.zip``, ``.abbruch``)."""
+    UX B10 (Paket 8, 3.12.2026): vorausgewählt sind nur Bauten des offenen Projekts (Spieltest-Protokoll), außer dem
+    jüngsten, allen mit Spieltest „ok“ und dem zuletzt ins Spiel übertragenen. Bauten anderer Projekte und
+    Grundpakete (``mapeditor_traeger_*``, von Strecken-Addons gebraucht) wählt nur der Nutzer selbst. Gelöscht wird nur
+    direkt in den beiden Ordnern (Name des Baus, ``.zip``, ``.abbruch``)."""
 
     def __init__(self, project, output, packages, parent=None):
         super().__init__(parent)
+        help_key(self, "care")                # F1: Hilfe an dieser Stelle (UX H5, Paket 8)
         self.project = project
         self.output, self.packages = Path(output).resolve(), Path(packages).resolve()
         self.setWindowTitle(tr("Clean up old builds"))
         self.resize(860, 520)
         layout = QVBoxLayout(self)
-        info = QLabel(tr(("Working folder: {output}\nPackage folder: {packages}\nPreselected: everything except the "
-                          "newest build, the newest build with playtest “ok” and the package last transferred to the "
-                          "game."), output=self.output, packages=self.packages))
+        info = QLabel(tr(("Working folder: {output}\nPackage folder: {packages}\nPreselected are only older builds of "
+                          "this project. The newest build, builds with playtest “ok”, the package last transferred to "
+                          "the game, builds of other projects and base packages stay unless you tick them."),
+                         output=self.output, packages=self.packages))
         info.setWordWrap(True)
         layout.addWidget(info)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels([tr("Delete"), tr("Build run"), tr("Date"), tr("Size"), tr("Build status"), tr("Playtest")])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels([tr("Delete"), tr("Build run"), tr("Project"), tr("Date"), tr("Size"),
+                                              tr("Build status"), tr("Playtest")])
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
@@ -1902,28 +1928,41 @@ class CleanupDialog(QDialog):
             out.append({"name": name, "pfade": paths, "groesse": size, "datum": date, "eintrag": records.get(name)})
         return sorted(out, key=lambda e: e["datum"])
 
-    def reload(self):
-        self.items = self.entries()
-        keep = set()
-        if self.items:
-            keep.add(self.items[-1]["name"])
-        good = [e for e in self.items if (e["eintrag"] or {}).get("status") == "ok"]
-        if good:
-            keep.add(good[-1]["name"])
-        injected = [e for e in self.items if (e["eintrag"] or {}).get("injiziert")]
+    @staticmethod
+    def owner(entry):
+        """``eigen`` (im Spieltest-Protokoll des Projekts), ``grundpaket`` (geteilter Träger) oder ``fremd``."""
+        if entry["name"].startswith("mapeditor_traeger_") or entry["name"].startswith("traeger_"):
+            return "grundpaket"
+        return "eigen" if entry["eintrag"] is not None else "fremd"
+
+    def preselected(self):
+        """Namen der vorausgewählten Bauten (siehe Klassenbeschreibung)."""
+        own = [e for e in self.items if self.owner(e) == "eigen"]
+        keep = {e["name"] for e in own if (e["eintrag"] or {}).get("status") == "ok"}
+        if own:
+            keep.add(own[-1]["name"])
+        injected = [e for e in own if e["eintrag"].get("injiziert")]
         if injected:
             keep.add(max(injected, key=lambda e: e["eintrag"]["injiziert"])["name"])
+        return {e["name"] for e in own} - keep
+
+    def reload(self):
+        self.items = self.entries()
+        chosen = self.preselected()
+        owners = {"eigen": str(self.project.raw.get("name") or "") or tr("this project"), "grundpaket": tr("base package (shared)"),
+                  "fremd": tr("other project")}
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.items))
         for r, e in enumerate(self.items):
             record = e["eintrag"] or {}
             check = QTableWidgetItem()
             check.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
-            check.setCheckState(Qt.Unchecked if e["name"] in keep else Qt.Checked)
+            check.setCheckState(Qt.Checked if e["name"] in chosen else Qt.Unchecked)
             self.table.setItem(r, 0, check)
             status = tr(record.get("status", "–")) + (tr(" · in game") if record.get("injiziert") else "")
-            for c, value in enumerate((e["name"], datetime.fromtimestamp(e["datum"]).strftime("%d.%m.%Y %H:%M"),
-                                       zahl(e["groesse"] / 1e9, 2, "GB"), tr(record.get("bau_status", "–")), status), 1):
+            for c, value in enumerate((e["name"], owners[self.owner(e)],
+                                       datetime.fromtimestamp(e["datum"]).strftime("%d.%m.%Y %H:%M"),
+                                       groesse_text(e["groesse"]), tr(record.get("bau_status", "–")), status), 1):
                 self.table.setItem(r, c, QTableWidgetItem(value))
         self.table.blockSignals(False)
         self._update_total()
@@ -1935,7 +1974,7 @@ class CleanupDialog(QDialog):
         chosen = self.selected()
         total = sum(e["groesse"] for e in self.items)
         self.total.setText(tr("{anzahl} of {gesamt} selected · {groesse} of {total}", anzahl=len(chosen), gesamt=len(self.items),
-                              groesse=zahl(sum(e['groesse'] for e in chosen) / 1e9, 1, 'GB'), total=zahl(total / 1e9, 1, 'GB')))
+                              groesse=groesse_text(sum(e['groesse'] for e in chosen)), total=groesse_text(total)))
         self.delete_button.setEnabled(bool(chosen))
 
     def confirm(self, chosen):
@@ -1980,31 +2019,48 @@ class CleanupDialog(QDialog):
 class PlaytestDialog(QDialog):
     def __init__(self, project, parent=None, select=None):
         super().__init__(parent)
+        help_key(self, "care")                # F1: Hilfe an dieser Stelle (UX H5, Paket 8)
         self.project = project
         self.setWindowTitle(tr("Playtest log"))
         self.resize(850, 550)
         layout = QVBoxLayout(self)
+        # UX B5 (Paket 8): der Dialog sagt, wozu er da ist, jedes Feld hat eine Beschriftung, Schließen unten rechts
+        intro = QLabel(tr("Every build of this project is listed here. After driving it in the game, note how it went: "
+                          "the log stays with the project and shows later which change caused a problem."))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        layout.addWidget(QLabel(tr("Builds (newest at the bottom):")))
         self.entries = QListWidget()
         for entry in project.playtests:
             self.entries.addItem(self._title(entry))
-        layout.addWidget(self.entries)
+        layout.addWidget(self.entries, 1)
         self.package = QLabel(tr("No build in the project yet."))
         self.package.setWordWrap(True)
         self.package.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.package)
+        form = QFormLayout()
         self.status = QComboBox()
         for state in PLAYTEST_STATES:
             self.status.addItem(tr(state), state)
-        layout.addWidget(self.status)
+        self.status.setToolTip(tr("open = not driven yet · ok = runs as intended · Crash = the game crashed · "
+                                  "Problem = runs, but something is wrong (describe it below)"))
+        form.addRow(tr("Result in the game:"), self.status)
         self.text = QPlainTextEdit()
         self.text.setPlaceholderText(tr("Playtest result: track, slot, observation …"))
-        layout.addWidget(self.text)
+        form.addRow(tr("Notes:"), self.text)
+        layout.addLayout(form, 1)
         self.message = QLabel()
         layout.addWidget(self.message)
         self.save_button = QPushButton(tr("Save playtest"))
         self.save_button.setEnabled(bool(project.playtests) and not project.readonly)
         self.save_button.clicked.connect(self.save)
-        layout.addWidget(self.save_button)
+        self.close_button = QPushButton(tr("Close"))
+        self.close_button.clicked.connect(self.accept)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(self.close_button)
+        layout.addLayout(buttons)
         self.entries.currentRowChanged.connect(self.select)
         if project.playtests:
             index = next((i for i, e in enumerate(project.playtests) if select and e.get("id") == select),
@@ -2015,9 +2071,15 @@ class PlaytestDialog(QDialog):
     def _title(entry):
         note = f" · „{entry['beschreibung']}“" if entry.get("beschreibung") else ""
         game = tr(" · in game") if entry.get("injiziert") else ""
-        return tr("{datum} · {name}{note} · build: {bau}{game} · playtest: {spieltest}", datum=entry['datum'],
+        try:                                           # UX T13: „03.12.2026 11:57“ statt ISO-Zeitstempel
+            datum = datetime.fromisoformat(str(entry["datum"])).strftime("%d.%m.%Y %H:%M")
+        except (KeyError, ValueError):
+            datum = str(entry.get("datum", ""))
+        # ein fehlgeschlagener oder abgebrochener Bau hat nichts zu spielen
+        spieltest = "—" if entry.get("bau_status") in ("fehlgeschlagen", "abgebrochen") else tr(entry.get("status", "offen"))
+        return tr("{datum} · {name}{note} · build: {bau}{game} · playtest: {spieltest}", datum=datum,
                   name=entry.get('name', ''), note=note, bau=tr(str(entry.get('bau_status'))), game=game,
-                  spieltest=tr(entry.get('status', 'offen')))
+                  spieltest=spieltest)
 
     def select(self, index):
         if index >= 0:

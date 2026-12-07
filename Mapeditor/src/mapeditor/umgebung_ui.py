@@ -10,7 +10,8 @@ from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout,
+    QWidget,
 )
 
 from . import umgebung
@@ -20,6 +21,25 @@ from .ux import zahl
 
 #: Filterwert „Own models“ im Katalog (Einträge mit ``quelle == "projekt"``)
 EIGENE = "__projekt__"
+
+
+def anzeigename(eintrag):
+    """Name im Katalog: eigene Modelle ohne das interne ``usr_`` (die Kennung steht im Tooltip, UX U1); Spielmodelle
+    lesbar statt als Dateiname (UX T12, 3.12.2026): „core_building_commercial_a“ → „Building commercial A“."""
+    name = (eintrag or {}).get("name") or umgebung.kurzname((eintrag or {}).get("modell", ""))
+    if (eintrag or {}).get("quelle") == "projekt":
+        return name[len("usr_"):] if name.startswith("usr_") else name
+    return lesbar(name)
+
+
+def lesbar(name):
+    """Kennung eines Spielmodells als Name: ohne Ordnerpräfix, Buchstaben- und Nummernteile groß bzw. als Zahl."""
+    teile = [t for t in str(name).split("_") if t]
+    while len(teile) > 1 and teile[0] in ("core", "st", "por", "sil", "env"):
+        teile.pop(0)
+    woerter = [t.upper() if len(t) == 1 and t.isalpha() else t for t in teile]
+    text = " ".join(woerter)
+    return text[:1].upper() + text[1:] if text else str(name)
 
 
 def _kreis(farbe, groesse=12):
@@ -69,8 +89,9 @@ class LibraryDialog(QDialog):
                 extra.append(", ".join(e["effekte"]))
             if (e.get("optionen") or {}).get("kollision") == "quader":
                 extra.append(tr("collision"))
-            text = tr("{name} · {anzahl} triangles", name="usr_" + e["name"], anzahl=e.get("dreiecke", 0))
+            text = tr("{name} · {anzahl} triangles", name=e["name"], anzahl=e.get("dreiecke", 0))
             self.list.addItem(text + (" · " + " · ".join(extra) if extra else ""))
+            self.list.item(self.list.count() - 1).setToolTip("usr_" + e["name"])
         if not self.eintraege:
             self.list.addItem(tr("The library is empty. Choose an own model and click “Save to library”."))
             self.list.setEnabled(False)
@@ -140,10 +161,22 @@ class EnvironmentPanel(QScrollArea):
         self.setWidget(inner)
         root = QHBoxLayout(inner)
         root.setContentsMargins(6, 4, 6, 4)
-        root.addWidget(self._catalog_box(), 5)
-        root.addWidget(self._detail_box(), 2)
-        root.addWidget(self._scatter_box(), 4)
-        root.addWidget(self._row_box(), 3)
+        # UX L11 (2.12.2026): vorher vier Spalten nebeneinander, schon bei 1.920 px lief „Reihe“ über und bei 1.366 px
+        # war sie nicht zu sehen. Jetzt: Katalog links (alle drei Wege brauchen die dort gewählten Modelle), rechts
+        # Unterreiter; das Werkzeug wählt den passenden (``show_tool_tab``).
+        root.addWidget(self._catalog_box(), 3)
+        self.tool_tabs = QTabWidget()
+        self.tool_tabs.setDocumentMode(True)
+        for box, titel, tipp in ((self._detail_box(), tr("Model"),
+                                  tr("Preview and details of the model chosen in the catalogue (tool Place, U).")),
+                                 (self._scatter_box(), tr("Plant area"),
+                                  tr("Plant an area with the models chosen in the catalogue (tool Plant, B).")),
+                                 (self._row_box(), tr("Row along the track"),
+                                  tr("Place the first chosen model at equal distances along the track."))):
+            box.setTitle("")
+            box.setFlat(True)
+            self.tool_tabs.setTabToolTip(self.tool_tabs.addTab(box, titel), tipp)
+        root.addWidget(self.tool_tabs, 2)
         # Die Auswahl (Eigenschaften der gewählten Objekte, Bodenbewuchs) und das Feld „Gelände“ sitzen im Hauptfenster
         # rechts bei den Eigenschaften; das Fenster fügt ``selection_box`` und ``terrain_box`` dort ein (sichtbar in den
         # Umgebungswerkzeugen).
@@ -174,7 +207,7 @@ class EnvironmentPanel(QScrollArea):
         for key in umgebung.KATEGORIEN:
             self.category.addItem(tr(umgebung.KATEGORIE_NAMEN[key]), key)
         self.category.currentIndexChanged.connect(self.fill_list)
-        self.reload_button = QPushButton(tr("Reload"))
+        self.reload_button = QPushButton(tr("Reload catalogue"))
         self.reload_button.setToolTip(tr(("Rebuild the catalogue from the game folder (takes a while; the game folder "
                                           "is only read).")))
         self.reload_button.clicked.connect(self.refresh_requested)
@@ -188,10 +221,13 @@ class EnvironmentPanel(QScrollArea):
         self.library_button.setToolTip(tr("Your model library across all projects: take a saved own model into this "
                                           "project, or delete it from the library."))
         self.library_button.clicked.connect(self.library_requested)
-        row.addWidget(self.import_button)
-        row.addWidget(self.library_button)
-        row.addWidget(self.reload_button)
         layout.addLayout(row)
+        knoepfe = QHBoxLayout()                  # eigene Zeile: der Katalog bleibt auch auf Notebooks schmal genug
+        knoepfe.addWidget(self.import_button)
+        knoepfe.addWidget(self.library_button)
+        knoepfe.addStretch(1)
+        knoepfe.addWidget(self.reload_button)
+        layout.addLayout(knoepfe)
         self.list = QListWidget()
         self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.list.setUniformItemSizes(True)
@@ -268,6 +304,9 @@ class EnvironmentPanel(QScrollArea):
         box = QGroupBox(tr("Plant area (tool B)"))
         form = QFormLayout(box)
         form.setVerticalSpacing(3)
+        self.plant_models = QLabel()                 # welche Modelle gepflanzt werden (Katalog links)
+        self.plant_models.setWordWrap(True)
+        form.addRow(self.plant_models)
         self.form_choice = QComboBox()
         self.form_choice.setToolTip(tr('Shape of the area to plant: a rectangle or brush strokes on the map, a band along the track or the whole infield.'))
         self.form_choice.addItem(tr("Rectangle"), "rechteck")
@@ -312,11 +351,10 @@ class EnvironmentPanel(QScrollArea):
         self.dice = QPushButton(tr("Roll dice"))
         self.dice.setToolTip(tr("Choose a new seed (different distribution)"))
         self.dice.clicked.connect(self.roll_seed)
-        row.addWidget(self.random_rotation, 1)
-        row.addWidget(QLabel(tr("Random seed")))
-        row.addWidget(self.seed)
+        form.addRow(self.random_rotation)
+        row.addWidget(self.seed, 1)
         row.addWidget(self.dice)
-        form.addRow(row)
+        form.addRow(tr("Random seed"), row)
         row = QHBoxLayout()
         self.band_from = _spin(0, 30000, 0, 50, 0, " m")
         self.band_to = _spin(0, 30000, 500, 50, 0, " m")
@@ -355,6 +393,9 @@ class EnvironmentPanel(QScrollArea):
         box = QGroupBox(tr("Row along the track"))
         form = QFormLayout(box)
         form.setVerticalSpacing(3)
+        self.row_model = QLabel()                    # welches Modell gereiht wird (Katalog links)
+        self.row_model.setWordWrap(True)
+        form.addRow(self.row_model)
         row = QHBoxLayout()
         self.row_from = _spin(0, 30000, 0, 50, 0, " m")
         self.row_to = _spin(0, 30000, 200, 50, 0, " m")
@@ -411,6 +452,9 @@ class EnvironmentPanel(QScrollArea):
         row.addWidget(self.hill_button)
         row.addWidget(self.mountain_button)
         layout.addLayout(row)
+        self.terrain_fields = QWidget()               # Höhe, Radius, Löschen: nur mit Form oder bereitem Knopf
+        felder = QVBoxLayout(self.terrain_fields)
+        felder.setContentsMargins(0, 0, 0, 0)
         form = QFormLayout()
         form.setVerticalSpacing(3)
         self.terrain_height = _spin(-60, 2000, 40, 10, 0, " m")
@@ -419,7 +463,7 @@ class EnvironmentPanel(QScrollArea):
         self.terrain_radius.setToolTip(tr("Radius of the shape; the edge fades out smoothly (cosine bell)"))
         form.addRow(tr("Height"), self.terrain_height)
         form.addRow(tr("Radius"), self.terrain_radius)
-        layout.addLayout(form)
+        felder.addLayout(form)
         self.terrain_height.valueChanged.connect(lambda v: self._terrain_send("hoehe_m", v))
         self.terrain_radius.valueChanged.connect(lambda v: self._terrain_send("radius_m", v))
         self.terrain_text = QLabel()
@@ -428,7 +472,8 @@ class EnvironmentPanel(QScrollArea):
         self.terrain_delete = QPushButton(tr("Delete shape"))
         self.terrain_delete.setToolTip(tr("Remove the selected hill/mountain (Del)"))
         self.terrain_delete.clicked.connect(self.terrain_delete_requested)
-        layout.addWidget(self.terrain_delete)
+        felder.addWidget(self.terrain_delete)
+        layout.addWidget(self.terrain_fields)
         layout.addStretch(1)
         self._terrain_form = None
         return box
@@ -455,6 +500,11 @@ class EnvironmentPanel(QScrollArea):
             self.terrain_armed.emit(art)
         elif not andere.isChecked():
             self.terrain_armed.emit(None)
+        self._terrain_felder_zeigen()
+
+    def _terrain_felder_zeigen(self):
+        """Höhe/Radius gelten für den gewählten oder den nächsten gesetzten Hügel/Berg: nur dann zeigen (UX L12)."""
+        self.terrain_fields.setVisible(self._terrain_form is not None or self.armed_terrain() is not None)
 
     def armed_terrain(self):
         return "huegel" if self.hill_button.isChecked() else "berge" if self.mountain_button.isChecked() else None
@@ -464,6 +514,7 @@ class EnvironmentPanel(QScrollArea):
         self.hill_button.setChecked(False)
         self.mountain_button.setChecked(False)
         self._loading = False
+        self._terrain_felder_zeigen()
 
     def terrain_values(self):
         return {"hoehe_m": self.terrain_height.value(), "radius_m": self.terrain_radius.value()}
@@ -480,6 +531,7 @@ class EnvironmentPanel(QScrollArea):
             self.terrain_delete.setEnabled(form is not None and editierbar)
             for widget in (self.hill_button, self.mountain_button):
                 widget.setEnabled(editierbar)
+            self._terrain_felder_zeigen()
             if form is None:
                 self.terrain_text.setText(tr("Hills lie inside the track area (visible and drivable), mountains "
                                              "outside (scenery only). Press a button, then click on the map."))
@@ -501,6 +553,10 @@ class EnvironmentPanel(QScrollArea):
         self.selection_text = QLabel()
         self.selection_text.setWordWrap(True)
         layout.addWidget(self.selection_text)
+        # Felder und Knöpfe der Auswahl: ohne Auswahl ausgeblendet statt 13 grauer Felder (UX L12, 2.12.2026)
+        self.selection_details = QWidget()
+        details = QVBoxLayout(self.selection_details)
+        details.setContentsMargins(0, 0, 0, 0)
         form = QFormLayout()
         form.setVerticalSpacing(3)
         self.height_box = _spin(umgebung.HOEHE_MIN, umgebung.HOEHE_MAX, 0, 0.5, 2, " m")
@@ -517,7 +573,8 @@ class EnvironmentPanel(QScrollArea):
         self.ground_box.setToolTip(tr(("How the build puts the object on the ground. Automatic: the footprint stands "
                                        "on the lowest ground point below it (nothing floats on slopes) and models "
                                        "whose geometry starts above their origin, e.g. big screens, are lowered onto "
-                                       "the ground. Model origin: as before 15 Nov 2026.")) + " " + tr(
+                                       "the ground. Model origin: the origin of the model stands on the ground (as in older "
+                                       "projects).")) + " " + tr(
             "Foundation: the build levels the ground under the object to its highest point (objects on slopes)."))
         self.ground_box.activated.connect(lambda _i: self._send("boden", self.ground_box.currentData()))
         self.scale_box = _spin(umgebung.SKALA_MIN, umgebung.SKALA_MAX, 1, 0.1, 2)
@@ -534,10 +591,10 @@ class EnvironmentPanel(QScrollArea):
         form.addRow(tr("Object scale"), self.scale_box)
         form.addRow("", self.span_box)
         form.addRow(tr("Group"), self.group)
-        layout.addLayout(form)
+        details.addLayout(form)
         self.front_text = QLabel()
         self.front_text.setWordWrap(True)
-        layout.addWidget(self.front_text)
+        details.addWidget(self.front_text)
         front = QGridLayout()
         self.face_button = QPushButton(tr("Face the track"))
         self.face_button.setToolTip(tr("Turn the selected objects so that their front faces the nearest point of the "
@@ -553,7 +610,7 @@ class EnvironmentPanel(QScrollArea):
         front.addWidget(self.face_button, 0, 0, 1, 2)
         front.addWidget(self.front_turn, 1, 0)
         front.addWidget(self.front_reset, 1, 1)
-        layout.addLayout(front)
+        details.addLayout(front)
         self.height_box.editingFinished.connect(lambda: self._send("hoehe_m", self.height_box.value()))
         self.rotation_box.editingFinished.connect(lambda: self._send("drehung_grad", self.rotation_box.value()))
         self.scale_box.editingFinished.connect(lambda: self._send("skala", self.scale_box.value()))
@@ -571,10 +628,11 @@ class EnvironmentPanel(QScrollArea):
         buttons.addWidget(self.group_button, 0, 0)
         buttons.addWidget(self.group_delete, 0, 1)
         buttons.addWidget(self.delete_button, 1, 0, 1, 2)
-        layout.addLayout(buttons)
+        details.addLayout(buttons)
+        layout.addWidget(self.selection_details)
         self.ground_cover = QCheckBox(tr("Ground cover (grass/weeds)"))
         self.ground_cover.setToolTip(tr("Off: the build clears the ground cover as before. On: grass and weeds of the "
-                                        "carrier are kept. New environment files start with “on”."))
+                                        "base package are kept. New environment files start with “on”."))
         self.ground_cover.toggled.connect(lambda on: None if self._loading else self.ground_cover_toggled.emit(on))
         layout.addWidget(self.ground_cover)
         self.count_label = QLabel()
@@ -599,7 +657,7 @@ class EnvironmentPanel(QScrollArea):
         self.list.blockSignals(True)
         self.list.clear()
         shown = 0
-        for m in self.models:
+        for m in sorted(self.models, key=lambda m: m.get("quelle") != "projekt"):    # eigene Modelle oben (UX U1)
             if key == EIGENE:
                 if m.get("quelle") != "projekt":
                     continue
@@ -608,11 +666,13 @@ class EnvironmentPanel(QScrollArea):
             if needle and needle not in f"{m.get('name', '')} {m.get('familie', '')} {m.get('modell', '')}".casefold():
                 continue
             size = m.get("groesse_m") or [0, 0, 0]
-            item = QListWidgetItem(f"{m.get('name') or umgebung.kurzname(m['modell'])}   ·   "
+            eigen = m.get("quelle") == "projekt"
+            item = QListWidgetItem(f"{anzeigename(m)}   ·   " + (tr("own model") + "   ·   " if eigen else "") +
                                    f"{zahl(size[0], 0)} × {zahl(size[2], 0)} × {zahl(size[1], 0)} m")
             item.setData(Qt.UserRole, m["modell"])
             item.setIcon(self._icon(m.get("kategorie")))
-            item.setToolTip(f"{m['modell']}\n{tr(umgebung.KATEGORIE_NAMEN.get(m.get('kategorie'), 'Sonstiges'))}")
+            item.setToolTip(f"{m.get('name') if eigen else m['modell']}\n"
+                            f"{tr(umgebung.KATEGORIE_NAMEN.get(m.get('kategorie'), 'Sonstiges'))}")
             self.list.addItem(item)
             if m["modell"] in keep:
                 item.setSelected(True)
@@ -621,6 +681,23 @@ class EnvironmentPanel(QScrollArea):
                 break
         self.list.blockSignals(False)
         self.list.setIconSize(QSize(12, 12))
+        self._auswahl_anzeigen()
+
+    def _auswahl_anzeigen(self):
+        """In „Bepflanzen“ und „Reihe“ nennen, welche Modelle aus dem Katalog verwendet werden."""
+        namen = [anzeigename(self.index.get(m) or {"modell": m}) for m in self.chosen_models()]
+        if not namen:
+            self.plant_models.setText(tr("Choose one or more models in the catalogue on the left (Ctrl/Shift: several)."))
+            self.row_model.setText(tr("Choose a model in the catalogue on the left."))
+            return
+        self.plant_models.setText(tr("Plants: {liste}", liste=", ".join(namen[:6]) + (" …" if len(namen) > 6 else "")))
+        self.row_model.setText(tr("Places: {name}", name=namen[0]))
+
+    def show_tool_tab(self, mode):
+        """Unterreiter passend zum Werkzeug: Platzieren → Modell, Bepflanzen → Bepflanzen."""
+        index = {"umgebung": 0, "streuen": 1}.get(mode)
+        if index is not None:
+            self.tool_tabs.setCurrentIndex(index)
 
     def _icon(self, kategorie):
         if kategorie not in self._icons:
@@ -646,6 +723,7 @@ class EnvironmentPanel(QScrollArea):
         self.list.setCurrentItem(None)
         self.list.blockSignals(False)
         self._show_details(None)
+        self._auswahl_anzeigen()
 
     def select_models(self, modelle):
         """Modelle im Katalog wählen (für Tests und Sprünge); meldet wie eine Bedienung."""
@@ -663,12 +741,14 @@ class EnvironmentPanel(QScrollArea):
             self.disarm_terrain()
             self.terrain_armed.emit(None)
         self._show_details(modell)
+        self._auswahl_anzeigen()
         self.model_chosen.emit(modell)
         if modell:
             self.preview_timer.start()
 
     def _show_details(self, modell):
         eintrag = self.index.get(modell) if modell else None
+        self.details.setToolTip("")
         self.remove_model_button.setVisible(bool(eintrag) and eintrag.get("quelle") == "projekt")
         self.library_save_button.setVisible(bool(eintrag) and eintrag.get("quelle") == "projekt")
         self.collision_box.setVisible(bool(eintrag) and eintrag.get("quelle") == "projekt" and "kollision" in eintrag)
@@ -686,7 +766,7 @@ class EnvironmentPanel(QScrollArea):
             self.preview.setText(tr("no preview"))
             return
         size = eintrag.get("groesse_m") or [0, 0, 0]
-        lines = [f"<b>{eintrag.get('name') or umgebung.kurzname(modell)}</b>",
+        lines = [f"<b>{anzeigename(eintrag)}</b>",
                  tr(umgebung.KATEGORIE_NAMEN.get(eintrag.get("kategorie"), "Sonstiges")) + (f" · {eintrag['familie']}" if eintrag.get("familie") else ""),
                  tr("Size {x} × {z} × {y} m (width × depth × height)", x=zahl(size[0], 1), z=zahl(size[2], 1), y=zahl(size[1], 1)),
                  tr("Radius on the map {radius} m", radius=zahl(eintrag.get("radius_m") or 0, 1))]
@@ -705,9 +785,13 @@ class EnvironmentPanel(QScrollArea):
                                 laenge=zahl(info.get("laenge_s") or 0, 1), teile=info.get("knoten", 0)))
             lines += ["⚠ " + meldung(h) for h in (eintrag.get("hinweise") or [])[:4]]
         else:
-            if eintrag.get("quelle"):
-                lines.append(tr("Source: {quelle}", quelle=eintrag["quelle"]))
-            lines.append(tr("already in the carrier package") if eintrag.get("im_traeger") else tr(("copied from the game during "
+            quelle = str(eintrag.get("quelle") or "")
+            teile = quelle.replace("\\", "/").split("/")
+            if len(teile) > 2 and teile[0] == "tracks":  # UX T12: Strecke statt ERP-Pfad, Kennung und Pfad im Tooltip
+                lines.append(tr("From the game files ({track})", track=teile[1].replace("_", " ").title()))
+            if quelle:
+                self.details.setToolTip(umgebung.kurzname(modell) + "\n" + tr("Source: {quelle}", quelle=quelle))
+            lines.append(tr("already in the base package") if eintrag.get("im_traeger") else tr(("copied from the game during "
                                                                                           "the build")))
         self.details.setText("<br>".join(lines))
         self.preview.setPixmap(QPixmap())
@@ -771,8 +855,9 @@ class EnvironmentPanel(QScrollArea):
                                            quelle=tr(umgebung.VORNE_QUELLEN[quelle])))
                 i = self.ground_box.findData(first.get("boden", "auto"))
                 self.ground_box.setCurrentIndex(max(i, 0))
+            self.selection_details.setVisible(first is not None)
             if first is None:
-                self.selection_text.setText(tr("Nothing selected. Click an object with the “Environment” tool (U)."))
+                self.selection_text.setText(tr("Nothing selected · click an object with Place (U)."))
                 self.group.setText("")
             else:
                 name = umgebung.kurzname(first["modell"])

@@ -232,8 +232,10 @@ def plan(lage: dict, haupt: Linie, box: Optional[Linie], einstellungen=None) -> 
         hand = objekte.get(e["name"]) if e["bezug"] == "haupt" else None
         if hand and hand.get("s") is not None:   # Hand oder Automatik: Station ab Ziel (m), Kameras auch quer (m)
             df = float(hand["s"]) / haupt.laenge - e["f"]
-            if e["template"] not in ZONEN:
-                lokal = np.array([float(hand.get("quer", lokal[0])), lokal[1], 0.0])
+            if e["template"] not in ZONEN:      # Höhe über der Mittellinie nur bei Brückenkameras (sonst die des Trägers)
+                hoehe = hand.get("hoehe")
+                lokal = np.array([float(hand.get("quer", lokal[0])),
+                                  lokal[1] if hoehe is None else float(hoehe), 0.0])
         ist_kamera = e["template"] not in ZONEN
         if ist_kamera:
             seitlich = float(g.get("seitlich_m", 0.0) or 0.0)
@@ -331,12 +333,90 @@ def _kruemmung(linie: Linie, schritt=5.0):
     return s, k
 
 
-def automatisch(lage: dict, haupt: Linie) -> Dict[str, dict]:
+# ----------------------------------------------------------------------------- Brückenkameras (6.12.2026)
+#: Kreuzungen der Hauptlinie gelten ab diesem Höhenunterschied als Brücke
+BRUECKE_MIN_HOEHE_M = 3.0
+#: Zone so weit vor dem Kreuzungspunkt (auf dem jeweiligen Ast)
+BRUECKE_ZONE_VOR_M = 130.0
+#: Kamera so weit vom Kreuzungspunkt in der Winkelhalbierenden des stumpfen Winkels, so hoch über der oberen Fahrbahn;
+#: weitere Kameras derselben Zone je 12 m weiter außen
+BRUECKE_KAMERA_ABSTAND_M = 45.0
+BRUECKE_KAMERA_HOEHE_M = 12.0
+BRUECKE_KAMERA_STAFFEL_M = 12.0
+
+
+def kreuzungen_linie(haupt: Linie, min_hoehe: float = BRUECKE_MIN_HOEHE_M) -> List[dict]:
+    """Kreuzungen der geschlossenen Hauptlinie in der Draufsicht mit Höhenunterschied (Brücken):
+    ``{"s_oben", "s_unten", "punkt" (x, y oben, z), "y_unten", "t_oben", "t_unten" (waagerechte Tangenten)}``."""
+    from . import mittellinie as _ml
+    p = haupt.p[:-1]
+    if len(p) < 8:
+        return []
+    seg = np.linalg.norm(np.diff(haupt.p, axis=0), axis=1)
+    nachbarn = max(3, int(round(60.0 / max(float(np.median(seg)), 1e-6))))
+    out = []
+    for sch in _ml.polylinien_schnitte([p[:, (0, 2)]], nachbarn=nachbarn):
+        q = np.asarray(sch["punkt"], float)
+        werte = []
+        for i in (sch["index_a"], sch["index_b"]):
+            a, b = haupt.p[i], haupt.p[i + 1]
+            ab = (b - a)[[0, 2]]
+            t = float(np.clip(np.dot(q - a[[0, 2]], ab) / max(np.dot(ab, ab), 1e-12), 0.0, 1.0))
+            tan = np.array([ab[0], 0.0, ab[1]]) / max(float(np.linalg.norm(ab)), 1e-9)
+            werte.append((float(haupt.kum[i] + t * seg[i]), float(a[1] + t * (b[1] - a[1])), tan))
+        (sa, ya, ta), (sb, yb, tb) = werte
+        if abs(ya - yb) < min_hoehe:
+            continue
+        (so, yo, to), (su, yu, tu) = ((sa, ya, ta), (sb, yb, tb)) if ya > yb else ((sb, yb, tb), (sa, ya, ta))
+        out.append({"s_oben": so, "s_unten": su, "punkt": [float(q[0]), yo, float(q[1])], "y_unten": yu,
+                    "t_oben": to.tolist(), "t_unten": tu.tolist()})
+    return sorted(out, key=lambda k: k["s_oben"])
+
+
+def _naechster_bei(linie: Linie, q, s0: float, fenster: float = 250.0) -> float:
+    """Station (m) des nächsten Punkts zu ``q`` auf dem Ast um ``s0`` (an Kreuzungen gibt es zwei nahe Äste)."""
+    s = (s0 + np.linspace(-fenster, fenster, int(2 * fenster) + 1)) % linie.laenge
+    p = np.array([linie.punkt(x / linie.laenge)[0] for x in s])
+    return float(s[int(np.argmin(np.linalg.norm((p - np.asarray(q, float))[:, [0, 2]], axis=1)))])
+
+
+def bruecken_kamerastandort(kr: dict, abstand: float = BRUECKE_KAMERA_ABSTAND_M) -> np.ndarray:
+    """Kamerastandort einer Kreuzung: im stumpfen Winkel zwischen der Anfahrt auf die Brücke und dem unteren Ast, so
+    sieht die Kamera die Brücke und darunter die Straße schräg (im spitzen Winkel stünde sie fast auf der Fahrbahn)."""
+    to, tu = np.asarray(kr["t_oben"], float), np.asarray(kr["t_unten"], float)
+    anfahrt = -to
+    unten = tu if np.dot(anfahrt, tu) < 0 else -tu          # stumpfer Winkel zur Anfahrt
+    b = anfahrt + unten
+    b = b / max(float(np.linalg.norm(b)), 1e-9)
+    return np.asarray(kr["punkt"], float) + b * abstand + np.array([0.0, BRUECKE_KAMERA_HOEHE_M, 0.0])
+
+
+def _bruecken_zonen_waehlen(lage: dict, zonen: List[dict], anzahl: int, nutzung) -> List[dict]:
+    """Zonen der Wiederholungsebene, deren Kameras nur von ihnen geschaltet werden und alle ``ReplayCam`` sind
+    (verfolgen das Auto); bevorzugt Zonen mit mehreren Kameras."""
+    je_name = {e["name"]: e for e in lage["instanzen"]}
+    geeignet = []
+    for z in zonen:
+        ks = lage["verknuepfung"].get(z["name"], [])
+        if (z["layer"] == "cameras_replay_main" and ks and all(
+                k in je_name and je_name[k]["template"] == "ReplayCam" and je_name[k]["bezug"] == "haupt"
+                and nutzung[k] == 1 for k in ks)):
+            geeignet.append(z)
+    geeignet.sort(key=lambda z: (-len(lage["verknuepfung"][z["name"]]), z["f"]))
+    return sorted(geeignet[:anzahl], key=lambda z: z["f"])
+
+
+def automatisch(lage: dict, haupt: Linie, bruecken: bool = True) -> Dict[str, dict]:
     """Neue Lage aller Zonen der Hauptstrecke mit Kameras und ihrer Kameras für die aktuelle Strecke:
-    ``{Instanzname: {"s": Station ab Ziel}}`` für Zonen, ``{"s", "quer"}`` für Kameras.
+    ``{Instanzname: {"s": Station ab Ziel}}`` für Zonen, ``{"s", "quer"}`` für Kameras (Brückenkameras mit ``hoehe``).
 
     Zonen kommen etwa 150 m vor die Kurvenscheitel (Reihenfolge wie im Träger), überzählige Zonen gleichmäßig in die
-    größten Lücken; jede Kamera steht 110 m (+60 m je weitere Kamera) hinter ihrer Zone an der Kurvenaußenseite."""
+    größten Lücken; jede Kamera steht 110 m (+60 m je weitere Kamera) hinter ihrer Zone an der Kurvenaußenseite.
+
+    Brücken (6.12.2026, Trailer: „Feld oben auf der Brücke, darunter ein Auto“): je Kreuzung bekommen zwei Zonen ihren
+    Platz 130 m vor dem Kreuzungspunkt, eine auf jedem Ast; ihre Kameras stehen 45 m neben dem Kreuzungspunkt im stumpfen
+    Winkel, 12 m über der oberen Fahrbahn, und zeigen so beide Ebenen. Reichen die geeigneten Zonen nicht, nur die
+    Anfahrt auf die Brücke."""
     L = haupt.laenge
     je_name = {e["name"]: e for e in lage["instanzen"]}
     zonen = sorted([je_name[z] for z in (lage.get("verknuepfung") or {}) if z in je_name
@@ -344,6 +424,27 @@ def automatisch(lage: dict, haupt: Linie) -> Dict[str, dict]:
                    key=lambda e: e["f"])
     if not zonen:
         return {}
+    out: Dict[str, dict] = {}
+    vergeben = set()
+    krs = kreuzungen_linie(haupt) if bruecken else []
+    if krs:
+        from collections import Counter
+        nutzung = Counter(k for ks in lage["verknuepfung"].values() for k in ks)
+        bz = _bruecken_zonen_waehlen(lage, zonen, 2 * len(krs), nutzung)
+        aeste = [("s_oben", kr) for kr in krs] + ([("s_unten", kr) for kr in krs] if len(bz) >= 2 * len(krs) else [])
+        aeste = sorted(aeste[:len(bz)], key=lambda a: a[1][a[0]])
+        for z, (ast, kr) in zip(bz, aeste):
+            s_ast = kr[ast]
+            out[z["name"]] = {"s": round(float((s_ast - BRUECKE_ZONE_VOR_M) % L), 1)}
+            for j, kname in enumerate(lage["verknuepfung"][z["name"]]):
+                c = bruecken_kamerastandort(kr, BRUECKE_KAMERA_ABSTAND_M + BRUECKE_KAMERA_STAFFEL_M * j)
+                sk = _naechster_bei(haupt, c, s_ast)
+                _f, lokal = _relativ(haupt, c, sk / L)
+                out[kname] = {"s": round(sk, 1), "quer": round(float(lokal[0]), 1), "hoehe": round(float(lokal[1]), 1)}
+                vergeben.add(kname)
+        zonen = [z for z in zonen if z["name"] not in out]
+        if not zonen:
+            return out
     s, k = _kruemmung(haupt)
     # Kurvenscheitel: lokale Maxima der Krümmung über 1/R, zusammengefasst innerhalb 80 m
     stark = np.abs(k) > 1.0 / AUTO_KURVE_RADIUS_M
@@ -370,8 +471,6 @@ def automatisch(lage: dict, haupt: Linie) -> Dict[str, dict]:
     # Reihenfolge des Trägers beibehalten: Drehung der Zuordnung mit der kleinsten Verschiebung
     alt = np.array([z["f"] * L for z in zonen])
     beste = min(range(n), key=lambda r: sum(abs(((ziele[(i + r) % n] - alt[i]) + L / 2) % L - L / 2) for i in range(n)))
-    out: Dict[str, dict] = {}
-    vergeben = set()
     for i, z in enumerate(zonen):
         sz = ziele[(i + beste) % n]
         out[z["name"]] = {"s": round(float(sz), 1)}
@@ -514,7 +613,7 @@ def lage_aus_traeger(traeger_pfad, cache_ordner=None) -> dict:
         with zipfile.ZipFile(pfad) as z:
             name = next((n for n in z.namelist() if n.lower().endswith(".erp") and "/" not in n.strip("/")), None)
             if name is None:
-                raise KameraFehler("No ERP in the carrier package")
+                raise KameraFehler("No ERP in the base package")
             code = os.path.splitext(name)[0]
             with tempfile.TemporaryDirectory() as tmp:
                 erp_pfad = z.extract(name, tmp)

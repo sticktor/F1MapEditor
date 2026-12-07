@@ -148,11 +148,29 @@ _R = [
     Regel("GEO_RAND_FALTUNG", "GE-01", FEHLER, "eingabe", "Track edge folds over (radius smaller than half-width)",
           QUELLEN["mittellinie"], "Generator lehnt gefaltete Ränder ab (erzeugung.berechnen)"),
     Regel("GEO_RAENDER_SCHNITT", "GE-01", FEHLER, "eingabe", "Track edges intersect in plan view",
-          QUELLEN["mittellinie"], "Generator lehnt geschnittene Ränder ab"),
+          QUELLEN["mittellinie"], "Generator lehnt geschnittene Ränder ab (Kreuzungen der Mittellinie: Regeln BR-*)"),
+    # Brücken (B1, 4.12.2026, docs/bruecken.md): Kreuzung der Mittellinie mit Höhenabstand
+    Regel("BRUECKE_ZU_NIEDRIG", "BR-01", FEHLER, "eingabe",
+          "Crossing: the upper track is not high enough above the lower one for a bridge",
+          "ego-werkzeuge/strecke/kreuzung.py",
+          "Suzuka: Platte 1,78 m, lichte Höhe 4,41 m (ergebnisse/suzuka_bruecke.md); bruecke.dicke_m + lichte_hoehe_m"),
+    Regel("BRUECKE_FLACH", "BR-02", WARNUNG, "eingabe", "Crossing at a shallow angle: very long bridge",
+          "ego-werkzeuge/strecke/kreuzung.py", "Suzuka kreuzt mit 59°; unter 30° wird die Brücke mehr als doppelt so lang"),
+    Regel("BRUECKE_KONFLIKT", "BR-03", FEHLER, "generator",
+          "Crossing in the pit lane or the starting grid", "ego-werkzeuge/strecke/kreuzung.py",
+          "Boxengasse und Startaufstellung liegen neben bzw. auf einer Ebene"),
+    Regel("BRUECKE_ZEITNAHME", "BR-05", WARNUNG, "generator",
+          "Sector boundary between the two passes of a crossing: lap timing jumps", "ego-werkzeuge/strecke/kreuzung.py",
+          ("UDP-Messung Pentagramm 5.12.2026: auf dem später befahrenen Ast kurz die Rundendistanz des früheren; Sprung "
+           "über eine Sektorgrenze zählt eine Runde oder verstellt die Rundenzeit (docs/bruecken.md §17)")),
+    Regel("BRUECKE_UEBERLAPPT", "BR-04", FEHLER, "eingabe",
+          "Two crossings overlap with more than two levels", "ego-werkzeuge/strecke/kreuzung.py",
+          ("Ein Ast wäre an derselben Stelle Brücke und Unterführung oder drei Äste lägen übereinander; zwei Brücken "
+           "nebeneinander mit gleicher Rolle sind erlaubt (Zonen werden zusammengefasst)")),
     # Warnung statt Fehler (27.10.2026, Test der maximalen Ausdehnung im Spiel). Harte Grenze bleibt das Loch des
     # Außenterrains (x -920…1128, z -1008…1040): dort brechen spiel_geometrie/gelaende den Bau ab.
-    Regel("LAGE_AUSSERHALB_AO", "KO-01", WARNUNG, "eingabe", ("Track/logic outside X/Z ±1024 m (AO coverage of the "
-                                                              "carrier package)"),
+    Regel("LAGE_AUSSERHALB_AO", "KO-01", WARNUNG, "eingabe", ("Track partly outside the play area (±1024 m): no baked "
+                                                              "light there"),
           QUELLEN["platzierung"], "AO-Atlas des Portimão-Trägers; trägerbezogen (Baku, Monza … liegen weiter außen)"),
     Regel("LAGE_AUSSERHALB_LOCH", "KO-02", FEHLER, "generator", ("Track does not lie completely inside the hole of "
                                                                  "the outer terrain"),
@@ -173,7 +191,7 @@ _R = [
           "Straight Mode zone reaches into a tight corner (radius < 250 m)",
           "ego-werkzeuge/strecke/zonen.py", "Straight Mode gehört auf Geraden; Originale enden vor dem Bremspunkt"),
     Regel("XMODE_EIGENE_UNGETESTET", "XM-04", HINWEIS, "eingabe",
-          "Custom Straight Mode zones replace the carrier zones – in-game effect not yet confirmed",
+          "Custom Straight Mode zones replace the base package zones – check them in a test drive",
           QUELLEN["absturz"], "Bisher wurden x_mode_1/2 auf Portimãos Meterabstände gesetzt (Spieltest v8)"),
     Regel("GEO_RADIUS_KLEIN", "GE-02", WARNUNG, "eingabe",
           "Corner radius smaller than on any original track (7.5 m, Bahrain)", QUELLEN["recherche"],
@@ -201,7 +219,7 @@ _R = [
           "Pit lane shortened to stay on the straight",
           "docs/issue5_bristol.md", "Gasse endet 20 m vor Querneigung > 4°, höchstens 45 % der Runde"),
     Regel("BOX_ANZAHL_ANGEHOBEN", "BO-07", WARNUNG, "eingabe",
-          "Fewer pit boxes than the carrier's teams – the build places 11 boxes",
+          "Fewer pit boxes than the base package's teams – the build places 11 boxes",
           "ego-werkzeuge/ergebnisse/ph01_pitgarage23.md",
           "PH-01 (17.11.2026): Box 12 (MyTeam) lag bei 10 Boxen hinter dem Garagengebäude im Gras"),
     Regel("EINGABE_PUNKTLUECKE", "IN-03", WARNUNG, "eingabe",
@@ -211,7 +229,7 @@ _R = [
           "More AI gates than any original track (max. 571, Madrid)", QUELLEN["schritt2"],
           "Abfrage aller 28 Spielstrecken 16.10.2026; Editor-Bau mit 598 Gates stürzte beim Laden ab"),
     Regel("KI_KURVEN_ZUSAMMENGELEGT", "KI-06", HINWEIS, "generator",
-          "More main corners than carrier braking-line IDs (15) – the build merges the closest corners",
+          "More main corners than the base package has braking lines (15) – the build merges the closest corners",
           QUELLEN["schritt2"], "Alle 28 Originale: Bremslinien ≥ Kurven; Editor-Strecke mit 16 Kurven stürzte ab, "
           "testedit5_kurven15 (zusammengelegt) läuft (25.10.2026)"),
     Regel("WULST_AUF_IDEALLINIE", "WU-01", WARNUNG, "generator",
@@ -222,7 +240,7 @@ _R = [
           "Issue #5 (15.11.2026): alle Bristol-Varianten mit 0–4 km/h Tempospanne hängen 15 s nach dem Rennstart "
           "(KI-Schleife F1_25.exe+0x64c070); Bristol mit Schikane (71 km/h) läuft, kurz_links 72, Speedway GP 166"),
     Regel("PVS_ZELLEN_VIELE", "PV-01", WARNUNG, "generator",
-          "More PVS cells (corridor) than any original track (max. 36,409, Losail)", QUELLEN["schritt2"],
+          "Long track: more visibility cells than any original track (max. 36,409, Losail)", QUELLEN["schritt2"],
           "Editor-Bau mit 59.557 Zellen stürzte beim Laden ab; v20 lief mit 37.917"),
     Regel("BOX_LINIE_KURVE", "BO-08", WARNUNG, "generator",
           "White pit entry line starts in a corner or the white pit exit line ends close before the next corner",
@@ -236,10 +254,10 @@ _R = [
           "Pit speed limit moved: it starts after the white entry line and covers all pit boxes and garages",
           "docs/boxengasse_frei.md",
           "29.11.2026: Anker der Boxenzonen (spiel_welt._box_abbildung) und drei Kurven der Boxenroute"),
-    Regel("BOX_FEHLT", "BO-00", FEHLER, "generator", "No pit lane (open pit spline) in the generator logic",
+    Regel("BOX_FEHLT", "BO-00", FEHLER, "generator", "The track has no pit lane",
           "ego-werkzeuge/strecke/spiel_welt.py", "Träger verlangt Boxenlinie, Boxenzonen und Box-Bremslinien"),
     Regel("KI_KURVEN_FUER_BREMSLINIEN", "KI-04", FEHLER, "generator",
-          "Too few corner gates for all main braking lines of the carrier package",
+          "Too few corner gates for all main braking lines of the base package",
           QUELLEN["bremslinien"], "spiel_welt._bremslinien_in_kurven bricht sonst ab"),
     Regel("BOX_MAUER_AUF_BOXENLINIE", "BO-02", HINWEIS, "generator",
           "Wall triangles on the pit line (removed during the build)",
@@ -251,7 +269,7 @@ _R = [
           "Track code not in the game database – track cannot be selected in game",
           QUELLEN["streckencode"], "Installer: „Track not found in database“"),
     Regel("STRECKENCODE_TRAEGER", "CO-03", HINWEIS, "profil",
-          "Package keeps the carrier code portimao (collides with an installed Portimão mod)",
+          "Package keeps the code portimao of the base package (collides with an installed Portimão mod)",
           QUELLEN["streckencode"], "Empfohlen: sochi (Spieltest v18 ✔)"),
     Regel("PVS_PROFIL", "PL-01", WARNUNG, "profil",
           "PVS not along the track (original PVS or “everything visible”)",
@@ -299,6 +317,10 @@ _R = [
     Regel("TRACKSPACE_FORM", "ZO-03", FEHLER, "logik",
           "TrackSpace needs exactly one closed main line (without duplicate point) and one open pit line",
           "docs/formate/", "Formatkonsistenz"),
+    Regel("TRACKSPACE_AUSSERHALB_TS", "ZO-06", FEHLER, "logik",
+          "Points of the TrackSpace or AI line lie outside all TS volumes",
+          "ego-werkzeuge/ergebnisse/monaco_verlauf_test.md",
+          "Absturz beim Laden (F1_25.exe+0x45f661a, Monaco-Verlauf 4.12.2026): Volumenkanten schnitten enge Kurven ab"),
     Regel("BOX_SPLINE_NICHT_VERLAENGERT", "BO-01", FEHLER, "logik",
           "Pit spline does not reach far enough before the entry/after the exit, or starts/ends beside the main line",
           QUELLEN["absturz"], "Absturz bei Übergabe am Boxenende (v8: 300 m/200 m verlängert); Originale ≥ 35 m/40 m"),
@@ -319,14 +341,14 @@ _R = [
     Regel("TRN_HOEHE_ABWEICHEND", "PH-03", WARNUNG, "bau",
           "Driving physics deviates > 1 m from the generator mesh on the track surface", "ego-werkzeuge/neue_strecke_tool.py",
           "trn_pruefen"),
-    Regel("PHYSIK_VERBLIEBEN", "PH-04", WARNUNG, "bau", "Remaining carrier instances with collision",
+    Regel("PHYSIK_VERBLIEBEN", "PH-04", WARNUNG, "bau", "Remaining objects of the base package with collision",
           "ego-werkzeuge/strecke/spiel_welt.py", "verbliebene_physik"),
     Regel("ERP_PARSE_FEHLER", "PK-01", FEHLER, "bau", "Changed resource cannot be read back",
           "ego-werkzeuge/neue_strecke_tool.py", "ressourcen_neu_parsen"),
     Regel("ERP_MD5_FALSCH", "PK-02", FEHLER, "bau", "Resource with wrong MD5", "ego-werkzeuge/ego/erp.py",
           "Neue Hashfehler sind nie erlaubt"),
     Regel("ERP_MD5_TRAEGER_ALTLAST", "PK-02", WARNUNG, "bau",
-          "Known wrong MD5 of the unchanged Portimão carrier (“checked with carrier deviation”)",
+          "Known wrong MD5 of the unchanged Portimão base package (“checked with a deviation from the base package”)",
           "CLAUDE.md", "2 WEP-Ressourcen der Original-Mod"),
     Regel("MINIMAP_ECKEN_UNGERUNDET", "MM-01", FEHLER, "paket", "Minimap corner points not rounded to mm",
           QUELLEN["absturz"], "Installer-Fehler „Ordered PKG roundtrip failed“ (v1)"),
@@ -628,6 +650,7 @@ def logik_pruefen(lg, vorlage_zeitfahr_m=None, bremslinien_ids=None, manifest=No
     if lo.haupt is None:
         return bericht(m, gp, ["logik"])
     gp |= _lage(lo, m)
+    gp |= _ts_abdeckung(lo, m)
     gp |= _ki_haupt(lo, m, bremslinien_ids)
     vorlage = PORTIMAO_ZEITFAHR_M if vorlage_zeitfahr_m is None else vorlage_zeitfahr_m
     vorlage = dict(vorlage) if vorlage else {}
@@ -668,6 +691,35 @@ def _trackspace_form(lo, m):
             m.append(meldung("TRACKSPACE_FORM", "Closed main line repeats the first node at the end",
                              ort(lo.haupt["name"], 0.0, P[0], "Knoten %d" % (len(P) - 1))))
     return {"TRACKSPACE_FORM"}
+
+
+def _ts_abdeckung(lo, m):
+    """TrackSpace-Linien und KI-Tore müssen in einem TS-Volumen liegen (sonst Nullzeiger beim Laden)."""
+    from .logik import im_viereck_xz, ts_viereck
+    vierecke = []
+    for liste in (lo.sp.get("TS") or {}).get("volume_lists", []):
+        for v in liste.get("volumes", []):
+            g = v.get("gates") or []
+            vierecke += [ts_viereck(a, b) for a, b in zip(g[:-1], g[1:])]
+    if not vierecke:
+        return set()
+    punkte = [("TrackSpace %s Knoten %d" % (s["name"], k), s["name"], p)
+              for s in lo.haupt_splines + lo.box_splines for k, p in enumerate(s["position"])]
+    punkte += [("KI-Gate %d" % i, None, g["position"]) for i, g in sorted(lo.gates.items()) if "position" in g]
+    P = np.array([p for _n, _s, p in punkte], float)
+    innen = np.zeros(len(P), bool)
+    for q in vierecke:
+        offen = ~innen
+        if offen.any():        # 5 cm: Endknoten der Boxenlinie liegt genau auf einer Torlinie der Haupt-TS
+            innen[offen] |= im_viereck_xz(q, P[offen], toleranz=0.05)
+    aussen = [punkte[i] for i in np.flatnonzero(~innen)]
+    if aussen:
+        name, spline, p = aussen[0]
+        m.append(meldung("TRACKSPACE_AUSSERHALB_TS",
+                         "%d points of the TrackSpace or AI line lie outside all TS volumes (the game crashes while "
+                         "loading); first: %s" % (len(aussen), name),
+                         ort(spline or lo.haupt["name"], None, p, name), ist=len(aussen), soll=0))
+    return {"TRACKSPACE_AUSSERHALB_TS"}
 
 
 def _lage(lo, m):
@@ -1017,16 +1069,25 @@ def manifest_ers_pruefen(zonen, manifest, m) -> set:
     return {"ZONE_MANIFEST_ERS"}
 
 
-def paket_pruefung_bewerten(pruefung: Sequence, m: list) -> set:
-    """Zeilen (name, ok, text) aus ``paket_tool.py pruefen --tief`` → Meldungen; bekannte Träger-MD5 als Warnung."""
+#: Paketprüfungen, die bei einer Spielstrecke als Träger (``traegerprofil``) entfallen: die Texturen bleiben im
+#: Spielordner, das Paket hat weder ``mipmaps/`` noch ``copy_directories``
+SPIELTRAEGER_OHNE_MIPS = ("Manifest-Pflichtfelder", "mipmaps vorhanden")
+
+
+def paket_pruefung_bewerten(pruefung: Sequence, m: list, spieltraeger: bool = False) -> set:
+    """Zeilen (name, ok, text) aus ``paket_tool.py pruefen --tief`` → Meldungen; bekannte Träger-MD5 als Warnung.
+    ``spieltraeger``: fehlende Mip-Dateien und ``copy_directories`` sind dann richtig (``SPIELTRAEGER_OHNE_MIPS``)."""
     for name, ok, text in pruefung:
         if ok:
+            continue
+        if spieltraeger and name.startswith(SPIELTRAEGER_OHNE_MIPS) and (
+                "mipmaps" in name or "copy_directories" in text and "[" in text and text.count("'") == 2):
             continue
         if "MD5" in name:
             falsch = [t.strip() for t in text.split(":", 1)[-1].split(";") if t.strip()]
             fremd = [f for f in falsch if not f.endswith(TRAEGER_MD5_ALTLAST)]
             if falsch and not fremd:
-                m.append(meldung("ERP_MD5_TRAEGER_ALTLAST", "Package: %d known wrong MD5 of the Portimão carrier" % len(falsch),
+                m.append(meldung("ERP_MD5_TRAEGER_ALTLAST", "Package: %d known wrong MD5 of the Portimão base package" % len(falsch),
                                  ort(objekt="; ".join(falsch)), stufe="paket"))
                 continue
         m.append(meldung("PAKET_PRUEFUNG", "Package check “%s”: %s" % (name, text[:300]), ort(objekt=name)))
@@ -1046,7 +1107,7 @@ def bau_pruefungen_bewerten(pr: dict, m: list) -> set:
         for k in neu:
             m.append(meldung("ERP_MD5_FALSCH", "ERP %s: wrong MD5 %s" % (variante, k), ort(objekt=k)))
         if alt:
-            m.append(meldung("ERP_MD5_TRAEGER_ALTLAST", "ERP %s: %d known wrong MD5 of the carrier" % (variante, len(alt)),
+            m.append(meldung("ERP_MD5_TRAEGER_ALTLAST", "ERP %s: %d known wrong MD5 of the base package" % (variante, len(alt)),
                              ort(objekt="; ".join(alt))))
         for f in p.get("parse_fehler", [])[:50]:
             m.append(meldung("ERP_PARSE_FEHLER", "ERP %s: %s" % (variante, f), ort(objekt=f.split(" ", 1)[0])))
@@ -1130,16 +1191,32 @@ def profil_pruefen(streckencode=None, pvs_variante=None, nur_original_pvs=False,
 
 
 # =============================================================================== Mauer auf Boxenlinie
-def mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, pit_xz, breite, fahrlinie_xz=None) -> np.ndarray:
+#: Mauern, deren tiefster Punkt mehr als so viel über der Boxen-Spline liegt, stehen nicht auf der Gasse (Brückenkörper
+#: und Mauern einer oberen Fahrbahn über der Boxeneinfahrt, Pentagramm 5.12.2026: sonst fehlte ein Stück Brücke)
+MAUER_UEBER_BOXE_M = 3.0
+
+
+def mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, pit_xz, breite, fahrlinie_xz=None,
+                         pit_hoehe=None) -> np.ndarray:
     """Indizes der Mauerdreiecke, deren Mittelpunkt (Draufsicht) näher als ``breite/2 − 0,5 m`` an der
     Boxen-Spline liegt (Spieltest v6) oder deren Projektion die tatsächliche Fahrlinie schneidet.
-    ``spiel_geometrie`` entfernt genau diese Dreiecke."""
+    ``spiel_geometrie`` entfernt genau diese Dreiecke. Mit ``pit_hoehe`` (Höhe je Punkt von ``pit_xz``) bleiben
+    Mauern, deren tiefster Punkt mehr als ``MAUER_UEBER_BOXE_M`` über der nächsten Boxenhöhe liegt (Brücken)."""
     if "mauer" not in namen:
         return np.zeros(0, np.int64)
     P = np.asarray(pit_xz, np.float64)
     grenze = breite / 2 - 0.5
     km = namen.index("mauer")
     idx = np.where(oberflaeche == km)[0]
+    if pit_hoehe is not None and len(idx):
+        ph = np.asarray(pit_hoehe, np.float64)
+        dreieck = np.asarray(vertices, np.float64)[dreiecke[idx]]
+        mitte_xz = dreieck[:, :, [0, 2]].mean(1)
+        naechst = np.empty(len(idx), np.int64)
+        for s in range(0, len(idx), 4096):
+            d = ((mitte_xz[s:s + 4096, None, :] - P[None, :, :]) ** 2).sum(2)
+            naechst[s:s + 4096] = d.argmin(1)
+        idx = idx[dreieck[:, :, 1].min(1) <= ph[naechst] + MAUER_UEBER_BOXE_M]
     flaechen = vertices[dreiecke[idx]][:, :, [0, 2]]
     mitte = flaechen.mean(1)
     a, ab = P[:-1], P[1:] - P[:-1]
@@ -1180,6 +1257,60 @@ def mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, pit_xz, breite,
     return idx[weg]
 
 
+# =============================================================================== Brücken
+def _bruecken_pruefen(kreuzungen, ml, m, welt_bei):
+    """Regeln BR-01, BR-02, BR-04 an den Kreuzungen der Mittellinie (``kreuzung.kreuzungen``)."""
+    from . import kreuzung
+    for k in kreuzungen:
+        o = ort("mittellinie", k["s_unten"], welt_bei(k["s_unten"]))
+        if not k["ok"]:
+            m.append(meldung("BRUECKE_ZU_NIEDRIG", "Crossing at %.0f m / %.0f m: the upper track is only %.1f m above "
+                             "the lower one, a bridge needs %.1f m" % (k["s_unten"], k["s_oben"], k["hoehenabstand_m"],
+                                                                       k["noetig_m"]),
+                             o, ist=_r(k["hoehenabstand_m"]), soll=">= %.1f m" % k["noetig_m"]))
+        if k["winkel_grad"] < kreuzung.WINKEL_WARNUNG_GRAD:
+            m.append(meldung("BRUECKE_FLACH", "Crossing at %.0f m meets at %.0f° (bridge %.0f m long)"
+                             % (k["s_unten"], k["winkel_grad"], (k["zone_oben"][1] - k["zone_oben"][0])
+                                if k["zone_oben"] else 0.0),
+                             o, ist=_r(k["winkel_grad"]), soll=">= %.0f°" % kreuzung.WINKEL_WARNUNG_GRAD))
+    for u in kreuzung.zonen_konflikte(kreuzungen, ml.laenge):
+        a, b = kreuzungen[u["i"]], kreuzungen[u["j"]]
+        text = ("Crossings at %.0f m and %.0f m: three parts of the track would lie on top of each other"
+                if u["art"] == "drei" else
+                "Crossings at %.0f m and %.0f m: one part of the track would pass over one and under the other at "
+                "the same place")
+        m.append(meldung("BRUECKE_UEBERLAPPT", text % (a["s_unten"], b["s_unten"]),
+                         ort("mittellinie", a["s_unten"], welt_bei(a["s_unten"]))))
+
+
+def _bruecken_konflikte(logik, v, m):
+    """Regel BR-03 aus ``logik['kreuzungen'][].konflikte`` (``kreuzung.konflikte_setzen``), BR-05 aus der Lage der
+    Grenze Sektor 1/2 (``logik['sektoren']``) zu den Durchfahrten (``kreuzung.sektor1_verletzt``)."""
+    from . import kreuzung
+    namen = {"boxengasse": "pit lane", "startaufstellung": "starting grid"}
+    kr = logik.get("kreuzungen") or []
+    for k in kr:
+        for kf in k.get("konflikte") or []:
+            pos = np.asarray(k["position"], float) + v
+            m.append(meldung("BRUECKE_KONFLIKT", "Crossing at %.0f m lies in the %s" % (k["s_unten"], namen.get(kf, kf)),
+                             ort("mittellinie", k["s_unten"], pos)))
+    sek = logik.get("sektoren") or []
+    if kr and len(sek) == 3:
+        for nr in (0, 1):
+            grenze = float(sek[nr]["s_ende_m"])
+            for k in kreuzung.sektorgrenze_verletzt(kr, grenze):
+                frueh, spaet = sorted((k["s_oben"], k["s_unten"]))
+                m.append(meldung("BRUECKE_ZEITNAHME",
+                                 "Sector %d ends at %.0f m, between the passes at %.0f m and %.0f m of a crossing: the "
+                                 "game counts a lap or restarts the lap time there. Put the sector boundary before "
+                                 "%.0f m or after %.0f m" % (nr + 1, grenze, frueh, spaet,
+                                                             frueh - kreuzung.ZEITNAHME_RAND_M,
+                                                             spaet + kreuzung.ZEITNAHME_RAND_M),
+                                 ort("mittellinie", spaet, np.asarray(k["position"], float) + v),
+                                 ist=_r(grenze), soll="< %.0f or > %.0f m" % (frueh - kreuzung.ZEITNAHME_RAND_M,
+                                                                              spaet + kreuzung.ZEITNAHME_RAND_M)))
+
+
 # =============================================================================== Stufe a: ohne Bau
 def vorab_pruefen(definition, basisordner=".", versatz=None, generator=None, mit_generator=False,
                   bauoptionen=None, umgebung=None, umgebung_katalog=None, modelle_projekt=None) -> dict:
@@ -1211,11 +1342,13 @@ def vorab_pruefen(definition, basisordner=".", versatz=None, generator=None, mit
         m.append(meldung("DEF_UNGUELTIG", str(e)))
         return bericht(m, gp, stufen)
     for w in dict.fromkeys(str(x) for x in list(d.warnungen) + list(ml.warnungen)):  # ohne Doppelte
-        m.append(meldung("DEF_WARNUNG", str(w)))
+        # verteilter Schließfehler: gleicht der Generator selbst aus → nur Hinweis (UX M6, 2.12.2026)
+        m.append(meldung("DEF_WARNUNG", str(w), schwere=HINWEIS if w.startswith("Closing error") else None))
     st = ml.ref
     hl = "mittellinie"
     pr = mittellinie.raender_pruefen(ml)
-    gp |= {"GEO_RAND_FALTUNG", "GEO_RAENDER_SCHNITT", "LAGE_AUSSERHALB_AO"}
+    gp |= {"GEO_RAND_FALTUNG", "GEO_RAENDER_SCHNITT", "LAGE_AUSSERHALB_AO", "BRUECKE_ZU_NIEDRIG", "BRUECKE_FLACH",
+           "BRUECKE_UEBERLAPPT"}
 
     def welt_bei(s):
         i = int(np.argmin(np.abs(st.s - s)))
@@ -1223,7 +1356,13 @@ def vorab_pruefen(definition, basisordner=".", versatz=None, generator=None, mit
     for s in pr["faltung_s"]:
         m.append(meldung("GEO_RAND_FALTUNG", "Track edge folds over at %.0f m (radius smaller than half width)" % s,
                          ort(hl, s, welt_bei(s))))
-    for sch in pr["schnitte"][:20]:
+    from . import kreuzung
+    kreuzungen = kreuzung.kreuzungen(ml, d.param) if pr["schnitte"] else []
+    schnitte_rest = kreuzung.schnitte_ohne_kreuzung(pr, kreuzungen, ml.laenge)
+    _bruecken_pruefen(kreuzungen, ml, m, welt_bei)
+    generator_ok = (not pr["faltung_s"] and not schnitte_rest and all(k["ok"] for k in kreuzungen)
+                    and not kreuzung.zonen_konflikte(kreuzungen, ml.laenge))
+    for sch in schnitte_rest[:20]:
         m.append(meldung("GEO_RAENDER_SCHNITT", "Edge %s at %.0f m intersects edge %s at %.0f m"
                          % (sch["linie_a"], sch["s_a"], sch["linie_b"], sch["s_b"]), ort(hl, sch["s_a"], welt_bei(sch["s_a"]))))
     # Lage: Ränder inkl. Versatz (Netz mit Auslauf folgt mit Generator)
@@ -1251,7 +1390,7 @@ def vorab_pruefen(definition, basisordner=".", versatz=None, generator=None, mit
         stufen.append("profil")
         gp |= profil_pruefen(m=m, **bauoptionen)
     erg = generator
-    if erg is None and mit_generator and pr["ok"]:
+    if erg is None and mit_generator and generator_ok:
         from . import erzeugung
         try:
             erg = erzeugung.berechnen(d)
@@ -1261,6 +1400,9 @@ def vorab_pruefen(definition, basisordner=".", versatz=None, generator=None, mit
     if erg is not None:
         stufen.append("generator")
         gp |= _generator_pruefen(erg, d, v, m)
+        if any(x["id"] == "LAGE_AUSSERHALB_LOCH" and x.get("versatz_vorschlag") for x in m):
+            # gleiche Ursache, ein Handgriff behebt beide: KO-01 erst wieder nach dem Zentrieren melden (UX M7)
+            m[:] = [x for x in m if x["id"] != "LAGE_AUSSERHALB_AO"]
     if umgebung is not None:
         from . import umgebung as umg
         mu, gu = umg.pruefen_mit_geprueft(umgebung, erg if erg is not None else d, v, umgebung_katalog,
@@ -1427,7 +1569,7 @@ def _geometrie_pruefen(ml, param, m, welt_bei):
     if pg:
         laenge = float(pg.get("fahrzeuglaenge_m", 5.6))
         schlimm = None
-        for i in range(int(pg.get("anzahl", 22))):
+        for i in range(int(pg.get("anzahl", 24))):
             s_p = (-float(pg.get("abstand_pole_m", 6.0)) - i * float(pg.get("abstand_m", 8.0))) % L
             fenster = np.abs(((st.s - s_p + L / 2) % L) - L / 2) <= laenge / 2 + 1.0
             if not fenster.any():
@@ -1447,7 +1589,7 @@ def _geometrie_pruefen(ml, param, m, welt_bei):
     if pbox.get("aktiv"):
         from .querprofil import BOXEN_MIN, boxen_anzahl, boxen_begrenzen, boxen_uebergaenge
         if 0 < int(pbox.get("boxen") or 0) < BOXEN_MIN:
-            m.append(meldung("BOX_ANZAHL_ANGEHOBEN", "%d pit boxes requested, the build places %d (the carrier has %d "
+            m.append(meldung("BOX_ANZAHL_ANGEHOBEN", "%d pit boxes requested, the build places %d (the base package has %d "
                                                      "teams plus MyTeam)" % (pbox["boxen"], boxen_anzahl(pbox), BOXEN_MIN),
                              ort(hl, 0.0, welt_bei(0.0)), ist=pbox["boxen"], soll=">= %d" % BOXEN_MIN))
         vor, nach, grund = boxen_begrenzen(pbox, st.s, ml.bank, L)
@@ -1502,7 +1644,7 @@ def _zonen_eingabe_pruefen(ml, param, m, welt_bei):
                                      ort(hl, b["aktivierung_s_m"], welt_bei(b["aktivierung_s_m"]), "DRS-Zone %d" % (b["ID"] + 1))))
     xm = zn.xmode_zonen(ml, param)
     if xm:
-        m.append(meldung("XMODE_EIGENE_UNGETESTET", "%d custom Straight Mode zone(s) instead of the carrier zones" % len(xm)))
+        m.append(meldung("XMODE_EIGENE_UNGETESTET", "%d custom Straight Mode zone(s) instead of the base package zones" % len(xm)))
         kappa = np.abs(ml.kappa_glatt)
         for z in xm:
             name = "Straight Mode %d" % z["ID"]
@@ -1578,7 +1720,7 @@ def _generator_pruefen(erg, d, v, m):
     import os
     gp = {"DRS_ANZAHL", "BOX_FEHLT", "KI_KURVEN_FUER_BREMSLINIEN", "BOX_MAUER_AUF_BOXENLINIE", "LAGE_AUSSERHALB_AO",
           "LAGE_AUSSERHALB_LOCH", "KI_OHNE_BREMSZONE", "WULST_AUF_IDEALLINIE", "BOX_LINIE_KURVE", "BOX_FALTET",
-          "BOX_LIMITER_VERSCHOBEN"}
+          "BOX_LIMITER_VERSCHOBEN", "BRUECKE_KONFLIKT", "BRUECKE_ZEITNAHME"}
     netz = None
     if isinstance(erg, (str, os.PathLike)):
         with open(os.path.join(erg, "strecke_logik.json"), encoding="utf-8") as f:
@@ -1600,6 +1742,7 @@ def _generator_pruefen(erg, d, v, m):
         m.append(meldung("DRS_ANZAHL", "Only %d of %d DRS zones created: no further suitable straight"
                          % (len(logik.get("drs", [])), soll), ist=len(logik.get("drs", [])), soll=soll))
     _wulst_ideallinie(netz, logik, v, m)
+    _bruecken_konflikte(logik, v, m)
     bx_l = logik.get("boxengasse") or {}
     if abs(float(bx_l.get("limiter_start_verschoben_m") or 0.0)) > 0.05 and             (d.param.get("boxengasse") or {}).get("limiter_start_m") is not None:
         m.append(meldung("BOX_LIMITER_VERSCHOBEN", "The pit speed limit starts %.0f m after the start of the pit entry "
@@ -1635,7 +1778,7 @@ def _generator_pruefen(erg, d, v, m):
     gp |= {"KI_GATES_VIELE", "PVS_ZELLEN_VIELE", "KI_KURVEN_ZUSAMMENGELEGT"}
     n_kurven = len(sp["AISplineData"].get("corner_start_lines") or [])
     if n_kurven > TRAEGER_BREMSLINIEN:
-        m.append(meldung("KI_KURVEN_ZUSAMMENGELEGT", "%d corners, the carrier has %d braking lines: the build merges "
+        m.append(meldung("KI_KURVEN_ZUSAMMENGELEGT", "%d corners, the base package has %d braking lines: the build merges "
                                                      "%d corner pairs with the shortest straight between them (like "
                                                      "chicanes in the originals)"
                          % (n_kurven, TRAEGER_BREMSLINIEN, n_kurven - TRAEGER_BREMSLINIEN),
@@ -1660,23 +1803,26 @@ def _generator_pruefen(erg, d, v, m):
         zellen, auto = 0, None
     if zellen > ORIGINAL_MAX_PVS_ZELLEN:
         # 20.11.2026: Der Bau verengt den Korridor selbst (--pvs-korridor auto, Editor „Automatic“)
+        # UX M6 (2.12.2026): Warnung nur, wenn der Nutzer etwas tun muss; was der Bau selbst ausgleicht, ist ein Hinweis
         if auto and auto[2]:
             text = ("%d PVS cells with a 60 m corridor (originals at most %d): the build narrows the visibility corridor "
                     "automatically to %.0f m (%d cells)" % (zellen, ORIGINAL_MAX_PVS_ZELLEN, auto[0], auto[1]))
+            schwere = HINWEIS
         else:
             text = ("%d PVS cells with a 60 m corridor (originals at most %d), even 30 m is too many: make the track "
                     "shorter" % (zellen, ORIGINAL_MAX_PVS_ZELLEN))
-        m.append(meldung("PVS_ZELLEN_VIELE", text, ist=zellen, soll=ORIGINAL_MAX_PVS_ZELLEN))
+            schwere = None
+        m.append(meldung("PVS_ZELLEN_VIELE", text, ist=zellen, soll=ORIGINAL_MAX_PVS_ZELLEN, schwere=schwere))
     pit = [s for s in sp["TrackSpace"]["splines"] if not s["closed"]]
     if not pit:
-        m.append(meldung("BOX_FEHLT", "Generator logic has no pit lane; the carrier needs a pit line and pit zones"))
+        m.append(meldung("BOX_FEHLT", "The track has no pit lane, but every base package needs one (pit line and pit zones)"))
     else:
         from . import spiel_welt
         try:
             spiel_welt._bremslinien_in_kurven(sp["AISplineData"], PORTIMAO_BREMSLINIEN_HAUPT,
                                               BREMSLINIEN_MIN_ABSTAND_GATES, {})
         except spiel_welt.WeltFehler as e:
-            m.append(meldung("KI_KURVEN_FUER_BREMSLINIEN", "%s (Portimão carrier: %d main braking lines)"
+            m.append(meldung("KI_KURVEN_FUER_BREMSLINIEN", "%s (Portimão base package: %d main braking lines)"
                              % (e, PORTIMAO_BREMSLINIEN_HAUPT)))
         if netz is not None and netz["namen"]:
             breite = float((d.param.get("boxengasse") or {}).get("breite", 12.0) or 12.0)
@@ -1685,7 +1831,7 @@ def _generator_pruefen(erg, d, v, m):
             fahrlinie = box.get("position") or pit[0]["position"]
             weg = mauer_auf_boxenlinie(netz["vertices"].astype(np.float64), netz["dreiecke"], netz["oberflaeche"],
                                        netz["namen"], np.asarray(mitte, float)[:, [0, 2]], breite,
-                                       np.asarray(fahrlinie, float)[:, [0, 2]])
+                                       np.asarray(fahrlinie, float)[:, [0, 2]], np.asarray(mitte, float)[:, 1])
             if len(weg):
                 c = netz["vertices"][netz["dreiecke"][weg[0]]].mean(0) + v
                 m.append(meldung("BOX_MAUER_AUF_BOXENLINIE", "%d wall triangles lie on the pit line; the build removes "
@@ -1702,6 +1848,7 @@ def _generator_pruefen(erg, d, v, m):
         lo, hi = V.min(axis=0), V.max(axis=0)
         if lo[0] <= x0 or hi[0] >= x0 + kante or lo[1] <= z0 or hi[1] >= z0 + kante:
             groesse = hi - lo
+            vorschlag = None
             if max(groesse) >= kante:
                 text = ("At %.0f × %.0f m the track is larger than the hole of the outer terrain (edge %.0f m): the "
                         "build will stop, make the track smaller" % (groesse[0], groesse[1], kante))
@@ -1709,7 +1856,11 @@ def _generator_pruefen(erg, d, v, m):
                 ziel = (x0 + kante / 2 - (lo[0] + hi[0]) / 2 + v[0], z0 + kante / 2 - (lo[1] + hi[1]) / 2 + v[2])
                 text = ("Track extends beyond the hole of the outer terrain: the build will stop. Under Tools, set the "
                         "game world offset to [%.0f, %.0f, %.0f]" % (ziel[0], v[1], ziel[1]))
-            m.append(meldung("LAGE_AUSSERHALB_LOCH", text, ist=_r(float(max(groesse))), soll=kante, stufe="generator"))
+                vorschlag = [float(round(ziel[0])), float(v[1]), float(round(ziel[1]))]
+            neu = meldung("LAGE_AUSSERHALB_LOCH", text, ist=_r(float(max(groesse))), soll=kante, stufe="generator")
+            if vorschlag is not None:
+                neu["versatz_vorschlag"] = vorschlag      # Editor: Knopf „Strecke im Spielbereich zentrieren“ (UX M7)
+            m.append(neu)
     return gp
 
 

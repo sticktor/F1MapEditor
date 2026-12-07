@@ -154,7 +154,8 @@ def test_recent_projects_and_autosave_recovery(app, tmp_path, example_preview):
     w._remember_current()
     assert ansicht.recent_projects()[0] == str(project.folder)
     w._fill_recent_menu()
-    assert str(project.folder) in [a.text() for a in w.recent_menu.actions()]
+    eintrag = next(a for a in w.recent_menu.actions() if a.text() == project.folder.name)   # UX T13: Name
+    assert eintrag.toolTip() == str(project.folder)
     w.document.edit("Name", lambda raw, meta: raw.update(name="Ungesichert"))
     assert w.autosave() and w.recovery_path().exists()
     w.hide()                                 # „Absturz“: Fenster nicht regulär geschlossen

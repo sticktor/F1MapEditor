@@ -1486,7 +1486,7 @@ def modell_umsetzen(szenen, name: str, wurzel: str, vorlage_material: bytes, *, 
             effekt = effekt_pruefen(effekt)
             roh_effekt = (vorlagen or {}).get(effekt["art"])
             if roh_effekt is None:
-                hinweise.append("Material %s: the carrier has no %s material, the effect %s is left out" % (
+                hinweise.append("Material %s: the base package has no %s material, the effect %s is left out" % (
                     m, EFFEKT_SHADER[effekt["art"]].split(".")[0], effekt["art"]))
             else:
                 kennung = "%s/materials/%s_%02d.material" % (wurzel, name, i + 1)
@@ -1520,7 +1520,7 @@ def modell_umsetzen(szenen, name: str, wurzel: str, vorlage_material: bytes, *, 
         roh, art = vorlage_material, "opaque"
         if q.alpha in VORLAGE_ART:
             if roh_alpha is None:
-                hinweise.append("Material %s: the carrier has no %s material, transparency (%s) is drawn opaque" % (
+                hinweise.append("Material %s: the base package has no %s material, transparency (%s) is drawn opaque" % (
                     m, SHADER_ALPHA[q.alpha].split(".")[0], q.alpha))
             else:
                 roh, art = roh_alpha, VORLAGE_ART[q.alpha]

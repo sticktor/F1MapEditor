@@ -106,6 +106,29 @@ TRN_ATTRIBUT_ERSATZ = {'SDT+': 0xff808080, 'RMBL': 0xff989898, 'MKNG': 0xff80808
                        'GRS+': 0xff637289, 'HDG+': 0xff6a9ab5, 'SCON': 0xffffffff}
 LOCH_ERSATZ = (-920.129638671875, -1008.2256469726562, 2048.0)
 
+#: Aktives Trägerprofil (``strecke/traegerprofil.py``). Standard Portimão; ``traeger_pruefen`` setzt es nach dem Inhalt
+#: des Archivs, damit eine Spielstrecke (Silverstone) als Träger dienen kann. Die Konstanten oben gelten für Portimão.
+PROFIL = None
+
+
+#: Texturmaße, die ein Trägerprofil ersetzen darf (``Profil.uv``), mit den Portimão-Werten
+UV_STANDARD = {'PERIODE_RANDSTEIN': PERIODE_RANDSTEIN, 'RANDSTEIN_V': RANDSTEIN_V, 'PERIODE_WULST': PERIODE_WULST,
+               'WULST_V': WULST_V, 'PERIODE_LINIE': PERIODE_LINIE}
+
+
+def profil_setzen(profil):
+    """Kennungen, Materialien und Texturmaße des Trägers für die folgenden Aufrufe setzen (Modulkonstanten neu binden)."""
+    global PROFIL, BASIS, TERRAIN, AUSSEN, PHYSIK, KLASSEN, GRUND, KUNSTRASEN_MATERIAL
+    PROFIL = profil
+    BASIS, TERRAIN, AUSSEN, PHYSIK = profil.basis, profil.terrain, profil.aussen, profil.physik
+    KLASSEN, GRUND, KUNSTRASEN_MATERIAL = dict(profil.klassen), tuple(profil.grund), profil.kunstrasen
+    uv = dict(UV_STANDARD, **(getattr(profil, 'uv', None) or {}))
+    unbekannt = set(uv) - set(UV_STANDARD)
+    if unbekannt:
+        raise GeometrieFehler('Unknown texture measures in the base package profile: %s' % sorted(unbekannt))
+    globals().update(uv)
+    return profil
+
 
 class GeometrieFehler(ValueError):
     pass
@@ -164,7 +187,7 @@ def _json(x):
 
 
 # ----------------------------------------------------------------------------- Generatornetz
-def _mauer_auf_boxenlinie_entfernen(netz_npz, vertices, dreiecke, oberflaeche, namen, definition):
+def _mauer_auf_boxenlinie_entfernen(netz_npz, vertices, dreiecke, oberflaeche, namen, definition, unsichtbar=None):
     """Entfernt Mauerdreiecke, die auf der Fahrlinie der Boxengasse liegen.
 
     Spieltest 15.10.2026: Das Ende der Boxenmauer ragte an der Ausfahrt quer über die Boxengasse
@@ -172,27 +195,30 @@ def _mauer_auf_boxenlinie_entfernen(netz_npz, vertices, dreiecke, oberflaeche, n
     das Auto kam aus der Box nicht auf die Strecke. Der Abstandstest zur Gassenmitte
     und die Schnittprüfung mit der tatsächlichen Fahrlinie erhalten die reguläre Trennmauer."""
     if 'mauer' not in namen:
-        return dreiecke, oberflaeche
+        return (dreiecke, oberflaeche) if unsichtbar is None else (dreiecke, oberflaeche, unsichtbar)
     pfad = os.path.join(os.path.dirname(os.path.abspath(netz_npz)), 'strecke_logik.json')
     if not os.path.exists(pfad):
-        return dreiecke, oberflaeche
+        return (dreiecke, oberflaeche) if unsichtbar is None else (dreiecke, oberflaeche, unsichtbar)
     with open(pfad, encoding='utf-8') as fh:
         logik = json.load(fh)
     pit = [s for s in logik['spielformate']['TrackSpace']['splines'] if not s['closed']]
     if not pit:
-        return dreiecke, oberflaeche
+        return (dreiecke, oberflaeche) if unsichtbar is None else (dreiecke, oberflaeche, unsichtbar)
     # Den breiten Abstand weiter auf die Gassenmitte anwenden. Die versetzte
     # Fahrlinie zusätzlich auf echte Schnitte prüfen, damit die Trennmauer bleibt.
     box = logik.get('boxengasse') or {}
-    P = np.asarray(box.get('mitte_position') or pit[0]['position'], np.float64)[:, [0, 2]]
+    P3 = np.asarray(box.get('mitte_position') or pit[0]['position'], np.float64)
+    P = P3[:, [0, 2]]
     fahrlinie = np.asarray(box.get('position') or pit[0]['position'], np.float64)[:, [0, 2]]
     breite = float((definition.get('boxengasse') or {}).get('breite', 12.0) or 12.0)
-    weg = mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, P, breite, fahrlinie)
+    weg = mauer_auf_boxenlinie(vertices, dreiecke, oberflaeche, namen, P, breite, fahrlinie, pit_hoehe=P3[:, 1])
     if not len(weg):
-        return dreiecke, oberflaeche
+        return (dreiecke, oberflaeche) if unsichtbar is None else (dreiecke, oberflaeche, unsichtbar)
     behalten = np.ones(len(dreiecke), bool)
     behalten[weg] = False
-    return dreiecke[behalten], oberflaeche[behalten]
+    if unsichtbar is None:
+        return dreiecke[behalten], oberflaeche[behalten]
+    return dreiecke[behalten], oberflaeche[behalten], unsichtbar[behalten]
 
 
 def netz_laden(netz_npz: str, definition: Optional[dict] = None) -> dict:
@@ -208,12 +234,16 @@ def netz_laden(netz_npz: str, definition: Optional[dict] = None) -> dict:
     geo = definition.get('geometrie', {})
     dreiecke = d['dreiecke'].astype(np.int64)
     oberflaeche = d['oberflaeche'].astype(np.int64)
-    dreiecke, oberflaeche = _mauer_auf_boxenlinie_entfernen(
-        netz_npz, d['vertices'].astype(np.float64), dreiecke, oberflaeche, namen, definition)
+    # I8-15: Mauerdreiecke hinter einer Modellreihe nur für die Fahrphysik (ältere Ausgaben ohne Kennzeichen)
+    # Bit 0 unsichtbar, Bit 1 Brückenkörper ohne Grundflächenrand (Brücken B3)
+    kennz = d['unsichtbar'].astype(np.uint8) if 'unsichtbar' in d.files else np.zeros(len(dreiecke), np.uint8)
+    dreiecke, oberflaeche, kennz = _mauer_auf_boxenlinie_entfernen(
+        netz_npz, d['vertices'].astype(np.float64), dreiecke, oberflaeche, namen, definition, kennz)
+    unsichtbar, ohne_grund = (kennz & 1) > 0, (kennz & 2) > 0
     return dict(
         vertices=d['vertices'].astype(np.float64), normalen=d['normalen'].astype(np.float64),
         uv=d['uv'].astype(np.float64), uv32=d['uv'].astype(np.float32),
-        dreiecke=dreiecke, oberflaeche=oberflaeche,
+        dreiecke=dreiecke, oberflaeche=oberflaeche, unsichtbar=unsichtbar, ohne_grund=ohne_grund,
         namen=namen, codes=[str(x) for x in d['oberflaechen_codes']],
         tl=float(geo.get('textur_laenge_m', 10.0)), tk=float(geo.get('randstein_textur_m', 4.0)),
         linienbreite=float((definition.get('fahrbahn') or {}).get('randlinie_breite', 0.25) or 0.25),
@@ -307,14 +337,31 @@ def _makrokarte(archiv: erp.ErpFile, material_kennung: str):
     return bild, mittel, streuung
 
 
-def loch_lesen(archiv: erp.ErpFile) -> dict:
-    """Innenrand des Außenterrains: Box (x0, z0, Kante) und Randvertices (x, y, z)."""
-    res = archiv.find(AUSSEN)
+def loch_lesen(archiv: erp.ErpFile, aussen: Optional[str] = None) -> dict:
+    """Innenrand des Außenterrains: Box (x0, z0, Kante) und Randvertices (x, y, z). ``aussen``: Kennung des
+    Anschlussgeländes (Standard: das des aktiven Trägerprofils, ``AUSSEN``)."""
+    aussen = aussen or AUSSEN
+    res = archiv.find(aussen) if aussen else None
+    spiel = PROFIL is not None and PROFIL.name != 'portimao'
     if res is None:
-        x0, z0, kante = LOCH_ERSATZ
+        # Spielstrecke ohne Anschlussgelände (Abu Dhabi, Baku, Catalunya, Mexiko): Feld des Profils
+        x0, z0, kante = PROFIL.loch if spiel else LOCH_ERSATZ
         return dict(x0=x0, z0=z0, kante=kante, rand=np.zeros((0, 3)), ersatz=True)
+    erg = _loch_aus_rand(archiv, aussen)
+    if spiel:
+        # unregelmäßiger, enger Innenrand (Hungaroring, Monaco …): mindestens das Feld des Profils zulassen
+        px0, pz0, pk = PROFIL.loch
+        x1 = max(erg['x0'] + erg['kante'], px0 + pk)
+        z1 = max(erg['z0'] + erg['kante'], pz0 + pk)
+        erg['x0'], erg['z0'] = min(erg['x0'], px0), min(erg['z0'], pz0)
+        erg['kante'] = float(max(x1 - erg['x0'], z1 - erg['z0']))
+    return erg
+
+
+def _loch_aus_rand(archiv: erp.ErpFile, aussen: str) -> dict:
+    """Innenrand des Anschlussgeländes ``aussen`` vermessen (siehe ``loch_lesen``)."""
     rand = []
-    for n in gt.terrain_lesen(archiv, AUSSEN):
+    for n in gt.terrain_lesen(archiv, aussen):
         p = n.positionen.astype(np.float64)
         key = np.round(p[:, (0, 2)] * 1000).astype(np.int64)
         _, erst, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
@@ -327,12 +374,106 @@ def loch_lesen(archiv: erp.ErpFile) -> dict:
     # Innenrand = Randvertices im Umkreis von 2,5 km (die übrigen Ränder liegen bei ±3 km und weiter)
     innen = rand[np.max(np.abs(rand[:, (0, 2)]), axis=1) < 2500]
     if len(innen) < 16:
-        x0, z0, kante = LOCH_ERSATZ
+        x0, z0, kante = PROFIL.loch if PROFIL is not None and PROFIL.name != 'portimao' else LOCH_ERSATZ
         return dict(x0=x0, z0=z0, kante=kante, rand=np.zeros((0, 3)), ersatz=True)
     x0, x1 = innen[:, 0].min(), innen[:, 0].max()
     z0, z1 = innen[:, 2].min(), innen[:, 2].max()
     kante = float(max(x1 - x0, z1 - z0))
     return dict(x0=float(x0), z0=float(z0), kante=kante, rand=innen, ersatz=False)
+
+
+def _ohne_feld(netze, mx: float, mz: float, h: float):
+    """Netze ohne die Dreiecke, deren Mitte im Feld (Quadrat um mx/mz, halbe Kante h) liegt.
+    Rückgabe (Netze, Dreiecke vorher, entfernt); leere Netze entfallen."""
+    neu, weg, alle = [], 0, 0
+    for n in netze:
+        c = n.positionen.astype(np.float64)[n.dreiecke].mean(axis=1)
+        drin = (np.abs(c[:, 0] - mx) < h) & (np.abs(c[:, 2] - mz) < h)
+        alle += int(len(drin))
+        weg += int(drin.sum())
+        if drin.all():
+            continue
+        if not drin.any():
+            neu.append(n)
+            continue
+        benutzt, lokal = np.unique(n.dreiecke[~drin], return_inverse=True)
+
+        def sel(a, benutzt=benutzt):
+            return None if a is None else a[benutzt]
+        neu.append(gt.TerrainNetz(n.material, n.positionen[benutzt], lokal.reshape(-1, 3), n.uvs[benutzt],
+                                  normalen=sel(n.normalen), tangenten=sel(n.tangenten), farben=sel(n.farben),
+                                  uv_welt=sel(n.uv_welt), uv_zusatz=sel(n.uv_zusatz), normale_w=sel(n.normale_w)))
+    return neu, alle, weg
+
+
+def gelaende_ausserhalb(archiv: erp.ErpFile) -> list:
+    """Spielträger (1.12.2026): Dreiecke des Original-Hauptgeländes außerhalb des Felds, die der Bau zur neuen
+    Geometrie dazunimmt. Ohne Anschlussgelände (Abu Dhabi, Baku, Catalunya, Mexiko) ist das Hauptgelände die ganze
+    Welt; bei größeren Hauptgeländen (Melbourne 2,5 km) ein Streifen um das Feld. Sonst stünden Objekte dort ohne
+    Boden. Muss vor dem Ersetzen des Hauptgeländes laufen. Portimão: leer."""
+    if PROFIL is None or PROFIL.name == 'portimao':
+        return []
+    mx, mz = PROFIL.loch_mitte
+    neu, _alle, _weg = _ohne_feld(gt.terrain_lesen(archiv, TERRAIN), mx, mz, PROFIL.feld / 2.0)
+    return neu
+
+
+def umland_dreiecke(archiv: erp.ErpFile, loch: dict, rand_m: float = 64.0) -> np.ndarray:
+    """Spielträger (1.12.2026): Dreiecke (N, 3, 3) von Anschlussgelände und Original-Hauptgelände außerhalb des Felds
+    über dem Loch (plus ``rand_m``), an die sich die Grundfläche anschmiegt (``grundflaeche``). Muss vor dem Ersetzen
+    des Hauptgeländes laufen. Portimão: leer."""
+    leer = np.zeros((0, 3, 3))
+    if PROFIL is None or PROFIL.name == 'portimao':
+        return leer
+    x0, z0, k = loch['x0'] - rand_m, loch['z0'] - rand_m, loch['kante'] + 2 * rand_m
+    netze = list(gelaende_ausserhalb(archiv))
+    if AUSSEN and archiv.find(AUSSEN) is not None:
+        netze += list(gt.terrain_lesen(archiv, AUSSEN))
+    teile = []
+    for n in netze:
+        T = n.positionen.astype(np.float64)[n.dreiecke]
+        lo, hi = T.min(axis=1), T.max(axis=1)
+        m = (hi[:, 0] >= x0) & (lo[:, 0] <= x0 + k) & (hi[:, 2] >= z0) & (lo[:, 2] <= z0 + k)
+        if m.any():
+            teile.append(T[m])
+    return np.concatenate(teile) if teile else leer
+
+
+def zusatzgelaende_kuerzen(archiv: erp.ErpFile) -> list:
+    """Spielträger (1.12.2026): weitere Render-Gelände der Strecke außer Haupt- und Anschlussgelände (Jeddah
+    ``jed_walls_terrain``, Montréal ``montreal_rumbles_terrain``, Spa/Suzuka ``*_terrain_decals`` …) verlieren ihre
+    Dreiecke, deren Mitte im Feld liegt; sonst stünden alte Mauern, Randsteine und Markierungen über der neuen Strecke.
+    Liegt ein Gelände ganz im Feld, bleibt ein winziges Dreieck 2 km unter der Welt (der Schreiber verlangt Geometrie).
+    Portimão: nichts. Rückgabe: [{kennung, dreiecke_vorher, entfernt}]."""
+    if PROFIL is None or PROFIL.name == 'portimao':
+        return []
+    mx, mz = PROFIL.loch_mitte
+    h = PROFIL.feld / 2.0
+    teil = '/tracks/%s/terrain/' % PROFIL.code
+    bericht = []
+    for r in list(archiv.resources):
+        k = r.identifier
+        if (r.resource_type != 'TerrainRes' or not k.endswith('?context=render') or teil not in k
+                or k in (TERRAIN, AUSSEN)):
+            continue
+        netze = gt.terrain_lesen(archiv, k)
+        neu, alle, weg = _ohne_feld(netze, mx, mz, h)
+        if weg == 0:
+            continue
+        if not neu:
+            n = netze[0]
+            ids = n.dreiecke[0]
+            pos = np.array([[mx, -2000.0, mz], [mx + 0.01, -2000.0, mz], [mx, -2000.0, mz + 0.01]],
+                           dtype=n.positionen.dtype)
+
+            def sel(a, ids=ids):
+                return None if a is None else a[ids]
+            neu = [gt.TerrainNetz(n.material, pos, np.array([[0, 1, 2]]), n.uvs[ids], normalen=sel(n.normalen),
+                                  tangenten=sel(n.tangenten), farben=sel(n.farben), uv_welt=sel(n.uv_welt),
+                                  uv_zusatz=sel(n.uv_zusatz), normale_w=sel(n.normale_w))]
+        gt.terrain_erzeugen(archiv, k, neu)
+        bericht.append({'kennung': k.rsplit('/', 1)[-1], 'dreiecke_vorher': alle, 'entfernt': weg})
+    return bericht
 
 
 # ----------------------------------------------------------------------------- Rendernetze
@@ -523,7 +664,8 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
     anfuegen('gras', tri[o == k['gras']], np.c_[s / p_flaeche, quer / PERIODE_FLAECHE], None, nrm_boden)
     anfuegen('kies', tri[o == k['kies']], np.c_[quer / PERIODE_FLAECHE, s / p_flaeche], None, nrm_boden)
     # Mauern: Beton, 4-m-Kachel; Normalen des Generators (harte Kanten zwischen den Flächen)
-    anfuegen('mauer', tri[o == k['mauer']], uvg * netz['tl'] / PERIODE_MAUER, None, netz['normalen'])
+    sichtbar = ~np.asarray(netz.get('unsichtbar', np.zeros(len(o), bool)), bool)   # I8-15: Modellreihe statt Mauer
+    anfuegen('mauer', tri[(o == k['mauer']) & sichtbar], uvg * netz['tl'] / PERIODE_MAUER, None, netz['normalen'])
     if 'gebaeude' in k and np.any(o == k['gebaeude']):
         anfuegen('gebaeude', tri[o == k['gebaeude']], uvg * netz['tl'] / PERIODE_MAUER, None, netz['normalen'])
     info['_uv'] = dict(rundenlaenge_m=L, periode_flaeche_m=p_flaeche, periode_randstein_m=p_rand,
@@ -622,6 +764,10 @@ def _laplace(H: np.ndarray, fest: np.ndarray, toleranz=1e-3, max_iter=20000) -> 
     return max_iter
 
 
+#: Abstand der Grundfläche unter dem Umland eines Spielträgers (m)
+UMLAND_TIEFE = 0.5
+
+
 def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, zelle: float = 8.0,
                  abstand_unter_strecke: float = 0.3, mindestabstand: float = 0.15,
                  barrierenhoehe: float = 1.2) -> dict:
@@ -646,6 +792,7 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
     fest[0, :] = fest[-1, :] = fest[:, 0] = fest[:, -1] = True
     rand = loch['rand']
     rand_treffer = 0
+    vom_rand = np.zeros_like(fest)              # Randpunkte mit Höhe aus dem Lochrand
     if len(rand):
         for seite in range(4):
             if seite in (0, 1):  # z = z0 bzw. z1, entlang x
@@ -656,6 +803,7 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
                     continue
                 zeile = 0 if seite == 0 else n
                 H[zeile, :] = np.interp(X[zeile, :], q[:, 0], q[:, 1])
+                vom_rand[zeile, :] = True
                 for i in range(n + 1):
                     d = np.abs(q[:, 0] - X[zeile, i])
                     if d.min() < 0.01:
@@ -669,6 +817,7 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
                     continue
                 spalte = 0 if seite == 2 else n
                 H[:, spalte] = np.interp(Z[:, spalte], q[:, 2], q[:, 1])
+                vom_rand[:, spalte] = True
                 for j in range(n + 1):
                     d = np.abs(q[:, 2] - Z[j, spalte])
                     if d.min() < 0.01:
@@ -676,6 +825,20 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
                         H[j, spalte] = q[d.argmin(), 1]; rand_treffer += 1
     if np.any(bedeckt[0, :] | bedeckt[-1, :] | bedeckt[:, 0] | bedeckt[:, -1]):
         raise GeometrieFehler('Track reaches the edge of the outer terrain hole')
+    umland_treffer = 0
+    umland = loch.get('umland')
+    if umland is not None and len(umland):
+        # Spielträger (1.12.2026): Wo Anschluss- oder erhaltenes Originalgelände über dem Feld liegt (Österreich: Hügel
+        # ab 750 m, Feldkante 1.024 m), folgt die Grundfläche ihm knapp darunter; sonst klafft zwischen Feld und
+        # Hügeln eine Lücke zum Himmel. Randpunkte ohne Umland und Lochrand liegen auf der Grundhöhe.
+        hu = _abdeckung(umland, x0, z0, zelle, n)
+        u = np.isfinite(hu) & ~bedeckt
+        H[fest & ~vom_rand & ~u] = float(loch.get('hoehe', 0.0))
+        innen = u & ~fest                       # Randzeilen genau auf dem Umland, innen knapp darunter
+        H[u & fest] = hu[u & fest]
+        H[innen] = hu[innen] - UMLAND_TIEFE
+        fest |= u
+        umland_treffer = int(u.sum())
     H[bedeckt] = hv[bedeckt] - abstand_unter_strecke
     fest |= bedeckt
     frei = ~fest
@@ -735,7 +898,7 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
     neigung = _neigung_grad(pos, alle[~voll])
     return dict(positionen=pos, render=alle[~voll], physik=alle[~beruehrt], zelle=zelle, anzahl=n,
                 laplace_iterationen=iterationen, absenk_runden=absenk_runden,
-                rand_vertices_uebernommen=rand_treffer, proben=len(proben),
+                rand_vertices_uebernommen=rand_treffer, umland_punkte=umland_treffer, proben=len(proben),
                 min_abstand_unter_strecke=float(-verletzung.max() + mindestabstand),
                 dreiecke_gesamt=len(alle), dreiecke_voll_ueberdeckt=int(voll.sum()),
                 dreiecke_strecke_beruehrt=int(beruehrt.sum()), neigung_grad_max=neigung[0],
@@ -936,13 +1099,25 @@ GETESTETE_MOD_VERSION = '1.0.0 und 1.0.2'
 
 def traeger_pruefen(archiv: erp.ErpFile, manifest: Optional[dict] = None) -> None:
     """Wirft ``GeometrieFehler``, wenn die Fahrbahn der Portimão-Mod fehlt. Die Version 1.0.2 der Mod (23.10.2026,
-    „new conversion script“) benennt ihre Ressourcen anders (``physik_kennung``); getestet sind ``GETESTETE_MOD_VERSION``."""
+    „new conversion script“) benennt ihre Ressourcen anders (``physik_kennung``); getestet sind ``GETESTETE_MOD_VERSION``.
+    Setzt vorher das Trägerprofil (Portimão oder Spielstrecke, ``traegerprofil.erkennen``)."""
+    from . import traegerprofil
+
+    def versionsfehler(kennung):
+        version = str((manifest or {}).get('version') or '?')
+        return GeometrieFehler('Base package does not fit: the Portimão mod (version %s) has no %s. Tested versions: %s '
+                               '(mod download page, History tab).' % (version, kennung, GETESTETE_MOD_VERSION))
+    try:
+        profil_setzen(traegerprofil.erkennen(archiv))
+    except ValueError as e:
+        # Portimão-Mod einer ungetesteten Version: die fehlende Fahrbahn sagt mehr als „kein Hauptgelände“ (seit
+        # der Erkennung aller Kalenderstrecken 2.12.2026 kam die Versionsmeldung nicht mehr an)
+        if (manifest or {}).get('version') and archiv.find(TERRAIN) is None:
+            raise versionsfehler(TERRAIN)
+        raise GeometrieFehler(str(e))
     fehlt = [kennung for kennung in (TERRAIN, physik_kennung(archiv)) if archiv.find(kennung) is None]
     if fehlt:
-        version = str((manifest or {}).get('version') or '?')
-        raise GeometrieFehler('Carrier does not fit: the Portimão mod (version %s) has no %s. Tested versions: %s (mod '
-                              'download page, History tab).'
-                              % (version, fehlt[0], GETESTETE_MOD_VERSION))
+        raise versionsfehler(fehlt[0])
 
 
 def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
@@ -1023,6 +1198,9 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
         vorlagen['farben'][KUNSTRASEN_MATERIAL] = vorlagen['farben'][asphalt]
         vorlagen['uv_welt'][KUNSTRASEN_MATERIAL] = vorlagen['uv_welt'][asphalt]
     loch = loch_lesen(archiv)
+    if mit_grund and grund_art == 'raster':
+        loch['umland'] = umland_dreiecke(archiv, loch)
+        loch['hoehe'] = float(platzierung.VERSATZ[1])
     bericht = dict(platzierung=dict(versatz=list(platzierung.VERSATZ)),
                    vorlagen={k: v for k, v in vorlagen.items()},
                    loch=dict(x0=loch['x0'], z0=loch['z0'], kante=loch['kante'],
@@ -1077,12 +1255,15 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
     markierung = np.isin(o, [k[n] for n in NUR_SICHTBAR if n in k])   # Startboxen liegen über dem Asphalt
     # Gebäude stehen innerhalb der Strecke; Dach und Wände gehören nicht zum Rand der Grundfläche
     markierung |= (o == k['gebaeude']) if 'gebaeude' in k else False
+    markierung |= np.asarray(netz.get('ohne_grund', np.zeros(len(o), bool)), bool)   # Brückenkörper (B3)
     T_boden = T[~ist_mauer & ~markierung]
     T_mauer_oben = T[ist_mauer & (ny > 0.5)]
     grund = None
     if grund_art == 'adaptiv':
         try:
-            grund = gelaende.adaptive_grundflaeche(pos, tri[~markierung], loch, **(optionen.get('gelaende') or {}))
+            brueckenkoerper = bool(np.asarray(netz.get('ohne_grund', np.zeros(len(o), bool)), bool).any())
+            grund = gelaende.adaptive_grundflaeche(pos, tri[~markierung], loch, kanten_teilen=brueckenkoerper,
+                                                   **(optionen.get('gelaende') or {}))
         except gelaende.GelaendeFehler as exc:
             raise GeometrieFehler('Adaptive ground surface: %s (way out: grundflaeche=raster)' % exc) from exc
     elif mit_grund:
@@ -1107,7 +1288,12 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
             farben=np.tile(vorlagen['farben'][GRUND[0]], (len(ids), 1)).astype(np.float64),
             uv_welt=welt, uv_zusatz=np.c_[uv0, welt], normale_w=np.zeros(len(ids))))
         info['grundflaeche'] = dict(material=GRUND[0], dreiecke=int(len(lokal)), vertices=int(len(ids)))
+    draussen = gelaende_ausserhalb(archiv)
+    if draussen:
+        bericht['gelaende_ausserhalb'] = dict(netze=len(draussen), dreiecke=int(sum(len(n.dreiecke) for n in draussen)))
+        netze = list(netze) + draussen
     kontrolle = gt.terrain_erzeugen(archiv, TERRAIN, netze)
+    zusatz = zusatzgelaende_kuerzen(archiv)
     # --- Physik
     p_teile, t_teile, c_teile, a_teile, g_teile = [], [], [], [], []
     basis = 0
@@ -1226,4 +1412,6 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
     bericht['aussen'] = dict(kennung=AUSSEN, geaendert=False,
                              grund='Strecke liegt vollständig im 2048-m-Loch; Grundfläche schließt an den Innenrand an')
     bericht['geaenderte_ressourcen'] = sorted(set(kontrolle['ressourcen']) | {physik_res.identifier})
+    if zusatz:
+        bericht['zusatzgelaende'] = zusatz
     return _json(bericht)

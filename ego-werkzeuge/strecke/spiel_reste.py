@@ -217,6 +217,8 @@ def ebenen_versetzen(archiv, zustand, lg) -> dict:
 #: Bis 28.11.2026 fehlte die Ampel ganz (Issue #8).
 STARTAMPEL_LAYER = "objects_sponsors"
 STARTAMPEL_MUSTER = re.compile(r"^core_lights_(start|repeater)_", re.IGNORECASE)
+#: Nur die Hauptampel (Spielträger ohne Handprofil, siehe ``_startampel_ebenen``)
+STARTAMPEL_NUR_HAUPT = re.compile(r"^core_lights_start_", re.IGNORECASE)
 #: Die Ampel hängt an der Startbrücke ``por_dressing_gantry_a`` (Ebene ``dressing``): Portal über die ganze Fahrbahn,
 #: Spannweite ±15,4 m, knapp 10 m hoch, Ursprung 2,3 m neben der Mittellinie und wie die Ampel 34,7 m vor der Pole. Bis
 #: 29.11.2026 fehlte die Brücke, die Ampel hing frei in der Luft (Nutzer). Andere Brücken des Trägers (gantry_b/d,
@@ -228,12 +230,42 @@ STARTAMPEL_PRAEFIX = "mapeditor_"
 BRUECKE_ABSTAND_BOXEN_M = 10.0
 
 
+def _startampel_ebenen(zustand) -> dict:
+    """Ebenen mit Startampel/Wiederholern und Startbrücke je Trägerprofil (Silverstone: drei Sponsorenebenen je
+    Spielmodus, Brücke ``sil_dressing_gantry_b``); Portimão wie bisher ``STARTAMPEL_EBENEN``."""
+    profil = getattr(zustand, "profil", None)
+    if profil is None or profil.name == "portimao":
+        return STARTAMPEL_EBENEN
+    bruecke = re.compile(profil.startbruecke, re.IGNORECASE)
+    # Spielstrecken: Die Brücke kann auch in einer Sponsorenebene stehen (Bahrain, Melbourne). Wiederholer hängen dort
+    # mit kurzem Arm an hohen Fangzäunen der Originalstrecke (Austin, Interlagos) und schwebten an der neuen Strecke:
+    # nur bei Silverstone (Handprofil, im Spiel geprüft) mitnehmen.
+    ampel = STARTAMPEL_MUSTER.pattern if profil.name == "silverstone" else STARTAMPEL_NUR_HAUPT.pattern
+    mit = re.compile("%s|%s" % (ampel, profil.startbruecke), re.IGNORECASE)
+    erg = {e: mit for e in profil.sponsorenebenen}
+    erg["dressing"] = bruecke
+    return erg
+
+
+def _ist_bruecke(name: str, zustand) -> bool:
+    """Klon der Startbrücke (nicht Ampel/Wiederholer): Portimão/Silverstone „gantry“, Spielstrecken laut Profil."""
+    kurz = str(name).split("$")[-1]
+    if kurz.startswith(STARTAMPEL_PRAEFIX):
+        kurz = kurz[len(STARTAMPEL_PRAEFIX):]
+    if STARTAMPEL_MUSTER.match(kurz):
+        return False
+    profil = getattr(zustand, "profil", None)
+    if profil is None or profil.name in ("portimao", "silverstone"):
+        return "gantry" in kurz.lower()
+    return re.match(profil.startbruecke, kurz, re.IGNORECASE) is not None
+
+
 def startampel_klonen(archiv, zustand) -> dict:
     """Vor ``spiel_welt.welt_aufraeumen``: Startampel, Wiederholer und Startbrücke des Trägers als Klone (neue IDs)."""
     import uuid as _uuid
     namen = []
     ebenen = spiel_welt.layer_ressourcen(archiv, zustand.code)
-    for ebene, muster in STARTAMPEL_EBENEN.items():
+    for ebene, muster in _startampel_ebenen(zustand).items():
         r = ebenen.get(ebene)
         if r is None:
             continue
@@ -258,8 +290,11 @@ def startampel_klonen(archiv, zustand) -> dict:
 
 def ist_startampel_klon(name: str) -> bool:
     kurz = str(name).split("$")[-1]
-    # Eckpoller (spiel_poller, gleiche Ebene, Präfix mapeditor_poller_) sind keine Startampel
-    return kurz.startswith(STARTAMPEL_PRAEFIX) and not kurz.startswith("mapeditor_poller_")
+    # Eckpoller (spiel_poller), Entfernungstafeln eines Spielträgers (spiel_welt._bremsmarker_spiel) und Barrierenreihen
+    # (spiel_barrieren, 4.12.2026: wurden sonst mit der Startbrücke verschoben) liegen in denselben Ebenen mit demselben
+    # Präfix, sind aber keine Startampel
+    return kurz.startswith(STARTAMPEL_PRAEFIX) and not kurz.startswith(
+        ("mapeditor_poller_", "mapeditor_bremsmarker_", "mapeditor_barriere_"))
 
 
 def _pole(placements) -> Optional[np.ndarray]:
@@ -280,7 +315,7 @@ def startampel_versetzen(archiv, zustand, lg) -> dict:
     die Brücke um 180° um die Hochachse gedreht, damit der Arm wieder über die Strecke zeigt."""
     ebenen = spiel_welt.layer_ressourcen(archiv, zustand.code)
     pakete = {}
-    for ebene in STARTAMPEL_EBENEN:
+    for ebene in _startampel_ebenen(zustand):
         r = ebenen.get(ebene)
         if r is None:
             continue
@@ -325,7 +360,7 @@ def startampel_versetzen(archiv, zustand, lg) -> dict:
     brueckenseite = bool(spiegeln)
     for ebene, (_r, _p, klone) in pakete.items():
         for i in klone:
-            if "gantry" in i.name.lower():
+            if _ist_bruecke(i.name, zustand):
                 neu, _ds, _l = abbilden(np.asarray(i.matrix, float).reshape(4, 4), brueckenseite, brueckenseite)
                 if nah_an_boxen(neu[3, :3]):
                     brueckenseite = not brueckenseite
@@ -334,7 +369,7 @@ def startampel_versetzen(archiv, zustand, lg) -> dict:
         for i in klone:
             M = np.asarray(i.matrix, float).reshape(4, 4)
             name = i.name.lower()
-            if "gantry" in name:
+            if _ist_bruecke(i.name, zustand):
                 tauschen, drehen = brueckenseite, brueckenseite
             elif "lights_start" in name:
                 tauschen, drehen = brueckenseite, False                # hängt am Arm der Brücke

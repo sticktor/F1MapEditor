@@ -59,7 +59,9 @@ def test_ego_build_logs_warning_swofty_does_not(builder):
 
 def test_asphalt_farbton_haken_vorschau_und_optionen(builder):
     """Fahrbahnvorlage: Haken nur mit Vorlage aktiv, Vorschau getönt, Option asphalt_farbton (20.11.2026)."""
-    w, d, mode = builder
+    w, dialog, mode = builder
+    w.category.setCurrentIndex(w.category.findData("aussehen"))
+    d = w.look_panel                    # seit 2.12.2026 im Projekt (UX A7), der Bau liest es von dort
     d.asphalt.setCurrentIndex(d.asphalt.findData("traeger"))
     assert not d.asphalt_tone.isEnabled()
     i = d.asphalt.findData("silverstone")
@@ -68,10 +70,10 @@ def test_asphalt_farbton_haken_vorschau_und_optionen(builder):
     d.asphalt.setCurrentIndex(i)
     assert d.asphalt_tone.isEnabled()
     d.asphalt_tone.setChecked(False)
-    assert d.options()["asphalt_farbton"] == "neutral"
+    assert d.options()["asphalt_farbton"] == "neutral" and dialog.options()["asphalt_vorlage"] == "silverstone"
     neutral = d.asphalt_preview.pixmap().toImage()
     d.asphalt_tone.setChecked(True)
-    assert d.options()["asphalt_farbton"] == "vorlage"
+    assert d.options()["asphalt_farbton"] == "vorlage" and dialog.options()["asphalt_farbton"] == "vorlage"
     getoent = d.asphalt_preview.pixmap().toImage()
     if not neutral.isNull():
         a, b = neutral.pixelColor(80, 80), getoent.pixelColor(80, 80)

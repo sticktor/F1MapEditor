@@ -36,7 +36,7 @@ def toolkit_path(configured=None):
             # Ein ausdrücklich konfigurierter Pfad darf nicht unbemerkt ersetzt werden.
             if value == configured or value == os.environ.get("MAPEDITOR_WERKZEUGKASTEN"):
                 raise ValueError(tr("Toolkit not found: {path}", path=path))
-    raise ValueError(tr("Toolkit missing. Set the path via Tools → Choose toolkit."))
+    raise ValueError(tr("Toolkit missing. Set the path via Tools → Advanced → Choose toolkit."))
 
 
 def worker_command():
@@ -53,7 +53,7 @@ TRACK_CODES = (
     ("paul_ricard", N_("good"), N_("track data present; listed in old event lists")),
     ("hockenheim", N_("unclear"), N_("only a few database entries; unclear whether the track becomes selectable")),
     ("sepang", N_("unclear"), N_("only a few database entries; unclear whether the track becomes selectable")),
-    ("portimao", N_("occupied"), N_("Code of the Portimão mod (carrier); a transfer replaces Portimão")),
+    ("portimao", N_("occupied"), N_("Code of the Portimão mod (base package); a transfer replaces Portimão")),
     ("bahrain24", N_("occupied"), N_("Code of the Sepang mod; a transfer replaces Sepang")),
     ("styria", N_("risky"), N_("same venue as Austria; probably loads its folder")),
     ("silverstone_int", N_("risky"), N_("Layout variant of Silverstone")),
@@ -117,7 +117,7 @@ def swofty_traeger_plan(paket, traeger=None, installiert=()):
         elif kennung in installiert:
             nur_ein.append(kennung)
         else:
-            raise ValueError(tr("Carrier addon missing: {pfad}", pfad=datei))
+            raise ValueError(tr("Base package add-on missing: {pfad}", pfad=datei))
     return zip_pfad, nur_ein
 
 
@@ -720,7 +720,63 @@ def calculate_preview(request):
             "edge_reach": float((defn.param.get("seitenraum") or {}).get("rand_breite_m", 12.0)),
             "line_width": defn.param["fahrbahn"]["randlinie_breite"], "barrier": defn.param["barriere"],
             "zones": zones, "pit_entry": pit_entry, "pit_gap": pit_gap, "s_start": float(getattr(ml, "s_start", 0.0)),
-            "sausages": sausages, "negative_kerbs": negative_kerbs}
+            "sausages": sausages, "negative_kerbs": negative_kerbs, "bridges": _bridges(ml, qp, defn.param)}
+
+
+def _bridges(ml, qp, param):
+    """Brücken für die Karte (docs/bruecken.md): je Kreuzung der Plattenumriss über der Brückenzone und das obere
+    Fahrbahnstück samt Mittellinie (20 m über die Zone hinaus), damit die Karte den oberen Teil oben zeichnet."""
+    import numpy as np
+    from strecke import kreuzung
+    erg = []
+    for kr in kreuzung.kreuzungen(ml, param, qp):
+        eintrag = {"s_upper": kr["s_oben"], "s_lower": kr["s_unten"], "gap": kr["hoehenabstand_m"],
+                   "needed": kr["noetig_m"], "ok": kr["ok"], "angle": kr["winkel_grad"],
+                   "position": [kr["position"][0], kr["position"][2]], "values": kr.get("param") or {},
+                   "entry": kr.get("einzeln")}
+        if not kr["ok"] or not kr["zone_oben"]:
+            erg.append(eintrag)                           # Liste „Brücken (einzeln)“; die Karte zeichnet sie nicht
+            continue
+        a, b = kr["zone_oben"]
+        L = ml.laenge
+
+        def streifen(von, bis, schritt=1.0):
+            ss = np.mod(np.linspace(von, bis, max(2, int((bis - von) / schritt) + 1)), L)
+            sub = ml.stationen(ss)
+            return sub, ss
+        sub, ss = streifen(a, b)
+        prof, _ = qp.an(ss, L)
+        wand = float(param["barriere"]["dicke"])
+        al = sub.wl + prof["links"]["e"][:, 5] + wand
+        ar = sub.wr + prof["rechts"]["e"][:, 5] + wand
+        p = sub.pos[:, [0, 2]]
+        deck = (p + sub.nl * al[:, None]).tolist() + (p - sub.nl * ar[:, None])[::-1].tolist()
+        sub, ss = streifen(a - 20.0, b + 20.0)
+        p = sub.pos[:, [0, 2]]
+        erg.append(dict(eintrag, deck=deck, left=(p + sub.nl * sub.wl[:, None]).tolist(),
+                        right=(p - sub.nl * sub.wr[:, None]).tolist(), center=p.tolist()))
+    return erg
+
+
+#: Autos im Standardraster des Baus (Träger und Spielstrecken haben 24 Startplätze, UX A11 2.12.2026)
+RASTER_STANDARD = 24
+
+
+def build_grid(manifest):
+    """Autos im Raster des Baus (``manifest["bauen"]["raster"]``): 24 (Standard) oder 26."""
+    raster = ((manifest or {}).get("bauen") or {}).get("raster") or 0
+    return 26 if raster == 26 else RASTER_STANDARD
+
+
+def generator_raw(raw, manifest):
+    """Kopie der Definition, wie der Bau sie dem Generator gibt (UX A11, 2.12.2026): Beim 26er-Raster setzt
+    ``neue_strecke_tool.py --raster 26`` 26 Startplätze und 13 Boxen in die Eingabekopie. Vorschau, Prüfung und
+    Vorprüfung rechnen mit denselben Werten, damit Karte, SA-01 und Bau übereinstimmen."""
+    raw = json.loads(json.dumps(raw))
+    if build_grid(manifest) == 26:
+        raw["startaufstellung"] = dict(raw.get("startaufstellung") or {}, anzahl=26)
+        raw["boxengasse"] = dict(raw.get("boxengasse") or {}, boxen=13)
+    return raw
 
 
 def check_key(raw, basis, shift):
@@ -1064,8 +1120,15 @@ def calculate_camera_layout(request):
 
 def carrier_path(manifest, toolkit=None):
     """Trägerpaket des Projekts (Baueinstellung) oder der Standardträger des Werkzeugkastens."""
-    gespeichert = (manifest.get("bauen") or {}).get("traeger")
-    return Path(gespeichert) if gespeichert else default_carrier(toolkit_path(toolkit or manifest.get("werkzeugkasten")))
+    bauen = manifest.get("bauen") or {}
+    gespeichert = bauen.get("traeger")
+    if gespeichert:
+        return Path(gespeichert)
+    from . import traeger
+    spiel = traeger.game_track(bauen.get("grundpaket"))     # beim Anlegen gewähltes Grundpaket aus dem Spiel
+    if spiel and traeger.game_carrier_target(spiel).is_file():
+        return traeger.game_carrier_target(spiel)
+    return default_carrier(toolkit_path(toolkit or manifest.get("werkzeugkasten")))
 
 
 def kameras_modul(toolkit=None):
@@ -1215,6 +1278,16 @@ def calculate_model_import(request):
                              lods=request.get("lods") or (), ersetzen=bool(request.get("ersetzen")), **optionen)
     eintrag["modell"] = em.kennung(eintrag["name"])
     return eintrag
+
+
+def calculate_bridge_raise(request):
+    """Arbeitsprozess: obere Äste zu niedriger Kreuzungen anheben (``kreuzung.anheben``, Brücken B5)."""
+    root = toolkit_path(request.get("toolkit"))
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root))
+    from strecke import kreuzung
+    raw, bericht = kreuzung.anheben(request["raw"], basisordner=request.get("basis", "."))
+    return {"raw": raw, "bericht": bericht}
 
 
 def calculate_model_remove(request):
@@ -1434,7 +1507,7 @@ def calculate_game_assets_3d(request):
         raise ValueError(tr("The toolkit cannot prepare game assets yet (strecke/ansicht_assets.py is missing)."))             from fehler
     traeger = Path(request["traeger"])
     if not traeger.is_file():
-        raise ValueError(tr("Carrier package not found: {pfad}", pfad=str(traeger)))
+        raise ValueError(tr("Base package not found: {pfad}", pfad=str(traeger)))
     erg = ansicht_assets.vorbereiten(str(traeger), request["szene"], request["cache"],
                                      welt_json=request.get("welt"), umgebung_daten=request.get("umgebung"),
                                      versatz=request.get("versatz") or (0.0, 0.0, 0.0), bauen=request.get("bauen"),
@@ -1543,6 +1616,7 @@ def worker_main():
                   calculate_models_3d(request) if task == "modelle_3d" else
                   calculate_game_assets_3d(request) if task == "spielassets_3d" else
                   calculate_model_remove(request) if task == "modell_entfernen" else
+                  calculate_bridge_raise(request) if task == "bruecke_anheben" else
                   calculate_model_change(request) if task == "modell_aendern" else
                   calculate_game_tracks(request) if task == "spielstrecken" else
                   calculate_camera_layout(request) if task == "kameras_lage" else

@@ -41,6 +41,27 @@ def gemerkt(store=None) -> Optional[str]:
     return str(wert) if wert and ist_spielordner(wert) else None
 
 
+def gefunden(store=None):
+    """(Ordner, selbst_gefunden) für die Anzeige (UX A12): gemerkt oder über ``EGO_SPIELORDNER``, sonst so gesucht wie
+    der Werkzeugkasten (Steam-Bibliotheken, ``ego.spielpfade.finden``); (None, False), wenn nichts da ist."""
+    pfad = gemerkt(store)
+    if pfad:
+        return pfad, False
+    if os.environ.get(ENV) and ist_spielordner(os.environ[ENV]):
+        return os.environ[ENV], False
+    try:
+        import sys
+        from .adapter import toolkit_path
+        root = str(toolkit_path(None))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from ego import spielpfade
+        kandidat = spielpfade.finden()
+    except Exception:          # noqa: BLE001  ohne Werkzeugkasten oder Steam: nichts gefunden
+        kandidat = None
+    return (str(kandidat), True) if kandidat and ist_spielordner(kandidat) else (None, False)
+
+
 def merken(pfad, store=None) -> None:
     if store is None:
         from .ansicht import settings

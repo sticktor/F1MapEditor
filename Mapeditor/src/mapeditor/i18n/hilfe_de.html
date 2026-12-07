@@ -1,6 +1,6 @@
-
-<h2>Mapeditor – Bedienung</h2>
-<h3>Schnellstart</h3>
+<h1>Mapeditor – Bedienung</h1>
+<h2><a name="kap_start"></a>Erste Schritte</h2>
+<h3><a name="quick"></a>Schnellstart</h3>
 <ol>
 <li><b>Strecke anlegen:</b> Projekt → Neu, dann <i>Punkte</i> (P) und in die Karte klicken – oder
     <i>Aus Vorlage …</i> / <i>Vorschlag erzeugen …</i>.</li>
@@ -8,29 +8,9 @@
     Vorschau berechnet sich danach automatisch.</li>
 <li><b>Feinarbeit:</b> Punkte ziehen, Werte rechts unter <i>Eigenschaften</i> ändern, Höhen im Höhenprofil prüfen.</li>
 <li><b>Prüfen</b> (Strg+Enter): Meldungen unten unter <i>Prüfung</i>, Klick springt zur Stelle.</li>
-<li><b>Bauen</b>: erzeugt das Paket für den Track Installer (<b>veraltet</b>: der Bau für EGO-Editor / Track Installer entfällt in einer künftigen Version, nimm das Ziel Swofty Launcher, jetzt der Standard); danach im Spiel testen und unter <i>Spieltest</i> notieren.</li>
+<li><b>Bauen</b>: baut die Strecke als Addon für den Swofty Launcher und installiert sie dort auf Wunsch; das Spiel aus dem Launcher starten, die Strecke testen und das Ergebnis unter <i>Spieltest</i> notieren. (Das alte Ziel Track Installer ist veraltet.)</li>
 </ol>
-<h3>Karte</h3>
-<table cellspacing="4">
-<tr><td><b>Mausrad</b></td><td>Zoomen</td></tr>
-<tr><td><b>Mittlere Maustaste / Leertaste + Ziehen</b></td><td>Verschieben</td></tr>
-<tr><td><b>Pos1</b> · <b>F</b></td><td>Ganze Strecke einpassen · Auswahl zeigen</td></tr>
-<tr><td><b>Rahmen ziehen</b></td><td>Mehrere Objekte wählen (Umschalt ergänzt, Strg schaltet um, Strg+A alle)</td></tr>
-<tr><td><b>Gewählte Punkte ziehen</b></td><td>Verschieben; Pfeiltasten 0,1 m, Umschalt+Pfeil 1 m</td></tr>
-<tr><td><b>Runder Griff</b></td><td>Auswahl drehen (Umschalt: 15°-Schritte, R / Umschalt+R: ±1°)</td></tr>
-<tr><td><b>Doppelklick auf die Linie</b></td><td>Punkt einfügen</td></tr>
-<tr><td><b>Entf</b> · <b>Esc</b></td><td>Auswahl löschen · laufende Geste abbrechen</td></tr>
-<tr><td><b>V</b> · <b>P</b></td><td>Auswahl- bzw. Punkte-Werkzeug</td></tr>
-<tr><td><b>Klick auf T4</b></td><td>Kurve groß zeigen (Bremszone bis Kurvenende, Infoschild mit Winkel, Radius, km/h, Tafeln)</td></tr>
-</table>
-<h3>Updates</h3>
-<p>Höchstens einmal am Tag fragt der Editor GitHub nach einer neuen Version (abschaltbar unter <i>Ansicht → Automatik</i>;
-es werden keine persönlichen Daten gesendet). Gibt es eine, zeigt ein Fenster ihre Release Notes: <b>Herunterladen und
-installieren</b> lädt sie, prüft sie und ersetzt diese Installation nach einem Neustart (Projekte, Einstellungen und
-Trägerpaket bleiben), <b>Diese Version überspringen</b> schweigt bis zur nächsten. <i>Hilfe → Nach Updates suchen …</i>
-fragt jederzeit, <i>Hilfe → Was ist neu …</i> zeigt die Release Notes dieser Version; nach einem Update erscheinen sie
-einmal von selbst.</p>
-<h3>Arbeitsbereiche und 3D-Ansicht</h3>
+<h3><a name="workspaces"></a>Arbeitsbereiche</h3>
 <p>Die Reiter links in der Werkzeugleiste wechseln den <b>Arbeitsbereich</b>: <i>Strecke</i> (Karte, Eigenschaften, Höhen- und
 Neigungsprofil), <i>Umgebung</i> (Karte, Katalog, Objekteigenschaften, Werkzeug Platzieren), <i>3D</i> (Karte und
 3D-Ansicht nebeneinander), <i>Auswertung</i> (Prüfung und Auswertung) und <i>Alle</i> (alles auf einmal). Kürzel
@@ -38,15 +18,30 @@ Strg+1 … Strg+5. Neben den Reitern zeigt die Leiste nur die Werkzeuge des Bere
 Reiter), merkt sich dieser Bereich; <i>Ansicht → Arbeitsbereich → Diesen Arbeitsbereich zurücksetzen</i> stellt die
 Vorgabe wieder her. Kartenebenen und Automatiken gelten überall gleich. <i>Ansicht → 3D-Ansicht im eigenen Fenster …</i>
 (Strg+Umschalt+3) löst die 3D-Ansicht in ein eigenes Fenster.</p>
-<p><b>3D-Kamera</b> (<i>Editor</i>): Linksziehen kreist um den Punkt unter der Maus, Mitte oder Umschalt+Linksziehen
-verschiebt, das Mausrad zoomt zur Maus, Doppelklick fliegt hin. Rechte Maustaste halten: umsehen und mit W A S D
-fliegen, Q/E runter/hoch, Umschalt schnell; das Mausrad stellt dann die Fluggeschwindigkeit ein (sie wächst auch mit der
-Höhe). Ohne rechte Maustaste bewegen W A S D parallel zum Boden. Pos1 zeigt die ganze Strecke, F holt das gewählte
-Objekt oder das Auto heran. <i>Onboard</i>, <i>Verfolger</i> und <i>TV</i> folgen dem Auto (<i>Abspielen</i>,
-Leertaste); Ziehen übernimmt von dort. <i>Bearbeiten</i> (Tab): Klick wählt und zieht Objekte, R dreht, Entf löscht.</p>
-<p><b>Spielgrafik</b> (Knopf in der 3D-Ansicht, wird gemerkt): Die Strecke bekommt die echten Oberflächen aus dem Spiel (Asphalt bzw. die gewählte Fahrbahn, Randstein-Atlas mit weißen Anfangs- und Endstücken, Wulstrandsteine, Gras und Kies in der gewählten Landschaft, Beton, Kunstrasen), dazu das Außengelände des Trägers mit deinen Bergen und den Farben des Baus sowie Garagen, Kommandostände, Livery-Tafeln und Entfernungstafeln des Trägers genau dort, wo der Bau sie hinsetzt (die Bauschritte laufen auf einer Kopie im Speicher). Barrieren, Zäune und Schilder des Trägers entfernt der Bau, sie erscheinen deshalb nicht. Alles wird nur aus dem Trägerpaket und dem F1-25-Ordner in einen lokalen Zwischenspeicher gelesen; beim ersten Mal dauert es etwa 15 Sekunden, danach geht es sofort. Mit Spielgrafik stehen die echten Entfernungstafeln des Trägers, sonst nummerierte Ersatztafeln. <i>Ebenen</i> blendet Außengelände und Boxengebäude ein und aus.</p>
-<p><b>Spielgrafik</b> (3D-Ansicht) ersetzt außerdem die einfachen Formen durch die Modelle des Spiels, auch Bäume, Büsche und Palmen mit ausgeschnittenen Blättern. Sie werden aus deinem F1-25-Ordner in einen lokalen Zwischenspeicher gelesen und als GPU-Instanzen gezeichnet, so bleiben auch Hunderte Bäume flüssig.</p>
-<h3>Ein- und ausblenden</h3>
+<h3><a name="map"></a>Karte</h3>
+<table cellspacing="4">
+<tr><td><b>Mausrad</b> · <b>− / Einpassen / +</b></td><td>Zoomen (Knöpfe unten links in der Karte)</td></tr>
+<tr><td><b>Rechte oder mittlere Maustaste / Leertaste + Ziehen</b></td><td>Verschieben</td></tr>
+<tr><td><b>Rechtsklick</b></td><td>Befehle für die Stelle unter der Maus: Punkt oder Segment (Eigenschaften, Ecke, glatt, Runde hier öffnen, löschen), Linie (Punkt einfügen), Zone, Kamera, Kurve, Umgebungsobjekt oder leere Karte (ganze Strecke, Werkzeug); auch mit der Menütaste</td></tr>
+<tr><td><b>Pos1</b> · <b>F</b></td><td>Ganze Strecke einpassen · Auswahl zeigen</td></tr>
+<tr><td><b>Rahmen ziehen</b></td><td>Mehrere Objekte wählen (Umschalt ergänzt, Strg schaltet um, Strg+A alle)</td></tr>
+<tr><td><b>Gewählte Punkte ziehen</b></td><td>Verschieben; Pfeiltasten 0,1 m, Umschalt+Pfeil 1 m</td></tr>
+<tr><td><b>Runder Griff</b></td><td>Auswahl drehen (Umschalt: 15°-Schritte, R / Umschalt+R: ±1°)</td></tr>
+<tr><td><b>Doppelklick auf die Linie</b></td><td>Punkt einfügen</td></tr>
+<tr><td><b>Entf</b> · <b>Esc</b></td><td>Auswahl löschen · laufende Geste abbrechen</td></tr>
+<tr><td><b>V</b> · <b>P</b> · <b>U</b> · <b>B</b> · <b>N</b> · <b>K</b></td><td>Werkzeuge Auswahl, Punkte, Platzieren, Bepflanzen, Nachzeichnen, Kameras (auch im Menü <i>Karte</i>); sie wirken im ganzen Fenster, außer ein Textfeld, eine Liste oder Tabelle hat die Tastatur</td></tr>
+<tr><td><b>Klick auf T4</b></td><td>Kurve groß zeigen (Bremszone bis Kurvenende, Infoschild mit Winkel, Radius, km/h, Tafeln)</td></tr>
+</table>
+<h3><a name="keys"></a>Tastenkürzel</h3>
+<p>Alle Kürzel der Menüs, direkt aus dem Editor gelesen, deshalb ist die Liste immer vollständig. Tasten auf der Karte und in der 3D-Ansicht stehen unter <i>Karte</i> und <i>3D-Ansicht</i>. <b>F1</b> öffnet diese Hilfe an der Stelle, die zu dem passt, was du gerade tust: Arbeitsbereich, offenes Werkzeug oder Kategorie, oder der Dialog.</p>
+<!--TASTEN-->
+<h3><a name="left"></a>Linke Spalte</h3>
+<p><b>Anzeige</b> und die Punktliste lassen sich mit einem Klick auf die Überschrift auf- und zuklappen. Lange Listen sind
+zunächst zu, im Werkzeug <b>Punkte</b> öffnen sie sich. <b>Vergrößern</b>, <b>Verkleinern</b> (auch Strg + und Strg −) stehen
+im Menü <b>Ansicht</b>. <b>Lücken füllen</b> ist aktiv, wenn die Runde geschlossen ist und entweder eine Lücke über 20 m und über
+dem Vierfachen des üblichen Punktabstands besteht oder zwei benachbarte Punkte gewählt sind. Das Querneigungsfeld rechts erscheint bei
+einer Auswahl und im Reiter <b>Querneigung</b>.</p>
+<h3><a name="show"></a>Ein- und ausblenden</h3>
 <p>Jede Funktion lässt sich zeigen oder verbergen: <i>Ansicht</i> → Kartenebenen (Raster, Ränder, Richtung,
 Spielbereich, Zonen, Ideallinie, Box/Startplätze/Sektoren, Kurvennummern, Eingabepunkte, Beschriftungen, Maßstab,
 Hinweisschilder), Bereiche (Seitenleiste, Eigenschaften, unterer Bereich, Querneigungsfeld, Werkzeugleiste, Kopf- und
@@ -55,13 +50,47 @@ Alles auf einen Blick: <b>Ansicht anpassen …</b> (Strg+Umschalt+A); <i>Alles e
 Die Einstellungen bleiben gespeichert. <b>Strg+M</b> oder Doppelklick auf einen Reiter maximiert den unteren Bereich.
 <b>Ansicht → Sprache / Language</b> wechselt sofort zwischen Deutsch und Englisch, ohne Neustart (Projekt,
 Rückgängig-Verlauf, Vorschau und Kartenausschnitt bleiben). Ohne gespeicherte Wahl startet der Editor auf Englisch.</p>
-<h3>Linke Spalte</h3>
-<p><b>Anzeige</b> und die Punktliste lassen sich mit einem Klick auf die Überschrift auf- und zuklappen. Lange Listen sind
-zunächst zu, im Werkzeug <b>Punkte</b> öffnen sie sich. <b>Vergrößern</b>, <b>Verkleinern</b> (auch Strg + und Strg −) stehen
-im Menü <b>Ansicht</b>. <b>Lücken füllen</b> ist aktiv, wenn die Runde geschlossen ist und entweder eine Lücke über 20 m und über
-dem Vierfachen des üblichen Punktabstands besteht oder zwei benachbarte Punkte gewählt sind. Das Querneigungsfeld rechts erscheint bei
-einer Auswahl und im Reiter <b>Querneigung</b>.</p>
-<h3>Strecken kombinieren: Punkte kopieren und einfügen</h3>
+<h3><a name="colours"></a>Farben der Karte</h3>
+<p><span style="color:#67D9F5">■</span> Eingabe (deine Punkte, sofort) ·
+<span style="color:#4E8B5A">■</span> berechnete Fahrbahn mit Randstreifen (blass = veraltet, wird neu berechnet) ·
+<span style="color:#D6A94A">■</span> Spielbereich ±1024 m (die Strecke muss darin liegen) ·
+<span style="color:#B48CF0">■</span> Straight Mode · <span style="color:#5BD08A">■</span> DRS</p>
+<h3><a name="undo"></a>Rückgängig und Speichern</h3>
+<p>Jede abgeschlossene Änderung ist ein Schritt: Strg+Z / Strg+Y. Speichern Strg+S, Neu Strg+N, Öffnen Strg+O.</p>
+<h3><a name="find"></a>Finden und Wiederherstellen</h3>
+<p><b>Gehe zu</b> (Feld über der Liste): Meter ab Ziel (z. B. 1250), Kurve (T4) oder Objekt (#12). Die Liste zeigt
+je Punkt Station und Kurve. <i>Projekt → Zuletzt geöffnet</i> und der Startbildschirm bieten die letzten Projekte an.
+Ungespeicherte Änderungen sichert der Editor jede Minute in <i>.mapeditor_wiederherstellung.json</i> im Projektordner;
+nach einem Absturz bietet er sie beim Öffnen an (übernehmen lässt sich rückgängig machen).</p>
+<h2><a name="kap_form"></a>Strecke formen</h2>
+<h3><a name="lines"></a>Gerade Linien und Ecken</h3>
+<p>Kontrollpunkte verbindet eine weiche Kurve, die auf langen Geraden leicht ausbeult und an scharfen Ecken nach außen
+schwingt. <b>Bearbeiten → Zur Ecke machen</b> macht die gewählten Punkte zu Ecken (eckig gezeichnet): Die Strecke läuft genau
+gerade auf den Punkt zu und biegt mit festem Radius ab, Standard 15 m (ist schon eine Ecke gewählt, gilt ihr Radius). Der
+Radius steht in den Punkteigenschaften (<i>Eckradius</i>, leer = wieder rund); reicht der Platz zu den Nachbarpunkten nicht,
+meldet die Prüfung den kleineren Radius. Zwischen zwei Ecken ist die Strecke immer gerade, auch über den Rundenschluss,
+eine zwischen zwei Ecken geschlossene Runde hat also keinen ungewollten Bogen. <b>Bearbeiten → Auf Linie ausrichten</b> legt
+die inneren Punkte eines gewählten Stücks genau auf die Linie zwischen seinem ersten und letzten Punkt; dazwischen ist die
+Strecke gerade, an den Enden rundet sie wie bisher. <b>Rund machen</b> entfernt die Ecke wieder.</p>
+<h3><a name="trace"></a>Strecke auf einem Bild nachzeichnen</h3>
+<p><b>Karte → Bildvorlage laden …</b> oder ein Bildschirmfoto über <b>Bildvorlage aus Zwischenablage</b> holt ein Kartenbild
+als Vorlage unter die Karte; es wird als <i>bildvorlage.png</i> im Projektordner gespeichert. Im Werkzeug <b>Nachzeichnen</b> (N)
+zuerst rechts den <b>Maßstab messen</b> (zwei Klicks auf die Maßstabsleiste im Bild) und möglichst die <b>Soll-Länge</b> eintragen.
+Dann den Start auf der Ziellinie anklicken und weitere Stützpunkte in Fahrtrichtung setzen; der Editor sucht die Fahrbahn
+dazwischen. Übernommen wird nur eine Runde, die vollständig ist, sich nicht überschneidet und kein Stück doppelt befährt. Rote
+Ringe zeigen, wo sie nicht stimmt, ein orangefarbenes „B“ bietet einen zweiten möglichen Weg an. <b>Als Strecke übernehmen</b>
+macht daraus eine Kontrollpunkt-Strecke. Kartenansichten (gezeichnete Linie) gelingen mit wenigen Punkten, Luftbilder brauchen
+mehr.</p>
+<h3><a name="gametrack"></a>Strecke aus dem Spiel laden</h3>
+<p><b>Projekt → Neu aus Vorlage …</b>, Quelle <i>Spielstrecke aus F1 25</i>: Die Liste zeigt alle Strecken des Spiels
+(auch rückwärts); der Editor liest sie nur und schreibt nie in den Spielordner. Übernommen werden Mittellinie, Höhen und
+Breiten, auf Wunsch außerdem <b>Boxengasse, DRS- und Straight-Mode-Zonen und Startaufstellung</b>, <b>Seitenbereiche aus der
+Fahrphysik</b> (Randsteine, Grünstreifen, Kies- oder Asphaltauslauf, Abstand der Barrieren) und die <b>Kulisse</b> (Bäume,
+Gebäude, Zelte … als Umgebungsobjekte, ohne Objekte auf der neuen Fahrbahn). Passt eine Strecke nicht in die Spielwelt, wird
+sie zuerst gedreht (Monza, Spa, Baku); erst wenn das nicht reicht, fragt der Editor nach dem Verkleinern. Suzuka kreuzt sich selbst; der höhere Teil
+wird als Brücke gebaut (siehe <a href="#bridges">Brücken</a>). <i>Andere Datei …</i> liest die ERP oder das Paket eines Mods (Kulisse nur aus einer
+ERP).</p>
+<h3><a name="combine"></a>Strecken kombinieren: Punkte kopieren und einfügen</h3>
 <p>Gewählte Punkte (oder Segmente) mit <b>Strg+C</b> kopieren bzw. <b>Strg+X</b> ausschneiden, in einer anderen oder derselben
 Strecke mit <b>Strg+V</b> einfügen, auch zwischen zwei geöffneten Mapeditor-Fenstern. Die Kürzel gelten in der Karte, alle
 Befehle stehen auch im Menü <b>Bearbeiten</b>. Eingefügt wird nur in eine <b>offene</b> Kontrollpunkt-Strecke: Das Stück bindet
@@ -73,73 +102,33 @@ und die Ziellinie um die Länge des Stücks mit.</p>
 es diese und öffnet die Runde dort. Überschneidet das eingefügte Stück die Strecke, zeigen rote Ringe die Stellen;
 <b>Überstand abschneiden</b> kürzt das gewählte Stück an einem offenen Ende ab der ersten Überschneidung.
 <b>Reihenfolge der Auswahl umkehren</b> dreht ein Stück um. Zum Schluss <b>Runde schließen</b> und <b>Lücken füllen</b>.
-Kreuzungen und Brücken lehnt die Prüfung ab (GE-01).</p>
-<h3>Höhen sehen</h3>
-<p><b>Ansicht → Kartenebenen → Höhe als Farbe</b> färbt die Strecke nach Höhe: blau ist der tiefste, gelb der höchste
-Punkt der Runde, mit Legende auf der Karte. <b>Farbe: Steigung</b> über dem Höhenprofil färbt stattdessen nach Steilheit
-(blau eben, gelb ab 12 %). Ist der Reiter Höhenprofil oder Querneigung offen, markiert die Maus über dem Profil dieselbe
-Stelle auf der Karte und umgekehrt.</p>
-<h3>Gerade Linien und Ecken</h3>
-<p>Kontrollpunkte verbindet eine weiche Kurve, die auf langen Geraden leicht ausbeult und an scharfen Ecken nach außen
-schwingt. <b>Bearbeiten → Zur Ecke machen</b> macht die gewählten Punkte zu Ecken (eckig gezeichnet): Die Strecke läuft genau
-gerade auf den Punkt zu und biegt mit festem Radius ab, Standard 15 m (ist schon eine Ecke gewählt, gilt ihr Radius). Der
-Radius steht in den Punkteigenschaften (<i>Eckradius</i>, leer = wieder rund); reicht der Platz zu den Nachbarpunkten nicht,
-meldet die Prüfung den kleineren Radius. Zwischen zwei Ecken ist die Strecke immer gerade, auch über den Rundenschluss,
-eine zwischen zwei Ecken geschlossene Runde hat also keinen ungewollten Bogen. <b>Bearbeiten → Auf Linie ausrichten</b> legt
-die inneren Punkte eines gewählten Stücks genau auf die Linie zwischen seinem ersten und letzten Punkt; dazwischen ist die
-Strecke gerade, an den Enden rundet sie wie bisher. <b>Rund machen</b> entfernt die Ecke wieder.</p>
-<h3>Strecke auf einem Bild nachzeichnen</h3>
-<p><b>Projekt → Bildvorlage laden …</b> oder ein Bildschirmfoto über <b>Bildvorlage aus Zwischenablage</b> holt ein Kartenbild
-als Vorlage unter die Karte; es wird als <i>bildvorlage.png</i> im Projektordner gespeichert. Im Werkzeug <b>Nachzeichnen</b> (N)
-zuerst rechts den <b>Maßstab messen</b> (zwei Klicks auf die Maßstabsleiste im Bild) und möglichst die <b>Soll-Länge</b> eintragen.
-Dann den Start auf der Ziellinie anklicken und weitere Stützpunkte in Fahrtrichtung setzen; der Editor sucht die Fahrbahn
-dazwischen. Übernommen wird nur eine Runde, die vollständig ist, sich nicht überschneidet und kein Stück doppelt befährt. Rote
-Ringe zeigen, wo sie nicht stimmt, ein orangefarbenes „B“ bietet einen zweiten möglichen Weg an. <b>Als Strecke übernehmen</b>
-macht daraus eine Kontrollpunkt-Strecke. Kartenansichten (gezeichnete Linie) gelingen mit wenigen Punkten, Luftbilder brauchen
-mehr.</p>
-<h3>Strecke skalieren</h3>
+Überlappen sich zwei Teile, ohne dass sich die Mittellinie kreuzt, meldet die Prüfung einen Fehler (GE-01).</p>
+<h3><a name="bridges"></a>Brücken und Achterstrecken</h3>
+<p>Die Strecke darf sich selbst kreuzen. Wo sich die Mittellinie kreuzt, wird der höhere Teil eine Brücke: Betonplatte, auf der Brücke die Barrieren 2 m neben der Fahrbahn (davor allmählich enger), darunter Widerlager und Stützmauern in der Barrierenlinie, Dämme bis zum Boden. Den oberen Teil hoch genug legen: Fahrbahn über Fahrbahn mindestens Platte plus lichte Höhe, standardmäßig 5,5 m (Suzuka: 6,2 m; Werte unter <b>Eigenschaften → Brücken</b>: Plattendicke, lichte Höhe, Barrierenabstand auf der Brücke, Verjüngung davor und Neigung der Widerlager; unter <b>Brücken (einzeln)</b> bekommt jede Brücke (B1 …) eigene Werte, kursiv steht der allgemeine Wert). Die Prüfung meldet eine zu niedrige Kreuzung (BR-01), einen flachen Winkel (BR-02), eine Kreuzung in Boxengasse oder Startaufstellung (BR-03) und mehr als zwei Ebenen (BR-04). Bei einer zu niedrigen Kreuzung hebt <b>Oberen Teil anheben</b> in der Prüfliste die Kontrollpunkte des oberen Teils mit sanften Rampen an (höchstens 5 %); die Karte zeichnet die Brückenplatte über der unteren Fahrbahn.</p>
+<h3><a name="scale"></a>Strecke skalieren</h3>
 <p><b>Bearbeiten → Strecke skalieren …</b> (auch als Knopf unter <i>Eigenschaften → Fahrbahn (ganze Strecke)</i>) macht die ganze Strecke um einen <b>Faktor</b> größer oder kleiner oder bringt sie
 auf eine <b>Länge</b> in Metern (Ausgangswert: Länge der aktuellen Vorschau). Skaliert wird um die Mitte der Strecke: Punkte
 bzw. Segmentlängen und Radien, Querschnittsabschnitte, Ziellinie, DRS- und Straight-Mode-Zonen, Boxenein- und -ausfahrt sowie
 die Lage von Umgebungsobjekten und Hügeln. Höhen in Metern, Breiten und die Größe der Objekte bleiben; eine längere Strecke
 wird also flacher. Ein Schritt, Strg+Z macht ihn rückgängig.</p>
-<h3>Kameras für Wiederholungen</h3>
-<p>Der Bau versetzt die Wiederholungs-, TV- und Boxenstopp-Kameras des Trägers an die neue Strecke: Jede
-<b>Auslösezone</b> (Balken quer über der Strecke) schaltet die Regie auf die Kameras ihrer Gruppe, sobald ein Auto
-hindurchfährt. Die Kartenebene <i>Kameras (Wiederholungen)</i> zeigt Zonen und Kameras (Rauten); gepunktete Linien verbinden jede
-Zone mit den Kameras, auf die sie schaltet (laut EventGraph des Trägers), ein Klick wählt die Gruppe. Das Werkzeug
-<b>Kameras</b> (K) in der oberen Leiste: Raute ziehen verschiebt diese Kamera frei, Balken ziehen verschiebt die Zone
-entlang der Strecke. <b>Kameras automatisch berechnen</b> ordnet alle Zonen und ihre Kameras für die aktuelle Strecke neu
-an (Zonen vor die Kurven, Kameras dahinter an die Kurvenaußenseite), <b>Kamera-Änderungen verwerfen</b> kehrt zum
-übertragenen Stand zurück. Unter <b>Eigenschaften → Kameras (Wiederholungen)</b> lässt sich eine Gruppe abschalten, entlang der Strecke
-verschieben oder ihre Kameras weiter nach außen oder höher setzen; „Alle Kameras“ schaltet das Mitführen ab. Neue Kameras
-gibt es noch nicht, die Anzahl kommt vom Träger. Kameras der Boxengasse folgen der Boxengasse automatisch.</p>
-<h3>Strecke aus dem Spiel laden</h3>
-<p><b>Projekt → Neu aus Vorlage …</b>, Quelle <i>Spielstrecke aus F1 25</i>: Die Liste zeigt alle Strecken des Spiels
-(auch rückwärts); der Editor liest sie nur und schreibt nie in den Spielordner. Übernommen werden Mittellinie, Höhen und
-Breiten, auf Wunsch außerdem <b>Boxengasse, DRS- und Straight-Mode-Zonen und Startaufstellung</b>, <b>Seitenbereiche aus der
-Fahrphysik</b> (Randsteine, Grünstreifen, Kies- oder Asphaltauslauf, Abstand der Barrieren) und die <b>Kulisse</b> (Bäume,
-Gebäude, Zelte … als Umgebungsobjekte, ohne Objekte auf der neuen Fahrbahn). Passt eine Strecke nicht in die Spielwelt, wird
-sie zuerst gedreht (Monza, Spa, Baku); erst wenn das nicht reicht, fragt der Editor nach dem Verkleinern. Suzuka kreuzt sich auf
-einer Brücke und lässt sich nicht bauen. <i>Andere Datei …</i> liest die ERP oder das Paket eines Mods (Kulisse nur aus einer
-ERP). Pakete mit dem Verlauf einer Originalstrecke enthalten aus Spieldaten abgeleitete Teile: nur für den eigenen Gebrauch,
-nicht weitergeben.</p>
-<h3>Finden und Wiederherstellen</h3>
-<p><b>Gehe zu</b> (Feld über der Liste): Meter ab Ziel (z. B. 1250), Kurve (T4) oder Objekt (#12). Die Liste zeigt
-je Punkt Station und Kurve. <i>Projekt → Zuletzt geöffnet</i> und der Startbildschirm bieten die letzten Projekte an.
-Ungespeicherte Änderungen sichert der Editor jede Minute in <i>.mapeditor_wiederherstellung.json</i> im Projektordner;
-nach einem Absturz bietet er sie beim Öffnen an (übernehmen lässt sich rückgängig machen).</p>
-<h3>Segmentstrecken</h3>
-<p>Ende eines Segments ziehen ändert Länge bzw. Winkel, das gelbe Quadrat am Bogen den Radius. Links: Gerade/Bogen
-einfügen, teilen, Typ wechseln. Für freie Gruppenbearbeitung „In Kontrollpunkte umwandeln“.</p>
-<h3>Höhe und Steigung (Reiter Höhenprofil)</h3>
+<h3><a name="segment"></a>Segmentstrecken</h3>
+<p>Ende eines Segments ziehen ändert Länge bzw. Winkel, das gelbe Quadrat am Bogen den Radius. Links: <i>+ Gerade</i>,
+<i>+ Bogen</i>, <i>Segment teilen</i> und <i>Löschen</i>; die Liste zeigt je Segment eine Zeile (der Tooltip alles).
+<i>Gerade ↔ Bogen</i> (auch Feld <i>Typ</i>) und <i>In Kontrollpunkte umwandeln</i> (für freie Gruppenbearbeitung)
+stehen im Menü <i>Bearbeiten</i> und im Rechtsklickmenü eines Segments.</p>
+<h3><a name="heights"></a>Höhen sehen</h3>
+<p><b>Ansicht → Kartenebenen → Höhe als Farbe</b> färbt die Strecke nach Höhe: blau ist der tiefste, gelb der höchste
+Punkt der Runde, mit Legende auf der Karte. <b>Farbe: Steigung</b> über dem Höhenprofil färbt stattdessen nach Steilheit
+(blau eben, gelb ab 12 %). Ist der Reiter Höhenprofil oder Querneigung offen, markiert die Maus über dem Profil dieselbe
+Stelle auf der Karte und umgekehrt.</p>
+<h3><a name="height"></a>Höhe und Steigung (Reiter Höhenprofil)</h3>
 <p>Jeder Kontrollpunkt bzw. jedes Segmentende ist ein Griff auf der Höhenlinie. <b>Waagerecht ziehen</b> wählt
 den Bereich A→B, <b>senkrecht ziehen</b> ändert die Höhe (0,1-m-Raster, ein Undo-Schritt; gewählte Punkte gemeinsam).
 Knöpfe über dem Profil: <b>Sanfter Übergang A→B</b> (S-Kurve ohne Knick an den Enden), Rampe, gleiche Höhe, glätten. <b>↑/↓</b> 0,1 m, mit Umschalt 1 m. <b>Rechtsklick</b>: gleichmäßige Steigung (Rampe
 zwischen erstem und letztem gewählten Punkt), auf gleiche Höhe, glätten, Höhe eingeben. Zwischen den Punkten
 steht die Steigung in % (rot über 8 %). <b>Mausrad</b> zoomt waagerecht, mittlere Maustaste verschiebt,
 Doppelklick zeigt die ganze Runde. Die Auswahl ist mit Karte und Liste gekoppelt.</p>
-<h3>Querneigung (Neigung zur Seite)</h3>
+<h3><a name="banking"></a>Querneigung (Neigung zur Seite)</h3>
 <p>Kurve(n) oder Punkte wählen, rechts im Feld <i>Querneigung</i> die Stärke einstellen (Schnellknöpfe Flach, 2°, 4°,
 FIA-Max) und die Seite wählen: <i>Kurveninnenseite tiefer</i> passt sich jeder Kurve selbst an, für Geraden
 <i>links höher</i> bzw. <i>rechts höher</i>. Die Änderung wirkt nur auf die Auswahl; Übergänge glättet der Generator.
@@ -149,16 +138,27 @@ Im Reiter <i>Querneigung</i> lässt sich die Querneigung wie das Höhenprofil be
 Segmentmitte) senkrecht ziehen, waagerecht ziehen wählt einen Bereich A→B, ↑↓ ändert um 0,1° (mit Umschalt 1°),
 Knöpfe bzw. Rechtsklick: <i>Sanfter Übergang A→B</i>, <i>Rampe</i>, <i>Gleicher Wert</i>, <i>Glätten</i>,
 <i>Querneigung eingeben …</i>. Jede Änderung ist ein Rückgängig-Schritt.</p>
-<h3>Querschnitt bearbeiten</h3>
-<p>Reiter <i>Querschnitt</i>, rechts das Feld <i>Querschnitt bearbeiten</i>: Bereich <i>von/bis</i> in Metern ab Ziel
-(Knöpfe <i>Auswahl A→B</i> bzw. <i>Cursor ±50 m</i>), Seite (links, rechts, beide in Fahrtrichtung), dann
-<i>Fahrbahn (halb)</i> für breiteren oder schmaleren Asphalt, <i>Randstein</i> (0 = keiner), <i>Grünstreifen</i>,
-<i>Auslauf</i> (Gras, Kies oder Asphalt) und Abstand der <i>Barriere</i>. Felder auf <i>Automatik</i> bzw.
-<i>unverändert</i> lassen die Automatik des Generators (Randsteine in Kurven, Kiesbett nach engen Kurven). <i>Übernehmen</i>
-setzt den Abschnitt, <i>Automatik</i> entfernt eigene Abschnitte im Bereich. Die Barriere rückt höchstens so weit
-nach außen, wie Platz bis zum nächsten Streckenteil ist; an der Boxengasse hat diese Vorrang. Asphalt-Auslauf wird im
-Spiel mit dem Boxenasphalt und der Fahrphysik der Fahrbahn gebaut.</p>
-<h3>Fahrlinie (Ideallinie, Bremspunkte, Kurven)</h3>
+<h2><a name="kap_race"></a>Rennbetrieb</h2>
+<h3><a name="properties"></a>Eigenschaften</h3>
+<p>Ohne Auswahl zeigt die rechte Spalte eine <b>Übersicht</b> aller Einstellungen in Gruppen (Aussehen, Strecke,
+Seitenraum, Rennbetrieb, Ideallinie), je mit einem Satz; ein grüner Punkt ● markiert Einstellungen mit eigenen Werten
+(auch in der Klappliste darüber). Ein Klick auf einen Titel öffnet sie, <i>← Übersicht</i> führt zurück; eine Auswahl
+in der Karte zeigt wie bisher deren Eigenschaften. Die Anzahl der <i>Startaufstellung</i> folgt dem Raster des Baus
+(Bauen → Raster: 24 Autos oder 26); eine kleinere eigene Zahl wird dort erklärt. Begriffe: <i>auto</i> = der Editor
+entscheidet, <i>—</i> = bleibt unverändert, <i>keiner</i> = es wird nichts gebaut.</p>
+<p>Große Kategorien (Boxengasse, Mittellinie, Randstein, Ideallinie) zeigen zuerst die Grundwerte; <i>▸
+Feinabstimmung</i> unter der Tabelle klappt den Rest auf (KI-Linien, Begrenzungslinien, Garagenmaße …) und nennt, wie
+viele davon eigene Werte haben. Den Verlauf der Boxengasse stellst du im Diagramm unter ihrer Tabelle ein, die
+Ziellinie mit <i>Ziellinie am Stationscursor</i> (vorher die Strecke anklicken), den Klothoiden-Übergang eines
+Segments mit <i>auto / an / aus</i> und einer optionalen Länge.</p>
+<p>Doppelklick auf einen Wert, ändern, Enter. <i>Kursiv</i> = Standardwert (nicht gespeichert). Feld leeren = Standard
+wiederherstellen. ja/nein- und Auswahlfelder öffnen eine Klappliste. Komma und Punkt sind als Dezimalzeichen erlaubt.
+Bei einem Punkt oder Segment steht die <i>Gesamtbreite</i> (kursiv: die Breite dort laut Vorschau, übernommen von
+Nachbarpunkten, Profilabschnitten oder der Fahrbahn);
+<i>Asymmetrische Breite: ja</i> legt Halbbreiten links/rechts an (Startwert: die jetzige Breite), <i>nein</i> führt sie
+wieder zur Gesamtbreite zusammen. Die Querneigung steht im Querneigungsfeld darüber (blendest du es aus, wieder als
+Tabellenzeile).</p>
+<h3><a name="racing"></a>Fahrlinie (Ideallinie, Bremspunkte, Kurven)</h3>
 <p>Nach jeder Änderung rechnet der Generator im Hintergrund die <b>Fahrlinie</b> (je nach Strecke 10–50 s, Schalter
 <i>Fahrlinie automatisch berechnen</i> links; sonst mit <i>Prüfen</i>, Strg+Enter). Karte: Ideallinie
 <span style="color:#F07878">rot</span> = Bremsen, <span style="color:#D6A94A">gelb</span> = Rollen,
@@ -168,20 +168,71 @@ zusammen), S2/S3 = Sektorgrenzen, weiße Punkte = Startplätze, orange = Boxenga
 <i>Geschwindigkeit</i>: km/h über die Runde; <i>Auswertung</i>: Rundenzeit und Kurventabelle (Zeile anklicken springt
 zur Kurve). Nach einer Änderung ist die Fahrlinie blass, bis die neue fertig ist. Dasselbe Ergebnis nutzt der Bau
 als Vorabprüfung (gleicher Stand wird nicht noch einmal gerechnet).</p>
-<h3>Boxengasse</h3>
+<h3><a name="pit"></a>Boxengasse</h3>
 <p>Eigenschaften → <i>Boxengasse</i> wählen: auf der Karte erscheinen Quadrate an Ein- und Ausfahrt; ziehen
 verschiebt sie entlang der Strecke (ein Undo-Schritt). Die genaue Boxengasse zeigt die Fahrlinie danach.
 Das Tempolimit ist 60 oder 80 km/h wie bei den Strecken des Spiels; mit <i>Renndaten aus der Strecke berechnen</i> (Baudialog) kommt es
 zusammen mit dem Zeitverlust eines Boxenstopps ins Spiel.</p>
-<h3>Umgebung (Bäume, Gebäude, Zelte …)</h3>
-<p>Reiter <i>Umgebung</i>: Katalog der Spielmodelle (Suche, Kategorie, Vorschau, Größe). Ein Modell wählen und auf die
+<p>Die Tabelle zeigt zuerst die Alltagswerte: Seite, Ein- und Ausfahrt, Abstand zur Strecke, Boxenzahl, Tempolimit, Breite, Gebäude und Linien; <i>▸ Feinabstimmung</i> öffnet KI-Linien, Begrenzungslinien und Garagenmaße. Den Verlauf der Boxengasse (ihren Abstand zur Strecke entlang des Wegs) formst du im Diagramm unter der Tabelle: Punkte ziehen, Doppelklick setzt einen, Rechtsklick entfernt einen Punkt oder stellt wieder einen festen Abstand ein. Jedes Grundpaket braucht eine Boxengasse, neue Strecken beginnen deshalb mit einer; ist sie aus, bietet die Prüfung BO-00 <i>Boxengasse einschalten</i> an.</p>
+<h3><a name="cameras"></a>Kameras für Wiederholungen</h3>
+<p>Der Bau versetzt die Wiederholungs-, TV- und Boxenstopp-Kameras des Grundpakets an die neue Strecke: Jede
+<b>Auslösezone</b> (Balken quer über der Strecke) schaltet die Regie auf die Kameras ihrer Gruppe, sobald ein Auto
+hindurchfährt. Die Kartenebene <i>Kameras (Wiederholungen)</i> zeigt Zonen und Kameras (Rauten); gepunktete Linien verbinden jede
+Zone mit den Kameras, auf die sie schaltet (laut EventGraph des Grundpakets), ein Klick wählt die Gruppe. Das Werkzeug
+<b>Kameras</b> (K) in der oberen Leiste: Raute ziehen verschiebt diese Kamera frei, Balken ziehen verschiebt die Zone
+entlang der Strecke. <b>Kameras automatisch berechnen</b> ordnet alle Zonen und ihre Kameras für die aktuelle Strecke neu
+an (Zonen vor die Kurven, Kameras dahinter an die Kurvenaußenseite), <b>Kamera-Änderungen verwerfen</b> kehrt zum
+übertragenen Stand zurück. Unter <b>Eigenschaften → Kameras (Wiederholungen)</b> lässt sich eine Gruppe abschalten, entlang der Strecke
+verschieben oder ihre Kameras weiter nach außen oder höher setzen; „Alle Kameras“ schaltet das Mitführen ab. Neue Kameras
+gibt es noch nicht, die Anzahl kommt vom Grundpaket. Kameras der Boxengasse folgen der Boxengasse automatisch.</p>
+<h2><a name="kap_scenery"></a>Kulisse</h2>
+<h3><a name="cross"></a>Querschnitt bearbeiten</h3>
+<p>Reiter <i>Querschnitt</i>, rechts das Feld <i>Querschnitt bearbeiten</i>: Bereich <i>von/bis</i> in Metern ab Ziel
+(Knöpfe <i>Auswahl A→B</i> bzw. <i>Cursor ±50 m</i>), Seite (links, rechts, beide in Fahrtrichtung), dann
+<i>Fahrbahn (halb)</i> für breiteren oder schmaleren Asphalt, <i>Randstein</i> (0 = keiner), <i>Grünstreifen</i>,
+<i>Auslauf</i> (Gras, Kies oder Asphalt) und Abstand der <i>Barriere</i>. Felder auf <i>auto</i> lassen die Automatik
+des Generators (Randsteine in Kurven, Kiesbett nach engen Kurven), <i>—</i> lässt die Fahrbahnbreite, wie sie ist,
+<i>keiner</i> baut nichts. <i>Übernehmen</i> setzt den Abschnitt, <i>Auf auto zurücksetzen</i> entfernt eigene
+Abschnitte im Bereich. Die Barriere rückt höchstens so weit
+nach außen, wie Platz bis zum nächsten Streckenteil ist; an der Boxengasse hat diese Vorrang. Asphalt-Auslauf wird im
+Spiel mit dem Boxenasphalt und der Fahrphysik der Fahrbahn gebaut. <i>Barrierenart</i> bestimmt, wie die Barriere aussieht: Betonmauer oder eine Reihe aus Spielmodellen – Leitplanke, TecPro, Reifenstapel oder Fangzaun. Die Autos prallen immer an dieselbe Mauer dahinter; in Kurven folgen die Modelle der Linie in kurzen geraden Stücken.</p>
+<h3><a name="range"></a>Bereich aus der Auswahl</h3>
+<p>Markierst du zusammenhängende Punkte oder Segmente, etwa mit einem Rahmen auf der Karte, übernimmt der Reiter <b>Querschnitt</b> sie als Bereich <b>Von / bis</b>. Das gilt auch über die Ziellinie. Bei Lücken in der Auswahl bleibt der Bereich, wie er ist. Noch nicht übernommene Eingaben bleiben erhalten.</p>
+<h3><a name="edge"></a>Randwinkel</h3>
+<p>Im Reiter <b>Querschnitt</b> legt <b>Randwinkel</b> fest, wie es neben der Fahrbahn weitergeht: <b>Waagerecht</b> ist der
+Standard, <b>Wie die Strecke</b> setzt die Querneigung an jeder Stelle über die ersten 12 m fort, <b>Eigener Winkel</b> nimmt
+einen festen Wert (positiv steigt nach außen). Bereich und Seite wählst du wie bei den anderen Feldern, <b>Ganze Runde</b>
+nimmt die gesamte Strecke. Danach <b>Übernehmen</b>.</p>
+<h3><a name="kerbs"></a>Randsteinarten</h3>
+<p>Im Reiter <b>Querschnitt</b> füllt <b>Randsteinart</b> die Felder darunter: <i>Flach</i>, <i>Erhöht</i> (Randstein
+4 cm über dem Asphalt mit schrägen Kanten, wie im Spiel), <i>Abgesenkt dahinter</i> (tiefer liegender Streifen hinter dem
+Randstein mit der Off-Track-Rumble-Physik des Spiels) und <i>Doppelt</i> (beides). <b>Randsteinhöhe</b>,
+<b>Abgesenkter Randstein</b> (Breite) und <b>Tiefe</b> lassen sich auch direkt setzen. Jeder Randstein beginnt und endet
+mit den weißen, abgerundeten Endstücken des Spiels. Unter <b>Auslauf</b> nimmt <i>Kunstrasen</i> den Kunstrasen von
+Melbourne; der Bau kopiert die Texturen aus deinem F1-25-Ordner (nur lesend), der Spielordner muss also eingestellt
+sein.</p>
+<h3><a name="sausage"></a>Wulstrandsteine</h3>
+<p>Im Reiter <b>Querschnitt</b> legt <b>Wulstrandstein</b> die Höhe erhöhter Randsteine hinter dem Randstein fest
+(echte 0,05–0,3 m, <i>keiner</i> = kein Wulst). <b>Wulstbreite</b> (Standard 0,6 m) und <b>Hinter Randstein</b>
+(Abstand vom äußeren Randsteinrand, Standard 0,1 m, negativ = auf dem Randstein) sind optional. Der Bau setzt einen durchgehenden,
+gerundeten Wulst mit abgeschrägten Enden am Anfang und Ende des Bereichs (<b>Stücklänge</b>, Standard 4 m, und
+<b>Lücke zwischen Stücken</b>, Standard 0 m, teilen ihn in einzelne Blöcke), im Wulstmaterial von Portimão und mit der Holperphysik
+des Spiels (<code>BUMP</code>). Karte, Querschnitt und 3D-Ansicht zeigen sie gelb. In der Boxengasse entstehen keine.
+Die Prüfung WU-01 warnt, wenn ein Wulst näher als 2 m an der Ideallinie liegt, etwa direkt am Fahrbahnrand ohne
+Randstein davor.</p>
+<h3><a name="ground"></a>Boden und Umland</h3>
+<p>Unter <i>Aussehen und Name</i> ersetzt <b>Eigene Boden- und Umlandkarten</b> die Luftbilder der Vorlage: Der Boden entsteht aus den Flächen der Strecke, die Ideallinie liegt auf dem Asphalt, und das Umland passt zu Hügeln und Bergen. <b>Landschaft</b> wählt Gras oder Wüste (ohne Bodenbewuchs), <b>Farbton</b> färbt Gras und Umland trocken, saftig oder herbstlich. Die Option ist von Anfang an eingeschaltet.</p>
+<h3><a name="look"></a>Aussehen und Name</h3>
+<p><i>Eigenschaften → <b>Aussehen und Name</b></i> (im Arbeitsbereich <i>Umgebung</i> gleich vorne) enthält, wie die Strecke im Spiel aussieht und heißt: Streckenname in den Menüs, Flagge, Fahrbahn und Reifenspuren einer Spielstrecke sowie Boden- und Umlandkarten. Jeder Bau nutzt diese Werte, Strg+Z macht eine Änderung rückgängig; der Baudialog zeigt nur eine Zusammenfassung mit dem Link <i>ändern …</i>.</p>
+<h3><a name="env"></a>Umgebung (Bäume, Gebäude, Zelte …)</h3>
+<p>Reiter <i>Umgebung</i>: links der Katalog der Spielmodelle (Suche, Kategorie, Größe; eigene Modelle oben), rechts die Unterreiter <i>Modell</i> (Vorschau und Angaben), <i>Fläche bepflanzen</i> und <i>Reihe entlang der Strecke</i> – das Werkzeug wählt den passenden, und die rechte Spalte zeigt die Felder einer Auswahl erst, wenn etwas gewählt ist. Ein Modell wählen und auf die
 Karte klicken <b>platziert</b> es (Werkzeug <b>U</b>); Klick auf ein Objekt wählt es, Ziehen verschiebt, Rahmen wählt
 mehrere, Entf löscht, Doppelklick wählt die ganze Gruppe. Werkzeug <b>B</b> <b>bepflanzt eine Fläche</b>: Rechteck
 aufziehen oder mit dem Pinsel malen, mit Dichte (Objekte je Hektar), Modellmischung (mehrere Modelle wählen),
 zufälliger Drehung, Skalenbereich, Mindestabstand zur Strecke (Standard 15 m hinter der Mauer), Abstand der Objekte und
 Saatwert (gleicher Wert = gleiche Streuung). Jede Streuung ist eine <i>Gruppe</i> und ein Undo-Schritt. Die Objekte
 erscheinen in Katalogröße (Farbe je Kategorie; Ansicht → Umgebung blendet sie aus): Bäume als Kreise, Gebäude, Zelte, Bildschirme … als gedrehter <b>Grundriss mit Pfeil zur Vorderseite</b>. <b>Drehen:</b> runden Griff hinter der Pfeilspitze ziehen (Umschalt: 15°-Schritte), Strg+Mausrad (5°, mit Umschalt 1°) oder R/Umschalt+R; <b>T</b> bzw. <i>Zur Strecke ausrichten</i> dreht die Vorderseite zur Mittellinie. Stimmt der Pfeil bei einem Modell nicht, dreht <i>Vorderseite +90°</i> ihn für alle Objekte dieses Modells. Der Bau setzt jedes Objekt auf den tiefsten Bodenpunkt unter seinem Grundriss (am Hang schwebt nichts) und senkt Modelle ab, deren Geometrie über ihrem Ursprung beginnt (Feld <i>Boden</i>). <i>Bodenbewuchs</i>
-lässt Gras und Unkraut des Trägers stehen. Die Prüfung meldet unbekannte Modelle, Objekte außerhalb des Streckenbereichs
+lässt Gras und Unkraut des Grundpakets stehen. Die Prüfung meldet unbekannte Modelle, Objekte außerhalb des Streckenbereichs
 oder auf der Fahrbahn (Klick springt zum Objekt). Der Bau übernimmt die Datei <i>umgebung.json</i> des Projekts.</p>
 <p><b>Gelände:</b> Im Feld <i>Gelände</i> setzt <i>Hügel setzen</i> mit dem nächsten Klick einen Hügel in den
 Streckenbereich (Höhe −60 … 200 m, negativ = Senke; sichtbar und befahrbar, zur Strecke hin flacht der Bau ihn ab).
@@ -189,7 +240,32 @@ Streckenbereich (Höhe −60 … 200 m, negativ = Senke; sichtbar und befahrbar,
 der Mitte; nur Kulisse am Horizont). Mitte ziehen verschiebt, Höhe und Radius ändern sich im Feld, Entf löscht. Rot
 umrandete Formen liegen falsch oder werden am Rand des Streckenbereichs abgeschnitten.</p>
 <p><b>Eigene 3D-Modelle:</b> <i>Modell importieren …</i> im Katalog übernimmt ein Modell aus Blender (Export als glTF Binary <code>.glb</code>, „+Y Up“, 1 Einheit = 1 m, Vorderseite nach −Y, Ursprung am Boden; auch <code>.gltf</code> oder <code>.obj</code>). Die Datei wird in den Unterordner <code>modelle</code> des Projekts kopiert; das Projekt muss in einem Ordner gespeichert sein. Das Modell erscheint unter <i>Eigene Modelle</i> mit Vorschau und Hinweisen (Größe, Dreiecke, Texturen) und wird wie jedes andere Modell platziert, gedreht und auf den Boden gesetzt. Objekte namens <code>…_LOD1</code>, <code>…_LOD2</code> in der Datei werden zu einfacheren Fassungen für die Ferne. Unterstützt: Grundfarbe, Farbtextur, Normalenkarte, Metall/Rauheit, Transparenz (<i>Alpha Blend</i>) und Ausschnitte (<i>Alpha Clip</i>), doppelseitige Flächen. Das Häkchen <i>Collision</i> in den Angaben eines eigenen Modells setzt einen unsichtbaren Quader um die Grundfläche, an dem Autos abprallen (Standard aus, die KI kennt ihn nicht, Prüfregel UM-11 warnt auf der Fahrbahn). <i>Eigenes Modell entfernen</i> löscht es aus dem Projekt. Die Prüfregeln MO-01 … MO-07 melden Probleme. Eine Schritt-für-Schritt-Anleitung für Blender (Einheiten, Vorderseite, Exporteinstellungen, Materialien, LODs, Grenzen) ist die Datei <code>docs\own_models_blender.de.md</code> im Mapeditor-Ordner (ausführlich auf Englisch: <code>own_models_blender.md</code>).</p>
-<h3>Bauen und ins Spiel übertragen</h3>
+<h2><a name="kap_view3d"></a>3D-Ansicht</h2>
+<h3><a name="3d"></a>3D-Ansicht</h3>
+<p>Die 3D-Ansicht zeigt die Strecke, wie sie gebaut wird: Der Arbeitsbereich <i>3D</i> (Strg+3) stellt sie neben die Karte, <i>Ansicht → 3D-Ansicht im eigenen Fenster …</i> (Strg+Umschalt+3) öffnet sie getrennt.</p>
+<p>Eine Hinweiszeile unten in der 3D-Ansicht zeigt die Bedienung der gewählten Kamera; <i>Ansicht → Kartenebenen → Hinweisschilder</i> blendet sie zusammen mit den Hinweisen der Karte aus.</p>
+<p><b>3D-Kamera</b> (<i>Editor</i>): Linksziehen kreist um den Punkt unter der Maus, Mitte oder Umschalt+Linksziehen
+verschiebt, das Mausrad zoomt zur Maus, Doppelklick fliegt hin. Rechte Maustaste halten: umsehen und mit W A S D
+fliegen, Q/E runter/hoch, Umschalt schnell; das Mausrad stellt dann die Fluggeschwindigkeit ein (sie wächst auch mit der
+Höhe). Ohne rechte Maustaste bewegen W A S D parallel zum Boden. Pos1 zeigt die ganze Strecke, F holt das gewählte
+Objekt oder das Auto heran. <i>Onboard</i>, <i>Verfolger</i> und <i>TV</i> folgen dem Auto (<i>Abspielen</i>,
+Leertaste); Ziehen übernimmt von dort. <i>Bearbeiten</i> (Tab): Klick wählt und zieht Objekte, R dreht, Entf löscht.</p>
+<p><b>Spielgrafik</b> (Knopf in der 3D-Ansicht, wird gemerkt): Die Strecke bekommt die echten Oberflächen aus dem Spiel (Asphalt bzw. die gewählte Fahrbahn, Randstein-Atlas mit weißen Anfangs- und Endstücken, Wulstrandsteine, Gras und Kies in der gewählten Landschaft, Beton, Kunstrasen), dazu das Außengelände des Grundpakets mit deinen Bergen und den Farben des Baus sowie Garagen, Kommandostände, Livery-Tafeln und Entfernungstafeln des Grundpakets genau dort, wo der Bau sie hinsetzt (die Bauschritte laufen auf einer Kopie im Speicher). Barrieren, Zäune und Schilder des Grundpakets entfernt der Bau, sie erscheinen deshalb nicht. Alles wird nur aus dem Grundpaket und dem F1-25-Ordner in einen lokalen Zwischenspeicher gelesen; beim ersten Mal dauert es etwa 15 Sekunden, danach geht es sofort. Mit Spielgrafik stehen die echten Entfernungstafeln des Grundpakets, sonst nummerierte Ersatztafeln. <i>Ebenen</i> blendet Außengelände und Boxengebäude ein und aus.</p>
+<p><b>Spielgrafik</b> (3D-Ansicht) ersetzt außerdem die einfachen Formen durch die Modelle des Spiels, auch Bäume, Büsche und Palmen mit ausgeschnittenen Blättern. Sie werden aus deinem F1-25-Ordner in einen lokalen Zwischenspeicher gelesen und als GPU-Instanzen gezeichnet, so bleiben auch Hunderte Bäume flüssig.</p>
+<h2><a name="kap_check"></a>Prüfen</h2>
+<h3><a name="checklist"></a>Prüfliste</h3>
+<p>Je Meldung eine Zeile: Symbol (✖ Fehler, ▲ Warnung, ⓘ Hinweis), worum es geht, wo (Station oder Objekt) und klein am
+Ende die Regelnummer. Ein Klick auf eine Meldung springt in der Karte an die Stelle, und der Bereich neben der Liste
+erklärt sie – <i>Folge</i> (ein Fehler hält den Bau an, eine Warnung nicht, ein Hinweis ist nur Information),
+<i>Was tun</i> und, wo der Weg klar ist, ein Knopf wie <i>Strecke im Spielbereich zentrieren</i>,
+<i>11 Boxen einstellen</i>, <i>Auf ein Fundament stellen</i> oder die passenden Eigenschaften (Strg+Z nimmt jeden
+Knopf zurück). Die Liste ist nach Fehler, Warnung, Hinweis sortiert, je Stufe nach Station; die Suche findet auch den
+vollen Text, die Regelnummer und die Bau-ID. Über der Liste steht, wie viele Fehler, Warnungen und Hinweise es gibt und
+wie viele Regeln erst der Bau prüft (kein Mangel – im Filter <i>Nicht geprüft</i> wählen, um sie zu sehen). Reiter und
+Statusleiste zählen genauso.</p>
+<p>Auf der Karte zeigen Marker <b>✖ ▲ ⓘ</b>, wo die Prüfung etwas gefunden hat (mehrere an einer Stelle zeigen ihre Anzahl); ein Klick wählt die Meldung hier. <i>Ansicht → Kartenebenen → Prüfmeldungen</i> schaltet sie ab.</p>
+<h2><a name="kap_buildchap"></a>Bauen</h2>
+<h3><a name="build"></a>Bauen und ins Spiel übertragen</h3>
 <p><i>Bauen</i> schlägt den nächsten Baunamen vor (z. B. testedit11) und zeigt Speicherbedarf und freien Platz.
 <b>Streckencode</b>: alle Codes, die die Spieldatenbank kennt (empfohlen <i>sochi</i>); darunter steht, ob der Code
 schon im Spiel installiert ist und ob die Datenbank aktiviert ist. Mehrere eigene Strecken nebeneinander brauchen
@@ -199,56 +275,34 @@ deine Bestätigung (jedes Mal), vorher Sicherung der betroffenen Spieldateien un
 neben dem Arbeitsordner; danach öffnet sich der Spieltest-Eintrag. Der EGO-Editor muss dafür nicht laufen: Ist der
 Mod dort deaktiviert, stellt die Übertragung die gemerkte Datenbank-Aktivierung selbst wieder her. Nur die
 Erstinstallation eines Streckencodes und seine erste Aktivierung („Activate mod“) laufen einmalig über den
-Track Installer bzw. EGO-Editor. Alte Bauten und Pakete löscht <i>Werkzeuge · Alte Bauten aufräumen …</i> nach Bestätigung.</p>
-<p><b>Trägerpaket.</b> Jeder Bau braucht den Portimão-Mod (etwa 2,9 GB, Version 1.0.2 empfohlen) als Grundlage. Fehlt er,
-fragt <i>Prüfen und bauen</i>, ob du ihn anderswo gespeichert hast oder noch herunterladen musst; <i>Werkzeuge · Trägerpaket einrichten …</i>
+Track Installer bzw. EGO-Editor. Alte Bauten und Pakete löscht <i>Werkzeuge → Alte Bauten aufräumen …</i> nach Bestätigung.</p>
+<p><b>Grundpaket.</b> Beim Anlegen eines Projekts (<i>Neu</i>, <i>Neu aus Vorlage</i>, <i>Vorschlag erzeugen</i>) und im Baudialog wählst du, in welche Welt die Strecke gebaut wird: <i>Portimão-Mod (Download)</i> oder eine Strecke aus deinem eigenen F1 25 (alle Strecken des Kalenders außer Monaco – siehe <i>Warum nicht Monaco?</i> – von Melbourne bis Abu Dhabi, jede im Spiel getestet). Das Grundpaket bestimmt Oberflächen und Randsteine, Garagen und Boxengebäude, Licht, Himmel, das Umland außerhalb des 2 × 2 km großen Felds und die KI-Fahrdaten. Strecke, Höhen, Boxengasse, Streckenlogik, Minimap und deine Objekte erzeugt der Editor immer selbst. Eine Spielstrecke wird beim ersten Bau einmal aus deinem Spielordner extrahiert (nur lesend, etwa eine Minute, rund 620 MB). Monaco steht ausgegraut als <i>ungeeignet</i> in der Liste (Stadt am Steilhang, Teile des Umlands schweben). Jeder Eintrag erklärt sich im Tooltip.</p>
+<p><b>Einrichten.</b> Jeder Bau braucht ein Grundpaket: entweder eine Strecke aus deinem eigenen F1 25 (ganz ohne Download, empfohlen: im Dialog eine Strecke wählen und <i>Aus meinem Spiel bauen</i> klicken) oder den Portimão-Mod (etwa 2,9 GB, Version 1.0.2 empfohlen). Fehlt es,
+fragt <i>Prüfen und bauen</i>, ob du ihn anderswo gespeichert hast oder noch herunterladen musst; <i>Werkzeuge → Einstellungen → Grundpaket</i>
 macht dasselbe vorab. <i>Von Overtake herunterladen …</i> öffnet die Seite im Browser (der Download braucht ein kostenloses
 Overtake-Konto; der Editor fragt nie nach deinen Zugangsdaten), beobachtet danach deinen Downloads-Ordner nur lesend und bietet die
 fertige ZIP an. Du kannst die ZIP auch auf das Fenster ziehen oder wählen. Der Editor prüft sie (richtige Strecke, unterstützte
-Version), kopiert sie einmal für alle Projekte nach <i>%LOCALAPPDATA%\Mapeditor	raeger</i> und lässt das Original unberührt.</p>
+Version), kopiert sie einmal für alle Projekte nach <i>%LOCALAPPDATA%\Mapeditor\traeger</i> und lässt das Original unberührt.</p>
 <p><b>Bauen für: Swofty Launcher</b> erzeugt statt des Pakets ein Addon: eigener Streckencode aus dem Streckennamen, dieser
 Name auch im Menü des Spiels, keine Installer-Plätze. Das ZIP kommt auf die Seite <i>Addons</i> des Launchers, gestartet
 wird über den Launcher, offline und ohne EA AntiCheat. Ein Schnellaustausch ist dafür nicht nötig und nicht möglich.</p>
-<p><b>Im Launcher installieren</b> und <b>Im Launcher installieren und starten</b> erledigen das direkt; beim ersten Mal fragt der Editor nach <i>swofty.exe</i>. Nach dem Spiel zeigt der Dialog die Auswertung der Sitzung samt Absturzdaten und legt sie im Arbeitsordner ab, <b>Letzte Sitzung auswerten</b> auch für Starts aus dem Launcher.
+<p><b>Swofty Launcher</b> lädt deine Strecken in F1 25, ohne die Spieldateien zu ändern. Ist er noch nicht installiert, gibt es ihn auf <i>f1.swofty.net</i>; der Editor bietet den Link an, wann immer er <i>swofty.exe</i> nicht findet.</p>
+<p><b>Installieren und starten</b> (Hauptknopf nach dem Bau) und <b>Im Launcher installieren</b> (unter <i>Mehr</i>) erledigen das direkt; beim ersten Mal fragt der Editor nach <i>swofty.exe</i>. Nach dem Spiel zeigt der Dialog die Auswertung der Sitzung samt Absturzdaten und legt sie im Arbeitsordner ab, <b>Letzte Sitzung auswerten</b> (unter <i>Mehr</i>) auch für Starts aus dem Launcher.
 <b>Raster 26 Autos</b> legt die Plätze in der Welt an; die Autos selbst bringt ein Addon wie Custom Grid Size mit.</p>
-<h3>Bereich aus der Auswahl</h3>
-<p>Markierst du zusammenhängende Punkte oder Segmente, etwa mit einem Rahmen auf der Karte, übernimmt der Reiter <b>Querschnitt</b> sie als Bereich <b>Von / bis</b>. Das gilt auch über die Ziellinie. Bei Lücken in der Auswahl bleibt der Bereich, wie er ist. Noch nicht übernommene Eingaben bleiben erhalten.</p>
-<h3>Randwinkel</h3>
-<p>Im Reiter <b>Querschnitt</b> legt <b>Randwinkel</b> fest, wie es neben der Fahrbahn weitergeht: <b>Waagerecht</b> ist der
-Standard, <b>Wie die Strecke</b> setzt die Querneigung an jeder Stelle über die ersten 12 m fort, <b>Eigener Winkel</b> nimmt
-einen festen Wert (positiv steigt nach außen). Bereich und Seite wählst du wie bei den anderen Feldern, <b>Ganze Runde</b>
-nimmt die gesamte Strecke. Danach <b>Übernehmen</b>.</p>
-<h3>Randsteinarten</h3>
-<p>Im Reiter <b>Querschnitt</b> füllt <b>Randsteinart</b> die Felder darunter: <i>Flach</i>, <i>Erhöht</i> (Randstein
-4 cm über dem Asphalt mit schrägen Kanten, wie im Spiel), <i>Abgesenkt dahinter</i> (tiefer liegender Streifen hinter dem
-Randstein mit der Off-Track-Rumble-Physik des Spiels) und <i>Doppelt</i> (beides). <b>Randsteinhöhe</b>,
-<b>Abgesenkter Randstein</b> (Breite) und <b>Tiefe</b> lassen sich auch direkt setzen. Jeder Randstein beginnt und endet
-mit den weißen, abgerundeten Endstücken des Spiels. Unter <b>Auslauf</b> nimmt <i>Kunstrasen</i> den Kunstrasen von
-Melbourne; der Bau kopiert die Texturen aus deinem F1-25-Ordner (nur lesend), der Spielordner muss also eingestellt
-sein.</p>
-<h3>Wulstrandsteine</h3>
-<p>Im Reiter <b>Querschnitt</b> legt <b>Wulstrandstein</b> die Höhe erhöhter Randsteine hinter dem Randstein fest
-(echte 0,05–0,3 m, <i>keiner</i> = kein Wulst). <b>Wulstbreite</b> (Standard 0,6 m) und <b>Hinter Randstein</b>
-(Abstand vom äußeren Randsteinrand, Standard 0,1 m, negativ = auf dem Randstein) sind optional. Der Bau setzt einen durchgehenden,
-gerundeten Wulst mit abgeschrägten Enden am Anfang und Ende des Bereichs (<b>Stücklänge</b>, Standard 4 m, und
-<b>Lücke zwischen Stücken</b>, Standard 0 m, teilen ihn in einzelne Blöcke), im Wulstmaterial von Portimão und mit der Holperphysik
-des Spiels (<code>BUMP</code>). Karte, Querschnitt und 3D-Ansicht zeigen sie gelb. In der Boxengasse entstehen keine.
-Die Prüfung WU-01 warnt, wenn ein Wulst näher als 2 m an der Ideallinie liegt, etwa direkt am Fahrbahnrand ohne
-Randstein davor.</p>
-<h3>Boden und Umland</h3>
-<p>Unter <b>Erweiterte Bauoptionen</b> ersetzt <b>Eigene Boden- und Umlandkarten</b> die Luftbilder der Vorlage: Der Boden entsteht aus den Flächen der Strecke, die Ideallinie liegt auf dem Asphalt, und das Umland passt zu Hügeln und Bergen. <b>Landschaft</b> wählt Gras oder Wüste (ohne Bodenbewuchs), <b>Farbton</b> färbt Gras und Umland trocken, saftig oder herbstlich. Die Option ist von Anfang an eingeschaltet.</p>
-<h3>Eigenschaften</h3>
-<p>Doppelklick auf einen Wert, ändern, Enter. <i>Kursiv</i> = Standardwert (nicht gespeichert). Feld leeren = Standard
-wiederherstellen. ja/nein- und Auswahlfelder öffnen eine Klappliste. Komma und Punkt sind als Dezimalzeichen erlaubt.
-Bei einem Punkt oder Segment steht die <i>Gesamtbreite</i> (kursiv: die Breite dort laut Vorschau, übernommen von
-Nachbarpunkten, Profilabschnitten oder der Fahrbahn);
-<i>Asymmetrische Breite: ja</i> legt Halbbreiten links/rechts an (Startwert: die jetzige Breite), <i>nein</i> führt sie
-wieder zur Gesamtbreite zusammen. Die Querneigung steht im Querneigungsfeld darüber (blendest du es aus, wieder als
-Tabellenzeile). Die Prüfliste ist nach Fehler, Warnung, Hinweis sortiert, je Stufe nach Station.</p>
-<h3>Rückgängig und Speichern</h3>
-<p>Jede abgeschlossene Änderung ist ein Schritt: Strg+Z / Strg+Y. Speichern Strg+S, Neu Strg+N, Öffnen Strg+O.</p>
-<h3>Farben der Karte</h3>
-<p><span style="color:#67D9F5">■</span> Eingabe (deine Punkte, sofort) ·
-<span style="color:#4E8B5A">■</span> berechnete Fahrbahn mit Randstreifen (blass = veraltet, wird neu berechnet) ·
-<span style="color:#D6A94A">■</span> Spielbereich ±1024 m (die Strecke muss darin liegen) ·
-<span style="color:#B48CF0">■</span> Straight Mode · <span style="color:#5BD08A">■</span> DRS</p>
+<h3><a name="monaco"></a>Warum nicht Monaco?</h3>
+<p>Deine Strecke wird in die Welt eines Grundpakets gebaut: Sie ersetzt das Innere einer freien Fläche von 2 × 2 km, die Umgebung des Grundpakets bleibt drumherum. Monaco hat keine solche Fläche – die Stadt steigt bis an die Leitplanken den Hang hinauf. Eine neue Strecke dort ließe Häuser, Fassaden und Bäume in der Luft schweben, deshalb gibt es Monaco nicht als Grundpaket. Es steht nicht in der Liste.</p>
+<p>Der <b>Verlauf</b> von Monaco funktioniert: <i>Projekt → Neu aus Vorlage … → Spielstrecke aus F1 25 → Monaco</i> übernimmt die Mittellinie mit ihren Höhen, Boxengasse, Zonen und Startaufstellung und baut sie in ein anderes Grundpaket. Der Editor schlägt Silverstone vor: im Spiel getestet, der Verlauf sieht in der flachen Welt sauber aus. Welten mit Meer oder Stadt auf anderer Höhe (Baku, Singapur) legen Wasser über den Hafenteil oder lassen Teile ihrer eigenen Strecke schweben.</p>
+<h2><a name="kap_care"></a>Einstellungen und Pflege</h2>
+<h3><a name="care"></a>Einstellungen, Spieltests und Aufräumen</h3>
+<p><b>Werkzeuge → Einstellungen …</b> (Strg+,) sammelt, was du einmal für alle Projekte einrichtest: Sprache, die tägliche Update-Suche, den F1-25-Spielordner, den Swofty Launcher (swofty.exe) und das Grundpaket. Jede Zeile zeigt den aktuellen Stand; <i>Ändern …</i> bzw. <i>Einrichten …</i> startet dieselben Schritte wie bisher. Einstellungen des offenen Projekts – Spielweltversatz, Werkzeugkasten – und das Öffnen einer Generatorausgabe oder eines Projektordners stehen unter <i>Werkzeuge → Erweitert</i>.</p>
+<p><b>Werkzeuge → Spieltest-Protokoll …</b> listet jeden Bau des Projekts. Nachdem du einen Bau gefahren bist, wähle das <i>Ergebnis im Spiel</i> (offen, ok, Absturz, Problem) und notiere, was dir aufgefallen ist; das Protokoll bleibt beim Projekt und zeigt später, welche Änderung ein Problem verursacht hat.</p>
+<p><b>Werkzeuge → Alte Bauten aufräumen …</b> listet die Bauten und Pakete im Arbeits- und Paketordner mit Projekt, Datum, Größe, Baustatus und Spieltest. Vorausgewählt sind nur ältere Bauten des offenen Projekts; der jüngste Bau, Bauten mit Spieltest „ok“, das zuletzt ins Spiel übertragene Paket, Bauten anderer Projekte und Grundpakete bleiben, solange du sie nicht ankreuzt. Löschen fragt noch einmal nach und lässt sich nicht rückgängig machen.</p>
+<h3><a name="updates"></a>Updates</h3>
+<p>Höchstens einmal am Tag fragt der Editor GitHub nach einer neuen Version (abschaltbar unter <i>Ansicht → Automatik</i>;
+es werden keine persönlichen Daten gesendet). Gibt es eine, zeigt ein Fenster ihre Release Notes: <b>Herunterladen und
+installieren</b> lädt sie, prüft sie und ersetzt diese Installation nach einem Neustart (Projekte, Einstellungen und
+Grundpaket bleiben), <b>Diese Version überspringen</b> schweigt bis zur nächsten. <i>Hilfe → Nach Updates suchen …</i>
+fragt jederzeit, <i>Hilfe → Was ist neu …</i> zeigt die Release Notes dieser Version; nach einem Update erscheinen sie
+einmal von selbst.</p>
+<h3><a name="crash"></a>Wenn der Editor abstürzt</h3>
+<p>Jede Sitzung schreibt nach <i>%LOCALAPPDATA%\Mapeditor\protokoll</i>: <b>absturz.log</b> enthält je Sitzung eine Startzeile, nach normalem Beenden eine Endzeile und nach einem Absturz, wo im Programm er geschah; <b>fehler.log</b> sammelt unerwartete Fehler mit ihren Einzelheiten. Bitte beide Dateien und einen Satz dazu, was du zuletzt getan hast, an eine Fehlermeldung hängen.</p>

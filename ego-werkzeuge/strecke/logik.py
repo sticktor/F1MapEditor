@@ -25,6 +25,15 @@ PIT_EXIT_LOOKUP_MARGIN_M = 1.75
 PIT_TS_RAND_MIN_M = 0.25
 #: Torabstand der Boxenroute an den Übergängen der weißen Linien (sonst logik.gate_schritt_m)
 PIT_TOR_DICHT_M = 5.0
+#: TS-Volumen der Hauptliste müssen die Fahrbahn bis zu den Streckengrenzen enthalten: Das Spiel ordnet beim Laden die
+#: Punkte der TrackSpace- und KI-Linie einem Volumen zu und liest ohne Treffer einen Nullzeiger (``F1_25.exe+0x45f661a``
+#: in ``StateLoadSession``). Die Kanten eines Volumens sind Geraden zwischen zwei Toren; in engen Kurven schneidet die
+#: äußere Kante sonst die Fahrbahn ab (Monaco-Verlauf 4.12.2026: Tore alle 24 m, Kurve mit R ≈ 12 m, Mauer 2 m neben der
+#: Strecke → Mittellinie außerhalb; das Original-Monaco hat 538 statt 135 Tore). ``_ts_stationen_verdichten`` halbiert
+#: jedes Volumen, in dem ein Prüfpunkt (Mitte und beide Grenzen alle ``TS_PRUEF_SCHRITT_M``) außerhalb liegt.
+TS_PRUEF_SCHRITT_M = 2.0
+TS_VERDICHTEN_RUNDEN = 10
+TS_TOR_MIN_M = 1.0
 
 
 def _einheit(v):
@@ -96,6 +105,67 @@ def _tor(ml, qp, s, param):
     ds = (-(st.wr + p['rechts']['e'][:, 5] + aussen), -st.wr, st.wl, st.wl + p['links']['e'][:, 5] + aussen)
     pkt = [_punkt(ml, st.s, d) for d in ds]
     return [dict(zip(('point1', 'point2', 'point3', 'point4'), [v[i].tolist() for v in pkt])) for i in range(len(st.s))]
+
+
+def im_viereck_xz(viereck, punkte, toleranz: float = 0.0) -> np.ndarray:
+    """Liegen die Punkte (n, 3) im Umriss ``viereck`` (4, 3) in der x/z-Ebene? Strahlverfahren, vektorisiert;
+    ``toleranz``: auch Punkte bis zu diesem Abstand vom Rand (z. B. genau auf einer gemeinsamen Torlinie) zählen."""
+    v = np.asarray(viereck, float)
+    pts = np.atleast_2d(np.asarray(punkte, float))
+    x, z = pts[:, 0], pts[:, 2]
+    innen = np.zeros(len(pts), bool)
+    for i in range(4):
+        (x1, z1), (x2, z2) = v[i, (0, 2)], v[(i + 1) % 4, (0, 2)]
+        kreuzt = (z1 > z) != (z2 > z)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xs = (x2 - x1) * (z - z1) / (z2 - z1) + x1
+        innen ^= kreuzt & (x < xs)
+    if toleranz > 0.0 and not innen.all():
+        p = np.c_[x, z]
+        for i in range(4):
+            a, b = v[i, (0, 2)], v[(i + 1) % 4, (0, 2)]
+            d = b - a
+            t = np.clip((p - a) @ d / max(float(d @ d), 1e-12), 0.0, 1.0)
+            innen |= np.linalg.norm(a + t[:, None] * d - p, axis=1) <= toleranz
+    return innen
+
+
+def ts_viereck(tor_a, tor_b) -> np.ndarray:
+    """Umriss eines TS-Volumens aus seinen Toren: point1 → point4 am ersten, point4 → point1 am zweiten."""
+    return np.array([tor_a["point1"], tor_a["point4"], tor_b["point4"], tor_b["point1"]], float)
+
+
+def _ts_fahrbahn_innen(ml, tor_a, tor_b, s_a, s_b) -> bool:
+    """Liegt die Fahrbahn zwischen zwei Toren (Stationen ``s_a`` < ``s_b``, auch über die Ziellinie) im Volumen?"""
+    n = max(1, int(np.floor((s_b - s_a) / TS_PRUEF_SCHRITT_M)))
+    s = np.mod(s_a + np.arange(1, n + 1) / (n + 1) * (s_b - s_a), ml.laenge)
+    st = ml.stationen(s)
+    punkte = np.vstack([_punkt(ml, st.s, d) for d in (-st.wr, np.zeros_like(st.s), st.wl)])
+    return bool(np.all(im_viereck_xz(ts_viereck(tor_a, tor_b), punkte)))
+
+
+def _ts_stationen_verdichten(ml, qp, vs, param, gesperrt=None):
+    """Tor-Stationen der Haupt-TS so verdichten, dass jedes Volumen die Fahrbahn zwischen seinen Toren enthält
+    (Halbieren, höchstens ``TS_VERDICHTEN_RUNDEN`` Runden). ``gesperrt(s)``: dort kein neues Tor (geschützte
+    Boxenausfahrt). Gerade Strecken und weite Kurven bleiben unverändert."""
+    L = ml.laenge
+    vs = np.sort(np.mod(np.asarray(vs, float), L))
+    for _ in range(TS_VERDICHTEN_RUNDEN):
+        tore = _tor(ml, qp, vs, param)
+        neu = []
+        for i in range(len(vs)):
+            a, b = vs[i], vs[(i + 1) % len(vs)]
+            if b <= a:
+                b += L
+            if b - a < 2.0 * TS_TOR_MIN_M or _ts_fahrbahn_innen(ml, tore[i], tore[(i + 1) % len(vs)], a, b):
+                continue
+            m = float(np.mod(0.5 * (a + b), L))
+            if gesperrt is None or not gesperrt(m):
+                neu.append(m)
+        if not neu:
+            break
+        vs = np.sort(np.r_[vs, neu])
+    return vs
 
 
 def _volumes(tore, geschlossen, name, typ):
@@ -478,7 +548,7 @@ def bremsmarker_berechnen(ml, qp, rl, kurven, param):
     return out
 
 
-def logik_berechnen(ml, qp, rl, param, kurven):
+def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
     """Liefert vollständig JSON-fähige Felder für spätere Binärformat-Adapter."""
     L = ml.laenge
     pl = param['logik']
@@ -521,6 +591,13 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         kand = np.flatnonzero(np.abs(ml.s - frac * L) <= radius)
         wert = np.abs(ml.kappa_glatt[kand]) + 1e-7 * np.abs(ml.s[kand] - frac * L)
         grenzen.append(float(ml.s[kand[np.argmin(wert)]]))
+    if not feste and kreuzungen:
+        # Brücken (docs/bruecken.md §17): keine Sektorgrenze zwischen den beiden Durchfahrten einer Kreuzung
+        from . import kreuzung as _kreuzung
+        if any(_kreuzung.sektorgrenze_verletzt(kreuzungen, g) for g in grenzen[1:]):
+            frei = _kreuzung.sektorgrenzen_waehlen(kreuzungen, ml.s, ml.kappa_glatt, L)
+            if frei is not None:
+                grenzen[1:] = list(frei)
     if feste:
         if len(feste) != 2 or not 0 < float(feste[0]) < float(feste[1]) < L:
             raise ValueError('sektoren.grenzen_m needs two values 0 < a < b < length (metres from the finish)')
@@ -726,6 +803,8 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         rel_vs = np.mod(vs - qp.box['s_einfahrt'], L)
         keep = (rel_vs < exit_u[0] - 1e-8) | (rel_vs > exit_u[-1] + 1e-8)
         vs = np.sort(np.r_[vs[keep], main_exit_s])
+        vs = _ts_stationen_verdichten(ml, qp, vs, param, gesperrt=lambda s: exit_u[0] - 1e-8 <= float(
+            np.mod(s - qp.box['s_einfahrt'], L)) <= exit_u[-1] + 1e-8)
         main_gates = _tor(ml, qp, vs, param)
         outer = 'point4' if param['boxengasse']['seite'] == 'links' else 'point1'
         # Wo die weiße Linie am Fahrbahnrand endet, mindestens PIT_TS_RAND_MIN_M außerhalb bleiben (sonst entartetes Tor)
@@ -737,6 +816,7 @@ def logik_berechnen(ml, qp, rl, param, kurven):
         for i, point in zip(np.searchsorted(vs, main_exit_s), exit_main_pos):
             main_gates[i][outer] = point.tolist()
     else:
+        vs = _ts_stationen_verdichten(ml, qp, vs, param)
         main_gates = _tor(ml, qp, vs, param)
     volumes = [_volumes(main_gates, True, 'trackspace_0', 'main')]
     if box is not None:

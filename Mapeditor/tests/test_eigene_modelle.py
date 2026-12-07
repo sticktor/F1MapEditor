@@ -134,7 +134,9 @@ def test_fenster_import_ergebnis(app, projekt, glb, monkeypatch):
         e = adapter.calculate_model_import({"projekt": str(projekt), "datei": str(glb[0])})
         w._model_import_done(str(glb[0]), 0, json.dumps(e))
         assert geladen == [False] and w.model_select_after == e["modell"]
-        assert "usr_mein_schild" in w.status_label.text()
+        # UX U1 (2.12.2026): Name ohne usr_, Werkzeug Platzieren aktiv, Hinweis über der Karte
+        assert "„mein_schild“" in w.status_label.text() and "usr_" not in w.status_label.text()
+        assert w.map.mode == "umgebung" and w.map.notice and "mein_schild" in w.map.notice[0]
         w._model_import_done("x.glb", 1, json.dumps({"error": "Not a GLB file of version 2: x.glb"}))
         assert "x.glb" in w.status_label.text() or "GLB" in w.status_label.text()
         w._env_catalog_done(0, json.dumps(KATALOG | {"modelle": KATALOG["modelle"] + [

@@ -167,7 +167,9 @@ STANDARD = {
     #  "wulst_hoehe" (m, 0 = kein Wulstrandstein), "wulst_breite" (m), "wulst_abstand" (m hinter dem Randstein),
     #  "wulst_stueck" (Stücklänge m), "wulst_luecke" (Lücke m, 0 = durchgehend),
     #  "randstein_hoehe" (Profil m), "tief_breite"/"tief_tiefe" (abgesenkter Randstein m); auslauf auch "kunstrasen";
-    #  "barriere": false = keine Barriere (offener Auslauf, I8-10 Issue #8)};
+    #  "barriere": false = keine Barriere (offener Auslauf, I8-10 Issue #8),
+    #  "barriere_art": mauer (Standard) | leitplanke | tecpro | reifen | fangzaun (I8-15: sichtbare Reihe aus
+    #  Spielmodellen, die Mauer bleibt als Kollision, strecke/barrieren.py)};
     #  fehlende Felder = Automatik, ohne rand_neigung bleibt der Rand waagerecht
     # rand_breite_m: so weit neben der Fahrbahn wirkt der Randwinkel, danach waagerecht (sonst summiert er sich bei weit
     # entfernter Barriere auf; LongBoy: bis 13 m Höhe)
@@ -187,6 +189,16 @@ STANDARD = {
         "mindestabstand": 2.0,       # nie näher an der Fahrbahn
         "luecke_m": 2.0,             # Abstand zwischen Barrieren benachbarter Streckenteile
     },
+    # Brücken (4.12.2026, docs/bruecken.md): kreuzt sich die Mittellinie, führt der höhere Ast über eine Brücke.
+    # Nötiger Höhenabstand der Fahrbahnflächen = dicke_m + lichte_hoehe_m (Suzuka 1,78 + 4,41 m, Regel BR-01).
+    "bruecke": {
+        "dicke_m": 1.5,              # Brückenplatte unter der oberen Fahrbahn
+        "lichte_hoehe_m": 4.0,       # freie Höhe über der unteren Fahrbahn
+        "schulter_m": 2.0,           # oben auf der Brücke: Barriere so weit neben der Fahrbahn (Suzuka: Fangzaun direkt daneben)
+        "verjuengung": 0.25,         # Barriere läuft davor/danach mit 1:4 auf den normalen Abstand aus
+        "boeschung_grad": 35.0,      # unten: Widerlagerwand läuft neben der oberen Strecke mit dieser Neigung aus
+        # "einzeln": [{"x", "z", "name", dicke_m …}]: Werte je Brücke, gilt für die Kreuzung im Umkreis von 60 m
+    },
     "start_ziel": {
         "s": 0.0,                    # Bogenlänge auf der Eingabelinie (ab erstem Punkt)
         "punkt": None,               # alternativ [x, z]: nächster Punkt der Mittellinie
@@ -199,7 +211,10 @@ STANDARD = {
         "rand_m": 6.0,               # Abstand vom Fahrbahnrand (höchstens bis 1,2 m vor die Barriere)
     },
     "startaufstellung": {
-        "anzahl": 22,
+        # so viele Plätze wie Autos im Standardraster (2.12.2026, UX A11; bis dahin 22): Träger und Spielstrecken haben 24
+        # (22 im Fahrzeug-Layer, 23/24 im MyTeam-Layer). Mit 22 setzte der Bau 23/24 geradeaus 16 m hinter 21/22, ohne
+        # Prüfung SA-01. ``--raster 26`` setzt 26 (neue_strecke_tool.py).
+        "anzahl": 24,
         "abstand_m": 8.0,            # Abstand aufeinanderfolgender Plätze (längs)
         "abstand_pole_m": 6.0,       # Pole-Position hinter der Startlinie
         "pole_seite": "links",
@@ -420,10 +435,15 @@ class Streckendefinition:
 
 # --------------------------------------------------------------------------- Laden
 SEITENRAUM_AUSLAUF = ("gras", "kies", "asphalt", "kunstrasen")
+#: Barrierenarten je Abschnitt (I8-15, 4.12.2026); Index = Wert in ``querprofil`` (0 = Betonmauer wie bisher)
+BARRIERENARTEN = ("mauer", "leitplanke", "tecpro", "reifen", "fangzaun")
 
 
 #: Größter Randwinkel in Grad (seitenraum.abschnitte[].rand_neigung)
 RAND_NEIGUNG_MAX = 30.0
+#: Verteilte Schließfehler ab dieser Größe melden (m). Kleinere (Rundung, z. B. 0,02 m bei Feature GP) sind
+#: unsichtbar und erschienen bei fast jeder Strecke als Warnung IN-02 (UX M6, 2.12.2026).
+SCHLIESSFEHLER_MELDEN_M = 0.5
 #: Erlaubte Werte der Wulstrandsteine je Abschnitt (m)
 WULST_GRENZEN = {"wulst_hoehe": (0.0, 0.4), "wulst_breite": (0.2, 3.0), "wulst_abstand": (-3.0, 20.0),
                  "wulst_stueck": (0.5, 50.0), "wulst_luecke": (0.0, 20.0),
@@ -443,6 +463,8 @@ def seitenraum_pruefen(seitenraum):
             raise ValueError("%s.seite must be links, rechts or beide" % ort)
         if ab.get("barriere") is not None and ab["barriere"] is not False:
             raise ValueError("%s.barriere must be false (no barrier) or missing" % ort)
+        if ab.get("barriere_art") is not None and ab["barriere_art"] not in BARRIERENARTEN:
+            raise ValueError("%s.barriere_art must be one of %s" % (ort, ", ".join(BARRIERENARTEN)))
         if ab.get("auslauf") is not None and ab["auslauf"] not in SEITENRAUM_AUSLAUF:
             raise ValueError("%s.auslauf must be gras, kies, asphalt or kunstrasen" % ort)
         for name, minimum in (("randstein_breite", 0.0), ("gruenstreifen_breite", 0.0), ("barriere_abstand", 0.5)):
@@ -547,8 +569,14 @@ def _parameter_pruefen(p):
             if not math.isfinite(wert) or wert <= 0:
                 raise ValueError('%s.%s must be finite and > 0' % (gruppe,name))
     _verlauf_pruefen(p["boxengasse"].get("verlauf"))
-    from . import kurven_einzeln
+    for name, (unten, oben) in (("dicke_m", (0.3, 5.0)), ("lichte_hoehe_m", (2.5, 20.0)), ("schulter_m", (0.5, 10.0)),
+                                ("verjuengung", (0.05, 1.0)), ("boeschung_grad", (10.0, 80.0))):
+        wert = float((p.get("bruecke") or {}).get(name, unten))
+        if not unten <= wert <= oben:
+            raise ValueError("bruecke.%s must be between %g and %g" % (name, unten, oben))
+    from . import kurven_einzeln, kreuzung as _kreuzung
     kurven_einzeln.pruefen((p.get("kurven") or {}).get("einzeln"))
+    _kreuzung.einzeln_pruefen((p.get("bruecke") or {}).get("einzeln"))
     if p["boxengasse"].get("limiter_start_m") is not None:
         wert = float(p["boxengasse"]["limiter_start_m"])
         if not math.isfinite(wert) or wert < 0:
@@ -756,8 +784,8 @@ def segmente_mit_uebergaengen(segmente, regeln):
                             "von": 1.0 - hinten / laenge, "bis": 1.0})
     warnungen = []
     if gekuerzt:
-        warnungen.append("Clothoid transition shortened to max_anteil after segment %s"
-                         % ", ".join(map(str, gekuerzt)))
+        warnungen.append("Clothoid transition shortened after segment %s: the neighbouring segment is too short for "
+                         "the full length" % ", ".join(map(str, gekuerzt)))
     if weggelassen:
         warnungen.append("Clothoid transition too short (< %.0f m), curvature jump remains after segment %s"
                          % (UEBERGANG_MIN_M, ", ".join(map(str, weggelassen))))
@@ -871,7 +899,7 @@ def segmente_zu_punkten(start, segmente, schritt=1.0, schliessen="verteilen", ma
         raise ValueError("Segments do not close: end point is %.1f m from the start (allowed %.1f m)" % (lage_fehler, max_fehler))
     if schliessen == "fehler" and lage_fehler > 0.01:
         raise ValueError("Segments do not close exactly (%.3f m)" % lage_fehler)
-    if lage_fehler > 0.01:
+    if lage_fehler >= SCHLIESSFEHLER_MELDEN_M:
         warnungen.append("Closing error %.2f m (x %.2f, z %.2f) was spread over %.0f m"
                          % (lage_fehler, fehler[0], fehler[2], s))
     # Lage- und Höhenfehler linear verteilen

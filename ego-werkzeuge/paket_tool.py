@@ -292,6 +292,28 @@ def cmd_flagge(args):
     return 0
 
 
+def cmd_spieltraeger(args):
+    """Trägerpaket aus einer Strecke des eigenen Spielordners (nur lesend; Ergebnis nie weitergeben)."""
+    try:
+        from strecke import spieltraeger
+    except ImportError:
+        print("This build of the toolkit does not contain game carriers (strecke/spieltraeger.py).", file=sys.stderr)
+        return 2
+    from strecke import umgebung
+    spiel = umgebung.spielordner_finden(args.spielordner)
+    if not spiel:
+        print("F1 25 game folder not found.", file=sys.stderr)
+        return 2
+    from ego import spielpfade
+    if spielpfade.geschuetzt(args.ziel):
+        print("Target lies in a protected folder (game folder): %s" % args.ziel, file=sys.stderr)
+        return 2
+    erg = spieltraeger.traeger_bauen(spiel, args.strecke, args.ziel, args.ui_traeger)
+    print("OK %s (%.0f MB, %d resources)" % (erg["paket"], os.path.getsize(erg["paket"]) / 2 ** 20,
+                                            erg["zusammenfuehren"]["ressourcen"]))
+    return 0
+
+
 def cmd_umbenennen(args):
     """Paket mit neuem Streckencode (AP16). Quelle bleibt unverändert."""
     from strecke import streckencode
@@ -372,6 +394,13 @@ def main(argv=None):
     s = sub.add_parser("swofty-raster", help="Test-Addon für 26 Autos schreiben")
     s.add_argument("ziel")
     s.set_defaults(func=cmd_swofty_raster)
+    s = sub.add_parser("spieltraeger", help="Trägerpaket aus einer Spielstrecke des eigenen Spiels (docs/traeger_andere.md)")
+    s.add_argument("strecke", help="Spielstrecke, z. B. silverstone")
+    s.add_argument("ziel", help="Ziel-ZIP (Trägerpaket)")
+    s.add_argument("--ui-traeger", default=None,
+                   help="optional: Portimão-Mod für Menübilder und Flaggen (sonst selbst gezeichnet)")
+    s.add_argument("--spielordner", default=None, help="F1-25-Ordner (Standard: gefunden über Steam)")
+    s.set_defaults(func=cmd_spieltraeger)
     s = sub.add_parser("installiert", help="prüfen, welches Paket im Spiel-Slot liegt (nur lesend)")
     s.add_argument("pakete", nargs="+")
     s.add_argument("--slot", type=int, default=None,

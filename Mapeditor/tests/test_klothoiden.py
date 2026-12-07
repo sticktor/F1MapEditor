@@ -93,11 +93,27 @@ def test_rules_properties_and_undo(window):
 
 
 def test_segment_transition_property(window):
+    """UX P5 (2.12.2026): Auswahl auto/an/aus und Länge statt Mischfeld „ja/nein/Länge“."""
     window.document.select(1)
-    row = next(i for i, e in enumerate(window.properties.entries) if e[0] == "uebergang")
-    window.properties.item(row, 1).setText("false")
-    window.apply_properties()
-    assert window.document.ml["segmente"][1]["uebergang"] is False
+
+    def zeile(key):
+        return next(i for i, e in enumerate(window.properties.entries) if e[0] == key)
+
+    def setzen(**werte):
+        window._refresh_properties()
+        for key, text in werte.items():
+            window.properties.item(zeile(key.replace("__", ".")), 1).setText(text)
+        window.apply_properties()
+        return window.document.ml["segmente"][1].get("uebergang", "fehlt")
+
+    assert window.properties.item(zeile("uebergang.art"), 1).text() == "auto"
+    assert setzen(uebergang__art="aus") is False
+    assert setzen(uebergang__laenge_m="35,5") is False                     # „aus“ gewinnt über eine Länge
+    assert setzen(uebergang__art="an", uebergang__laenge_m="35,5") == 35.5
+    assert setzen(uebergang__laenge_m="") is True
+    assert setzen(uebergang__art="") == "fehlt"                            # zurück auf die Regel der Mittellinie
+    with pytest.raises(ValueError):
+        parse_value("0", None, "uebergang.laenge_m")
     assert parse_value("35,5", None, "uebergang") == 35.5
     assert parse_value('{"anfang": 20, "ende": false}', None, "uebergang") == {"anfang": 20, "ende": False}
     with pytest.raises(ValueError):

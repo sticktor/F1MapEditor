@@ -136,6 +136,8 @@ LEERER_LAYER_VORLAGE = bytes.fromhex(
     "6c6179657200037076730000")
 
 PHYSIK_TEMPLATES = ("PhysicsEntity", "DynamicLightStaticCollision")
+#: Vorlagen, die bei einer Spielstrecke als Träger außerhalb des Felds stehen bleiben dürfen (Modelle, keine Zonen)
+AUSSEN_TEMPLATES = ("RenderModel", "PhysicsEntity", "PlayerTeamRenderModel")
 PHYSIK_KOMPONENTEN = ("PhysicsSystem", "StaticBody")
 
 
@@ -239,6 +241,7 @@ class TraegerZustand:
         self.plaetze = {}          # Kurzname -> {name: (matrix, uid, template)}
         self.raster = None         # Autos, für die die Welt Plätze braucht (None: wie der Träger)
         self.pvs_obj = None
+        self.profil = None         # Trägerprofil (strecke/traegerprofil.py), None = Portimão
 
     @classmethod
     def erfassen(cls, archiv, code="portimao"):
@@ -315,7 +318,10 @@ def regel_fuer(regeln, kurz):
 def welt_aufraeumen(archiv, zustand, regeln=None):
     """Leert die Layer mit Regel LEEREN. Entfernt nur Instanzen des Original-Trägers, prüft vorher,
     dass keine davon vom EventGraph angesprochen wird. Gibt einen Bericht je Layer zurück."""
-    regeln = regeln or LAYER_REGELN
+    regeln = dict(regeln or LAYER_REGELN)
+    profil = getattr(zustand, "profil", None)
+    for kurz, regel in (getattr(profil, "ebenen", None) or {}).items():   # Ebenen der Spielstrecke (traegerprofil)
+        regeln.setdefault(kurz, regel)
     bericht = []
     for kurz, r in sorted(layer_ressourcen(archiv, zustand.code).items()):
         aktion, grund = regel_fuer(regeln, kurz)
@@ -326,6 +332,13 @@ def welt_aufraeumen(archiv, zustand, regeln=None):
         if aktion == LEEREN:
             original = zustand.layer_uids.get(kurz, set())
             weg = [i for i in inst if i.uniqueid in original]
+            if getattr(profil, "aussen_behalten", False):   # Spielträger: Modelle im Umland bleiben stehen
+                draussen = [i for i in weg if i.position is not None and i._wert("template") in AUSSEN_TEMPLATES
+                            and not profil.im_feld(i.position)]
+                if draussen:
+                    eintrag["aussen_behalten"] = len(draussen)
+                    ids = {id(i) for i in draussen}
+                    weg = [i for i in weg if id(i) not in ids]
             konflikt = [i.name for i in weg if i.uniqueid in zustand.evgt_uids]
             if konflikt:
                 raise WeltFehler("Layer %s: EventGraph refers to %s" % (kurz, konflikt[:3]))
@@ -356,6 +369,62 @@ BREMSMARKER_MODELL = "por_dressing_brake_marker_a"
 BREMSMARKER_KONTEXT = {50: "default"}
 
 
+#: Entfernungstafeln einer Spielstrecke als Träger (1.12.2026, Silverstone): umstoßbare Werbetafeln ``dynamic_sponsor_brake_a``
+#: (PhysicsEntity) in den Sponsorenebenen je Spielmodus, Materialbindung ``sp_<Meter>_white_sp_<Werbung>``, nur 50/100/150 m.
+#: Gegenüber Portimãos Tafel (x gegen die Fahrtrichtung, z nach außen) um 90° gedreht (z gegen die Fahrtrichtung) und mit
+#: Maßstab 0,6 gesetzt (gemessen an allen 27 Originaltafeln).
+SPIEL_BREMSMARKER = {"modell": "dynamic_sponsor_brake_a", "ebenen": ("objects_sponsors", "objects_sponsors_next",
+                                                                     "objects_sponsors_prev"),
+                     "werbung": ("f1_standard", "pirelli", "tag_heuer", "qatar_airways", "aramco_green", "aramco_blue",
+                                 "explora_journeys"),
+                     "massstab": 0.6}
+
+
+def _bremsmarker_spiel(archiv, zustand, marker, umrechnen):
+    """``bremsmarker_setzen`` für eine Spielstrecke als Träger (``SPIEL_BREMSMARKER``): je Sponsorenebene ein Klon."""
+    import re as _re
+    import uuid as _uuid
+    cfg = SPIEL_BREMSMARKER
+    ebenen = layer_ressourcen(archiv, zustand.code)
+    gesetzt, fehlend, vorlagen_alle = [], set(), set()
+    for layer in cfg["ebenen"]:
+        r = ebenen.get(layer)
+        if r is None:
+            continue
+        p = pkg.lesen(r.fragments[0].read())
+        vorlagen = {}
+        for i in p.instanzen():
+            bindung = str(i._wert("overrides", "Model", "mat binding") or "")
+            treffer = _re.search(r"context=sp_(\d+)_white_sp_(\w+)$", bindung)
+            if cfg["modell"] in str(i.modell or "") and treffer:
+                meter, werbung = int(treffer.group(1)), treffer.group(2)
+                rang = cfg["werbung"].index(werbung) if werbung in cfg["werbung"] else len(cfg["werbung"])
+                if meter not in vorlagen or rang < vorlagen[meter][0]:
+                    vorlagen[meter] = (rang, i.index)
+        vorlagen_alle |= set(vorlagen)
+        for n, m in enumerate(marker):
+            meter = int(m["meter"])
+            if meter not in vorlagen:
+                fehlend.add(str(meter))
+                continue
+            matrix = list(umrechnen(m["matrix"]))
+            xp, y = np.asarray(matrix[0:3], float), np.asarray(matrix[4:7], float)
+            xs = np.cross(y, xp)                         # Portimão x (gegen die Fahrt) → Silverstone z; x = y × z
+            k = cfg["massstab"]
+            matrix[0:3], matrix[4:7], matrix[8:11] = list(xs * k), list(y * k), list(xp * k)
+            name = "%s$mapeditor_bremsmarker_k%02d_%03d" % (layer, int(m["kurve"]) + 1, meter)
+            uid = _uuid.uuid5(_uuid.NAMESPACE_URL, "ego-strecke:bremsmarker:%s:%d:%s" % (layer, n, name)).bytes
+            neu = pkg.instanz_hinzufuegen(p, vorlagen[meter][1], matrix[12:15], name, uid)
+            pkg.instanz_matrix_setzen(p, neu, matrix)
+            if layer == cfg["ebenen"][0]:
+                gesetzt.append({"name": name, "meter": meter, "seite": m.get("seite"),
+                                "position": [round(float(x), 2) for x in matrix[12:15]]})
+        p.pruefen()
+        r.set_fragment_data(0, pkg.schreiben(p))
+    return {"tafeln": len(gesetzt), "fehlende_varianten": sorted(fehlend, key=int), "vorlagen": sorted(vorlagen_alle),
+            "liste": gesetzt, "ebenen": [l for l in cfg["ebenen"] if l in ebenen]}
+
+
 def bremsmarker_setzen(archiv, zustand, marker, versatz_matrix=None):
     """Entfernungstafeln (Generator ``logik['bremsmarker']``) als Klone der Träger-Tafeln in die Ebene ``dressing``.
 
@@ -364,9 +433,12 @@ def bremsmarker_setzen(archiv, zustand, marker, versatz_matrix=None):
     Weltkoordinaten über ``platzierung.matrix``). Rückgabe: Bericht."""
     if not marker:
         return {"tafeln": 0}
+    profil = getattr(zustand, "profil", None)
+    if profil is not None and profil.name != "portimao":
+        return _bremsmarker_spiel(archiv, zustand, marker, versatz_matrix or platzierung.matrix)
     r = layer_ressourcen(archiv, zustand.code).get(BREMSMARKER_LAYER)
     if r is None:
-        raise WeltFehler("Carrier has no layer %s: no template for distance boards" % BREMSMARKER_LAYER)
+        raise WeltFehler("Base package has no layer %s: no template for distance boards" % BREMSMARKER_LAYER)
     p = pkg.lesen(r.fragments[0].read())
     vorlagen = {}
     for i in p.instanzen():
@@ -1217,7 +1289,17 @@ def schreiber_plaetze(lg, plaetze):
         art, n = _nummer(name)
         eintrag = {"name": name, "matrix": m, "position": m[12:15]}
         if art in ("gridslot", "pitbox"):
-            eintrag["VehPlacement"] = dict(gen[(art, n)].get("VehPlacement", {}))
+            quelle = gen.get((art, n))
+            if quelle is None:
+                # Träger mit mehr Plätzen als die Vorlage (Madrid, 1.12.2026): Daten des letzten Platzes dieser Art,
+                # Nummer angepasst (wie Swofty bei fehlenden Startplätzen die letzte Zeile kopiert)
+                gleiche = sorted(k for k in gen if k[0] == art)
+                if not gleiche:
+                    raise KeyError((art, n))
+                quelle = gen[gleiche[-1]]
+            eintrag["VehPlacement"] = dict(quelle.get("VehPlacement", {}))
+            if gen.get((art, n)) is None and "Id" in eintrag["VehPlacement"]:
+                eintrag["VehPlacement"]["Id"] = n
         elif art == "pitgarage":
             eintrag["VehPlacement"] = {"Group": "Garage", "Id": n}
         out.append(eintrag)

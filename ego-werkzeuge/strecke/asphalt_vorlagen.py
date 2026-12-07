@@ -70,10 +70,16 @@ def _aufloesen(gruppe: dict, vorlage: str) -> tuple[str, dict]:
 
 
 def _ziel_material(archiv: erp.ErpFile):
+    """Asphaltmaterial des Trägers: ``por_track_a`` (Portimão) bzw. das Asphaltmaterial des Trägerprofils (Spielstrecke)."""
+    from . import traegerprofil
+    try:
+        name = traegerprofil.erkennen(archiv).klassen["asphalt"][0]
+    except ValueError:
+        name = ZIEL_MATERIAL
     material = next((r for r in archiv.resources
-                     if r.identifier.endswith("/terrain/materials/" + ZIEL_MATERIAL)), None)
+                     if r.identifier.endswith("/terrain/materials/" + name)), None)
     if material is None:
-        raise VorlagenFehler("%s missing in the carrier" % ZIEL_MATERIAL)
+        raise VorlagenFehler("%s missing in the base package" % name)
     return material
 
 
@@ -188,7 +194,7 @@ def einsetzen(archiv: erp.ErpFile, vorlage: str, *, spielordner=None, code="port
         if alt_k:
             tausch[alt_k] = kennung.split("?")[0]
     if not tausch:
-        raise VorlagenFehler("por_track_a has none of the slots %s" % sorted(slots))
+        raise VorlagenFehler("The asphalt material of the base package has none of the slots %s" % sorted(slots))
     fehlend = [k for k in tausch.values() if archiv.find(k) is None]
     if fehlend:
         raise VorlagenFehler("Textures missing after copying for %s: %s" % (key, ", ".join(fehlend[:5])))
@@ -227,7 +233,7 @@ def kunstrasen_einsetzen(archiv: erp.ErpFile, strecke: str, *, spielordner=None,
         raise VorlagenFehler("Game folder required for artificial grass (Tools → Set F1 25 game folder)")
     ziel = next((r for r in archiv.resources if r.identifier.endswith("/terrain/materials/" + ziel_material)), None)
     if ziel is None:
-        raise VorlagenFehler("%s missing in the carrier" % ziel_material)
+        raise VorlagenFehler("%s missing in the base package" % ziel_material)
     pfad = _strecken_erp(spiel, strecke)
     with erp.open_erp(pfad) as q:
         kandidaten = [r for r in q.resources if r.identifier.endswith(".material")
@@ -280,7 +286,7 @@ def skid_einsetzen(archiv: erp.ErpFile, vorlage: str, *, spielordner=None, code=
     material = _ziel_material(archiv)
     alt = grafik.Material.aus_bytes(material.fragments[0].read()).texturen().get(SKID_SLOT)
     if not alt:
-        raise VorlagenFehler("%s has no slot %s" % (ZIEL_MATERIAL, SKID_SLOT))
+        raise VorlagenFehler("The asphalt material of the base package has no slot %s" % SKID_SLOT)
     start = [quelle.split("?")[0]]
     idx = _index_aus_erp(_strecken_erp(spiel, strecke))
     try:

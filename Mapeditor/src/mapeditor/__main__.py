@@ -39,6 +39,9 @@ def main(argv=None):
                         help="interface language for this start (en/de/ko); otherwise the saved choice (View → Language), "
                              "otherwise English")
     args = parser.parse_args(argv)
+    # Absturz- und Fehlerprotokoll (2.12.2026): in der EXE gibt es keine Konsole, Fehler gingen sonst spurlos verloren
+    from . import __version__, fehlerprotokoll
+    fehlerprotokoll.einschalten(__version__)
     app = QApplication(sys.argv[:1])
     app.setApplicationName("Mapeditor")
     app.setOrganizationName("Mapeditor")

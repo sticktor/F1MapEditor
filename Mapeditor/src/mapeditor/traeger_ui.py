@@ -2,14 +2,112 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-                               QVBoxLayout)
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QProgressBar,
+                               QPushButton, QVBoxLayout, QWidget)
 
 from . import traeger
 from .i18n import tr
-from .ux import zahl
+from . import ux
+from .ux import fit_height, help_key, zahl
+
+
+class BaseChoice(QWidget):
+    """Auswahl des Grundpakets (Trägers) mit Infozeile darunter; für „Neu“, Vorlage, Vorschlag und Baudialog.
+
+    ``key()`` liefert ``portimao``, ``spiel:<strecke>`` oder ``datei``; ``changed`` meldet eine Änderung durch den Nutzer.
+    Jeder Eintrag hat einen eigenen Tooltip; geplante Spielstrecken stehen ausgegraut in der Liste."""
+    changed = Signal(str)
+
+    def __init__(self, toolkit=None, key=None, parent=None, with_file=False):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        self.combo = QComboBox()
+        self.combo.setAccessibleName(tr("Base package"))
+        self.combo.setMaxVisibleItems(30)
+        # Gruppen mit nicht wählbaren Überschriften, eigenes Spiel zuerst (UX E7, 2.12.2026): seit dem Wegfall von
+        # „from my F1 25“ sagte nur noch die Infozeile, woher die Strecken kommen; extrahierte tragen „ready“
+        entries = traeger.base_choices(toolkit)
+        game = [entry for entry in entries if traeger.game_track(entry["key"])]
+        self._heading(tr("From your F1 25 · no download"),
+                      tr("Built once from your own game folder (read only). Entries marked “ready” are already "
+                         "extracted."))
+        for entry in game:
+            self._add(entry)
+        self._heading(tr("Download"), tr("Needs a download from the internet."))
+        for entry in entries:
+            if entry not in game:
+                self._add(entry)
+        if with_file:
+            self._heading(tr("Other"), tr("A base package ZIP of your own."))
+            self._add({"key": traeger.FILE_KEY, "label": traeger.base_label(traeger.FILE_KEY), "enabled": True,
+                       "tip": traeger.base_tip(traeger.FILE_KEY)})
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        layout.addWidget(self.combo)
+        layout.addWidget(self.info)
+        self.set_key(key or traeger.default_base(None, toolkit))
+        self.combo.currentIndexChanged.connect(self._changed)
+
+    def _heading(self, text, tip):
+        """Nicht wählbare Zwischenüberschrift der Liste (fett, ohne Schlüssel)."""
+        self.combo.addItem(text, None)
+        item = self.combo.model().item(self.combo.count() - 1)
+        item.setFlags(Qt.NoItemFlags)
+        font = item.font()
+        font.setBold(True)
+        item.setFont(font)
+        item.setToolTip(tip)
+
+    def _add(self, entry):
+        label, tip = entry["label"], entry["tip"]
+        track = traeger.game_track(entry["key"])
+        if track and entry["enabled"] and traeger.game_carrier_target(track).is_file():
+            label += " · " + tr("ready")
+            tip = tr("Already extracted, the build starts right away.") + "\n\n" + tip
+        self.combo.addItem(label, entry["key"])
+        index = self.combo.count() - 1
+        self.combo.setItemData(index, tip, Qt.ToolTipRole)
+        if not entry["enabled"]:
+            self.combo.model().item(index).setEnabled(False)
+
+    def key(self):
+        return self.combo.currentData() or traeger.PORTIMAO_KEY
+
+    def can_choose(self, key):
+        """Steht ``key`` wählbar in der Liste?"""
+        index = self.combo.findData(key) if key else -1
+        return index >= 0 and self.combo.model().item(index).isEnabled()
+
+    def set_key(self, key):
+        index = self.combo.findData(key) if key else -1
+        if index < 0 or not self.combo.model().item(index).isEnabled():
+            index = self.combo.findData(traeger.PORTIMAO_KEY)
+        self.combo.blockSignals(True)
+        self.combo.setCurrentIndex(index)
+        self.combo.blockSignals(False)
+        self._show_info()
+
+    def set_note(self, text):
+        """Zusatz unter dem Erklärtext (z. B. „wird beim Bauen extrahiert“)."""
+        self._note = text or ""
+        self._show_info()
+
+    def _show_info(self):
+        tip = traeger.base_tip(self.key())
+        self.combo.setToolTip(tr("Base package of the track: the world your track is built into. It decides surfaces, "
+                                 "kerbs, garages, lighting, surroundings and AI driving data; the track itself, pit "
+                                 "lane, logic and your objects are always your own.") + "\n\n" + tip)
+        note = getattr(self, "_note", "")
+        unterschiede = traeger.base_differences(self.key())       # UX E9: Folgen schon beim Anlegen sichtbar
+        self.info.setText(tip + ("\n" + unterschiede if unterschiede else "") + ("\n" + note if note else ""))
+
+    def _changed(self):
+        self._show_info()
+        self.changed.emit(self.key())
 
 
 class CopyJob(QThread):
@@ -29,24 +127,34 @@ class CopyJob(QThread):
             self.failed.emit(str(error))
 
 
+#: Akzent für den Hauptweg eines Dialogs (Knopf und Rahmen)
+PRIMARY_COLOUR = ux.PRIMARY_COLOUR                 # grün wie im ganzen Programm (UX B3)
+PRIMARY_STYLE = ("QPushButton {background: %s; color: white; font-weight: 600; padding: 5px 16px; border-radius: 4px;}"
+                 " QPushButton:hover {background: %s;} QPushButton:disabled {background: #44546A; color: #AEB8C4;}"
+                 % (PRIMARY_COLOUR, ux.PRIMARY_HOVER))
+
+
 class CarrierDialog(QDialog):
     """Ergebnis: ``result_path`` (eingerichteter Träger) nach ``accept``; sonst bleibt es None."""
 
-    def __init__(self, parent, missing=None, settings=None):
+    def __init__(self, parent, missing=None, settings=None, toolkit=None):
         super().__init__(parent)
+        help_key(self, "build")                # F1: Hilfe an dieser Stelle (UX H5, Paket 8)
         self.settings = settings
+        self.toolkit = toolkit
+        self.game_job = None
         self.result_path = None
         self.offer_path, self.offer_info = None, None
         self.watching = False
         self.sizes = {}
         self.job = None
-        self.setWindowTitle(tr("Carrier package (Portimão mod)"))
+        game_available = traeger.game_carriers_available(toolkit)
+        self.setWindowTitle(tr("Set up base package"))
         self.setAcceptDrops(True)
         self.resize(640, 10)
         layout = QVBoxLayout(self)
-        intro = QLabel(tr("Every track is built on top of the Portimão mod for F1 25 (about 2.9 GB, version {recommended} "
-                          "recommended). It is free, but the download needs an Overtake account. The editor never asks "
-                          "for your login and never downloads the mod itself.", recommended=traeger.RECOMMENDED))
+        intro = QLabel(tr("Your track is built into the world of an existing track and uses its surfaces, garages and "
+                          "surroundings. This base package is set up once and serves all projects."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.question = QLabel()
@@ -55,12 +163,62 @@ class CarrierDialog(QDialog):
         self.question.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.question)
         if missing:
-            self.question.setText(tr("The carrier package was not found at {path}.", path=missing) + "\n" +
+            self.question.setText(tr("The base package was not found at {path}.", path=missing) + "\n" +
                                   tr("Did you save it somewhere else, or have you not downloaded it yet?"))
         else:
             current = settings and traeger.saved_carrier(settings)
-            self.question.setText(tr("Current carrier package: {path}", path=current) if current else
-                                  tr("No carrier package set up yet."))
+            self.question.setText(tr("Current base package: {path}", path=current) if current else
+                                  tr("No base package set up yet."))
+        # Hauptweg (Nutzer 2.12.2026): Grundpaket aus dem eigenen Spiel, ohne Download (1.12.2026,
+        # docs/traeger_andere.md); nur, wenn der Werkzeugkasten es kann – sonst bleibt der Portimão-Mod allein
+        self.game_card = QFrame()
+        self.game_card.setObjectName("hauptweg")
+        self.game_card.setFrameShape(QFrame.StyledPanel)
+        self.game_card.setStyleSheet("QFrame#hauptweg {border: 1px solid %s; border-radius: 6px;}" % PRIMARY_COLOUR)
+        game = QVBoxLayout(self.game_card)
+        game_title = QLabel(tr("From your own F1 25 – no download (recommended)"))
+        game_title.setStyleSheet("font-weight: 600;")
+        game.addWidget(game_title)
+        game_text = QLabel(tr("Pick a track from your game: the editor builds the base package from it once (game "
+                              "folder read only, about 620 MB, about a minute). It contains original game data: never "
+                              "share it."))
+        game_text.setWordWrap(True)
+        game.addWidget(game_text)
+        game_row = QHBoxLayout()
+        self.game_track = QComboBox()
+        self.game_track.setAccessibleName(tr("Game track"))
+        for track, label in traeger.GAME_CARRIERS.items():
+            self.game_track.addItem(label, track)
+            self.game_track.setItemData(self.game_track.count() - 1, traeger.base_tip(traeger.game_key(track)),
+                                        Qt.ToolTipRole)
+        self.game_track.setCurrentIndex(max(0, self.game_track.findData(traeger.DEFAULT_GAME_CARRIER)))
+        self.game_track.setToolTip(tr("Game track whose world becomes the base package (tested tracks only)."))
+        button = QPushButton(tr("Build from my game"))
+        button.setToolTip(tr("Menu pictures are drawn from the track outline; the flag is a chequered flag until "
+                             "you choose your own."))
+        button.setStyleSheet(PRIMARY_STYLE)
+        button.clicked.connect(lambda: self.build_game_carrier(self.game_track.currentData()))
+        game_row.addWidget(self.game_track)
+        game_row.addWidget(button)
+        game_row.addStretch(1)
+        self.game_buttons = [button]
+        game.addLayout(game_row)
+        self.game_progress = QProgressBar()
+        self.game_progress.setRange(0, 0)
+        self.game_progress.hide()
+        game.addWidget(self.game_progress)
+        layout.addWidget(self.game_card)
+        self.game_card.setVisible(game_available)
+        # zweiter Weg: Portimão-Mod (Download)
+        self.mod_title = QLabel(tr("Or: the Portimão mod (download)") if game_available else
+                                tr("Portimão mod (download)"))
+        self.mod_title.setStyleSheet("font-weight: 600;")
+        layout.addWidget(self.mod_title)
+        mod_text = QLabel(tr("The Portimão mod for F1 25 (about 2.9 GB, version {recommended} recommended) is free, but "
+                             "the download needs an Overtake account. The editor never asks for your login and never "
+                             "downloads the mod itself.", recommended=traeger.RECOMMENDED))
+        mod_text.setWordWrap(True)
+        layout.addWidget(mod_text)
         row = QHBoxLayout()
         self.choose_button = QPushButton(tr("I have it – choose file …"))
         self.choose_button.clicked.connect(self.choose_file)
@@ -87,9 +245,8 @@ class CarrierDialog(QDialog):
         self.offer_note.setWordWrap(True)
         card.addWidget(self.offer_note)
         buttons = QHBoxLayout()
-        self.copy_button = QPushButton(tr("Copy to the carrier folder and use"))
-        self.copy_button.setStyleSheet("QPushButton {background: #2F7DD1; color: white; font-weight: 600; padding: 5px 16px;"
-                                       " border-radius: 4px;}")
+        self.copy_button = QPushButton(tr("Copy to the base package folder and use"))
+        self.copy_button.setStyleSheet(PRIMARY_STYLE)
         self.copy_button.clicked.connect(self.copy_and_use)
         self.place_button = QPushButton(tr("Use where it is"))
         self.place_button.clicked.connect(self.use_in_place)
@@ -116,17 +273,27 @@ class CarrierDialog(QDialog):
         self.timer.setInterval(2000)
         self.timer.timeout.connect(self.poll)
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        fit_height(self)
+
+    def event(self, event):
+        # Karten und Hinweise erscheinen erst später (Angebot, Warten, Fortschritt): Höhe mitwachsen lassen
+        if event.type() == QEvent.LayoutRequest and self.isVisible():
+            QTimer.singleShot(0, self, lambda: fit_height(self))
+        return super().event(event)
+
     # ------------------------------------------------------------------ Aufruf
     @staticmethod
-    def ask(parent, missing=None, settings=None):
+    def ask(parent, missing=None, settings=None, toolkit=None):
         """Modal ausführen; Pfad des eingerichteten Trägers oder None (abgebrochen)."""
-        dialog = CarrierDialog(parent, missing, settings)
+        dialog = CarrierDialog(parent, missing, settings, toolkit)
         return dialog.result_path if dialog.exec() == QDialog.Accepted else None
 
     # ------------------------------------------------------------------ Quellen
     def choose_file(self):
         start = str(traeger.downloads_folder())
-        value, _ = QFileDialog.getOpenFileName(self, tr("Choose carrier package"), start, tr("ZIP (*.zip)"))
+        value, _ = QFileDialog.getOpenFileName(self, tr("Choose base package"), start, tr("ZIP (*.zip)"))
         if value:
             self.offer(Path(value))
 
@@ -175,7 +342,7 @@ class CarrierDialog(QDialog):
         if not info["ok"]:
             self.offer_path = None
             self.offer_card.hide()
-            self.show_message(info["problem"] or tr("This file cannot be used as carrier package."), error=True)
+            self.show_message(info["problem"] or tr("This file cannot be used as base package."), error=True)
             return
         self.offer_path, self.offer_info = Path(path), info
         self.timer.stop()
@@ -185,7 +352,7 @@ class CarrierDialog(QDialog):
                                     version=info["version"], groesse=zahl(info["groesse"] / 1e9, 1, "GB")) +
                                  (" · " + author if author else ""))
         target = traeger.carrier_target(info["version"])
-        self.offer_note.setText(tr("Copying keeps the carrier for all projects at {target}; the original stays "
+        self.offer_note.setText(tr("Copying keeps the base package for all projects at {target}; the original stays "
                                    "untouched. “Use where it is” needs no extra space.", target=target))
         if info["version"] != traeger.RECOMMENDED:
             self.offer_note.setText(self.offer_note.text() + "\n" +
@@ -196,8 +363,45 @@ class CarrierDialog(QDialog):
         self.set_busy(False)
 
     def set_busy(self, busy):
-        for button in (self.copy_button, self.place_button, self.choose_button, self.download_button):
+        for button in (self.copy_button, self.place_button, self.choose_button, self.download_button, *self.game_buttons,
+                       self.game_track):
             button.setEnabled(not busy)
+
+    # ------------------------------------------------------------------ Träger aus dem eigenen Spiel
+    def build_game_carrier(self, track):
+        """``paket_tool.py spieltraeger`` im Hintergrund; danach ist das Paket der Träger (schon vorhanden: sofort)."""
+        target = traeger.game_carrier_target(track)
+        if target.is_file() and traeger.inspect_carrier(target)["ok"]:
+            self.finish(target)
+            return
+        problem = traeger.space_problem(target.parent, 700_000_000)
+        if problem:
+            self.show_message(problem, error=True)
+            return
+        from .adapter import ProcessJob, tool_command
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.message.hide()
+        self.set_busy(True)
+        self.game_progress.show()
+        self.cancel_button.setText(tr("Cancel"))
+        self.game_target = target
+        self.game_job = ProcessJob(self)
+        self.game_job.done.connect(self.game_carrier_done)
+        self.game_job.start(tool_command(self.toolkit, "paket_tool.py", ["spieltraeger", track, str(target)]))
+
+    def game_carrier_done(self, code, text):
+        job, self.game_job = self.game_job, None
+        if job:
+            job.deleteLater()
+        self.game_progress.hide()
+        self.set_busy(False)
+        if code == 0 and self.game_target.is_file() and traeger.inspect_carrier(self.game_target)["ok"]:
+            self.finish(self.game_target)
+        elif code == -2:
+            self.show_message(tr("Cancelled · nothing changed."))
+        else:
+            last = " · ".join(line for line in (text or "").strip().splitlines()[-3:])
+            self.show_message(tr("The base package could not be built from your game: {error}", error=last or code), error=True)
 
     def finish(self, path):
         if self.settings is not None:
@@ -270,6 +474,9 @@ class CarrierDialog(QDialog):
     def reject(self):
         if self.job is not None:                      # läuft eine Kopie, bricht „Abbrechen“ nur diese ab
             self.job.stop = True
+            return
+        if self.game_job is not None:                 # Träger aus dem Spiel: Prozess beenden, Teildatei bleibt nicht
+            self.game_job.cancel()
             return
         self.timer.stop()
         super().reject()

@@ -1,5 +1,17 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.0.0
+
+- **Bridges and crossings:** a track may now cross itself, like Suzuka's figure eight. The higher part becomes a bridge with deck, barriers, abutments and embankments, and the ground follows both levels. Deck thickness, clearance and the other bridge values can be set for all bridges or for each one. Lap timing is right on tracks that cross themselves (the build keeps sector boundaries away from the crossing, new check BR-05). Suzuka can now be loaded as a game track. Tested in the game with the AI driving under and over the bridge
+- **Bridge cameras for replays:** *Calculate cameras automatically* places high cameras at every bridge that show both levels
+- **Barrier types:** each section of the cross-section can show its barrier as concrete wall, guardrail, TecPro, tyre wall or catch fence (game models from your own F1 25 along the barrier line). Loading a game track takes over the barrier types of the original
+- **Every calendar track as base package from your own game:** build into Silverstone, Spa, Suzuka and every other calendar track except Monaco, extracted once from your F1 25, no download needed (*Tools → Set up base package …*). The Portimão mod is still supported. Spa, Interlagos, Madrid and Shanghai no longer show see-through gravel beds
+- **3D view:** *Game look* works on every base package from your own game (Catalunya, Spa, Suzuka …); before it stayed empty on all of them except Silverstone
+- **Tight layouts like Monaco no longer crash the game while loading:** the build adds TrackSpace gates in tight corners (new check ZO-06). Monaco itself is offered as "layout only" and built into Silverstone
+- **The AI uses the kerbs** like on the game's own tracks (*Racing line → AI uses kerbs*) and is no longer slower than the player in new projects
+- **New project dialog:** saving asks for a name and a location (Documents\Mapeditor by default) and creates the folder; *New from template* starts with the game tracks of your F1 25
+- **Easier to use:** an overview of all properties with the everyday fields first and fine tuning folded away, a check list that explains each message and offers a button for the fix, check markers on the map, a right-click menu on the map, a *Settings* dialog (Ctrl+,), a searchable help that opens at the part you are working on (F1), and many smaller fixes (see the changelog)
+
 ## New in 0.7.1
 
 - **Corners one by one:** the new page *Corners (each)* lists every corner as numbered in the game (T1 …) with its radius, speeds and boards, and lets you set kerbs, gravel bed, distance boards and the AI corner speed for each corner. Click a corner number on the map to jump to it. Not yet tested in the game
@@ -117,14 +129,14 @@ Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
 ## Download
 
-`Mapeditor-0.7.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.0.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
 
 - Windows 10 or 11, 64-bit
 - [F1 25 on Steam](https://store.steampowered.com/app/3059520/F1_25/), to build packages
-- [Algarve International Circuit (Portimao) for F1 25](https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/) (`portimao.zip`), **version 1.0.0 or 1.0.2**, **not included**, as the base for building
+- Optional: [Algarve International Circuit (Portimao) for F1 25](https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/) (`portimao.zip`), **version 1.0.0 or 1.0.2**, **not included**, if you want it as base package. Without it the editor builds the base package from a track of your own F1 25
 - An installer, one of these:
   - **[Swofty Launcher](https://f1.swofty.net/) (recommended):** own track name in the menus, install and start from the editor. Modded play runs offline and without EA AntiCheat
   - [EGO GameDatabases Editor](https://apps.sztefek.eu/app/ego-gamedatabases-editor) 1.6.0 or newer, to install a track and activate it once
@@ -141,6 +153,8 @@ Drawing and checking tracks works without the game.
 
 ## Known limitations
 
+- Monaco works as a layout (*New from template → Game track from F1 25*), not as a base package: its town climbs the slope right up to the barriers, so there is no free area for a new track. It is not offered as a base package; the layout is built into Silverstone.
+- Bridges (a layout that crosses itself, such as Suzuka's figure eight) are tested in Time Trial with the AI driving; driving them yourself and races with a full field are not tested yet.
 - Pit lane on the left of the track is tested through Swofty Launcher, not yet through the EGO installer.
 - Lighting comes from the carrier track.
 - Version 1.0.0 of the Portimão mod can crash on AMD graphics cards, which its version 1.0.2 fixes. Tracks built on 1.0.2 are tested in Time Trial and in Grand Prix with AI pit stops. Whether they run on AMD cards is not tested.

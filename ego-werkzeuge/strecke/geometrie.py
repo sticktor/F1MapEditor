@@ -70,13 +70,14 @@ class Netz:
     """Sammelt Dreiecksstreifen; ``fertig()`` liefert die Arrays."""
 
     def __init__(self):
-        self._v, self._uv, self._f, self._o = [], [], [], []
+        self._v, self._uv, self._f, self._o, self._u, self._g = [], [], [], [], [], []
         self.nv = 0
         self.entfernt = 0
 
-    def streifen(self, A, B, uvA, uvB, oberflaeche, hinweis, maske=None):
+    def streifen(self, A, B, uvA, uvB, oberflaeche, hinweis, maske=None, unsichtbar=None, ohne_grund=False):
         """Quads (A_i, A_i+1, B_i, B_i+1). oberflaeche (m-1,), hinweis (m-1, 3) gewünschte Normale; ``maske`` (m-1,)
-        bool: nur diese Abschnitte (None = alle)."""
+        bool: nur diese Abschnitte (None = alle); ``unsichtbar`` (m-1,) bool: nur Fahrphysik, keine Grafik (I8-15:
+        Mauer hinter einer Modellreihe); ``ohne_grund``: gehört nicht zum Rand der Grundfläche (Brückenkörper, B3)."""
         A, B = np.asarray(A, float), np.asarray(B, float)
         m = len(A)
         if m < 2:
@@ -87,6 +88,8 @@ class Netz:
         t = np.vstack([np.column_stack([ia[:-1], ia[1:], ib[:-1]]),
                        np.column_stack([ib[:-1], ia[1:], ib[1:]])])
         o = np.concatenate([oberflaeche, oberflaeche])
+        u = np.zeros(m - 1, bool) if unsichtbar is None else np.asarray(unsichtbar, bool)
+        u = np.concatenate([u, u])
         h = np.broadcast_to(np.asarray(hinweis, float), (m - 1, 3))
         h = np.vstack([h, h])
         p0, p1, p2 = verts[t[:, 0]], verts[t[:, 1]], verts[t[:, 2]]
@@ -102,6 +105,8 @@ class Netz:
         self._uv.append(np.vstack([uvA, uvB]))
         self._f.append(t[gut] + self.nv)
         self._o.append(o[gut])
+        self._u.append(u[gut])
+        self._g.append(np.full(int(gut.sum()), bool(ohne_grund)))
         self.nv += 2 * m
 
     def fertig(self):
@@ -109,6 +114,8 @@ class Netz:
         uv = np.vstack(self._uv)
         f = np.vstack(self._f).astype(np.int64)
         o = np.concatenate(self._o).astype(np.int16)
+        u = np.concatenate(self._u).astype(bool)
+        g = np.concatenate(self._g).astype(bool)
         # unbenutzte Vertices entfernen
         benutzt = np.zeros(len(v), bool)
         benutzt[f.ravel()] = True
@@ -119,7 +126,8 @@ class Netz:
         for k in range(3):
             np.add.at(n, f[:, k], fn)
         n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
-        return {"vertices": v, "uv": uv, "normalen": n, "dreiecke": f, "oberflaeche": o,
+        return {"vertices": v, "uv": uv, "normalen": n, "dreiecke": f, "oberflaeche": o, "unsichtbar": u,
+                "ohne_grund": g,
                 "entfernt_entartet": self.entfernt}
 
 
@@ -210,23 +218,44 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
     # ---- Barrieren
     pb = param["barriere"]
     mauer_o = np.full(M - 1, OBERFLAECHE["mauer"], np.int16)
+    from . import kreuzung
+    kreuzungen = kreuzung.kreuzungen(ml, param, qp) if getattr(qp, "auf_bruecke", None) is not None else []
     for vz, d, seite in ((1.0, D[:, 13], "links"), (-1.0, D[:, 0], "rechts")):
         an = np.asarray(prof[seite].get("barriere", np.ones(M, bool)), bool)
         if not an.any():
             continue
         maske = an[:-1] & an[1:]                     # I8-10: Abschnitte ohne Barriere auslassen
+        art = np.asarray(prof[seite].get("barriere_art", np.zeros(M, np.int16)))
+        modell = (art[:-1] > 0) & (art[1:] > 0)      # I8-15: Modellreihe sichtbar, Mauer nur als Kollision
         innen = punkte(d)
         aussen = punkte(d + vz * pb["dicke"])
         hoch_i = innen + [0, pb["hoehe"], 0]
         hoch_a = aussen + [0, pb["hoehe"], 0]
+        hoehe_v = np.full(M, float(pb["hoehe"]))
+        hoehe_a = hoehe_v
+        if kreuzungen:
+            # Brücken B2: unter einer oberen Strecke Widerlagerwand bis zur Plattenunterseite, daneben Stützmauer des
+            # Damms; Außenkante oben (dort schließt die Grundfläche an), immer sichtbar
+            ziel, _unter = kreuzung.widerlager(ml, kreuzungen, param, qp, s_geo, d + vz * pb["dicke"] / 2)
+            hoch = np.isfinite(ziel) & (ziel > hoch_i[:, 1])
+            if hoch.any():
+                hoch_i[hoch, 1] = hoch_a[hoch, 1] = ziel[hoch]
+                anschluss = np.where(np.isfinite(ziel), np.clip(ziel, aussen[:, 1], hoch_a[:, 1]), aussen[:, 1])
+                geaendert = hoch | (anschluss != aussen[:, 1])
+                aussen[:, 1] = anschluss
+                hoehe_v = np.where(hoch, hoch_i[:, 1] - innen[:, 1], hoehe_v)
+                hoehe_a = np.where(geaendert, hoch_a[:, 1] - aussen[:, 1], hoehe_v)
+                modell = modell & ~(hoch[:-1] | hoch[1:])
         nach_innen = np.column_stack([-vz * st.nl[:-1, 0], np.zeros(M - 1), -vz * st.nl[:-1, 1]])
         v = s_geo / tl
         netz.streifen(innen, hoch_i, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([np.full(M, pb["hoehe"] / tl), v]), mauer_o, nach_innen, maske)
+                      np.column_stack([hoehe_v / tl, v]), mauer_o, nach_innen, maske, modell)
         netz.streifen(hoch_i, hoch_a, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([np.full(M, pb["dicke"] / tl), v]), mauer_o, oben, maske)
+                      np.column_stack([np.full(M, pb["dicke"] / tl), v]), mauer_o, oben, maske, modell)
         netz.streifen(aussen, hoch_a, np.column_stack([np.zeros(M), v]),
-                      np.column_stack([np.full(M, pb["hoehe"] / tl), v]), mauer_o, -nach_innen, maske)
+                      np.column_stack([hoehe_a / tl, v]), mauer_o, -nach_innen, maske, modell)
+    if kreuzungen:
+        _brueckenkoerper(netz, ml, qp, param, kreuzungen, tl, oben)
 
     # ---- Boxenmauer
     pbox = param["boxengasse"]
@@ -264,6 +293,41 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None):
                               np.zeros((2, 2)), np.ones((2, 2)) * 0.1,
                               np.array([OBERFLAECHE["mauer"]], np.int16), richt[None, :])
     return netz.fertig()
+
+
+def _brueckenkoerper(netz, ml, qp, param, kreuzungen, tl, oben):
+    """Brücken B2: Platte unter der oberen Fahrbahn über die Brückenzone (Unterseite ``bruecke.dicke_m`` tiefer,
+    Stirnflächen an beiden Außenkanten des Korridors), Klasse Mauer (Beton, Kollision)."""
+    from . import kreuzung
+    wand = float(param["barriere"]["dicke"])
+    o_m = OBERFLAECHE["mauer"]
+    for a, b in kreuzung.oben_zonen(kreuzungen, ml.laenge):
+        dicke = kreuzung.zonen_param(kreuzungen, a, b, param, ml.laenge)["dicke_m"]   # je Brücke (bruecke.einzeln)
+        ss = np.linspace(a - 1.0, b + 1.0, max(2, int(np.ceil((b - a + 2.0) / 1.0)) + 1))
+        sq = np.mod(ss, ml.laenge)
+        sub = ml.stationen(sq)
+        prof, _ = qp.an(sq, ml.laenge)
+        al = sub.wl + prof["links"]["e"][:, 5] + wand
+        ar = sub.wr + prof["rechts"]["e"][:, 5] + wand
+        k = len(ss)
+        quer = np.linspace(0.0, 1.0, 9)
+        reihen = []
+        for q in quer:
+            dq = -ar + (al + ar) * q
+            p = sub.punkt(dq)
+            p[:, 1] = ml.hoehe_quer(sub, dq) - dicke
+            reihen.append((p, dq))
+        v = (ss - ss[0])[:, None] / tl
+        o = np.full(k - 1, o_m, np.int16)
+        for (p0, d0), (p1, d1) in zip(reihen[:-1], reihen[1:]):
+            netz.streifen(p0, p1, np.column_stack([d0 / tl, v[:, 0]]), np.column_stack([d1 / tl, v[:, 0]]), o, -oben, ohne_grund=True)
+        for vz, dq in ((1.0, al), (-1.0, -ar)):           # Stirnflächen
+            unten = sub.punkt(dq)
+            unten[:, 1] = ml.hoehe_quer(sub, dq) - dicke
+            obenp = unten + [0, dicke, 0]
+            aus = np.column_stack([vz * sub.nl[:-1, 0], np.zeros(k - 1), vz * sub.nl[:-1, 1]])
+            netz.streifen(unten, obenp, np.column_stack([np.zeros(k), v[:, 0]]),
+                          np.column_stack([np.full(k, dicke / tl), v[:, 0]]), o, aus, ohne_grund=True)
 
 
 #: Querprofil des Randsteins (Anteile der Randsteinbreite) und Höhenfaktoren: Kante 0, nach 20 % volle Profilhöhe,
@@ -478,6 +542,9 @@ def npz_schreiben(pfad, netz, achsen, codes):
     np.savez_compressed(pfad, vertices=v.astype(np.float32), normalen=n.astype(np.float32),
                         uv=netz["uv"].astype(np.float32), dreiecke=f.astype(np.uint32),
                         oberflaeche=netz["oberflaeche"].astype(np.uint8),
+                        # Kennzeichen je Dreieck: Bit 0 unsichtbar (I8-15), Bit 1 nicht Rand der Grundfläche (Brücken B3)
+                        unsichtbar=(np.asarray(netz.get("unsichtbar", np.zeros(len(f), bool)), np.uint8)
+                                    | (np.asarray(netz.get("ohne_grund", np.zeros(len(f), bool)), np.uint8) << 1)),
                         oberflaechen_namen=np.array(OBERFLAECHEN),
                         oberflaechen_codes=np.array([codes.get(o, {}).get("code") or "" for o in OBERFLAECHEN]))
 

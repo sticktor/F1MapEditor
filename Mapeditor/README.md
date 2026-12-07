@@ -83,7 +83,11 @@ sofort ohne Neustart; Projekt, Rückgängig-Verlauf, Vorschau und Kartenausschni
 
 - Neues Projekt beginnt als offene Kontrollpunktlinie. Im Punktmodus klicken oder über
   „Einfügen“ Punkte anlegen. Mindestens vier Punkte, anschließend „Runde schließen“.
-- Karte: Mausrad zum Zoom, mittlere Maus oder Leertaste+Ziehen zum Verschieben. Punkte
+- Karte: Mausrad oder Zoomleiste (− / Einpassen / +, unten links) zum Zoom, rechte oder mittlere Maus oder
+  Leertaste+Ziehen zum Verschieben, Rechtsklick ohne Ziehen öffnet ein Kontextmenü mit den Befehlen für die
+  Stelle (Punkt, Linie, Zone, Kamera, Kurve, Umgebungsobjekt; seit 2.12.2026). Werkzeuge auch im Menü *Karte*,
+  ihre Tasten (V, P, U, B, N, K) wirken im ganzen Fenster, außer ein Textfeld, eine Liste oder Tabelle hat die
+  Tastatur. Punkte
   anklicken/ziehen; Doppelklick fügt nach der nächsten Eingabekante ein. Objektliste als
   gleichwertiger Auswahlweg. Bei Segmenten die Linie oder einen Endgriff wählen: Ende einer
   Geraden ziehen ändert die Länge, Bogenende ziehen ändert Radius/Winkel und gegebenenfalls
@@ -102,6 +106,7 @@ sofort ohne Neustart; Projekt, Rückgängig-Verlauf, Vorschau und Kartenausschni
   Ist die Vorlage größer als die Spielwelt (z. B. Monza, Spa), fragt der Editor, ob sie gleichmäßig
   verkleinert werden soll (Breiten und Höhen bleiben); bei „Nein“ meldet die Prüfung `LAGE_AUSSERHALB_AO`.
   Bekannte Grenzen: Suzuka ist eine Acht mit Brücke (die Fahrbahnränder schneiden sich → nicht baubar),
+  Monaco nur als Verlauf (in Silverstone gebaut), nicht als Grundpaket angeboten (keine freie Fläche, Hilfe *Why not Monaco?*),
   enge Haarnadeln mit großer Originalbreite (Bahrain) falten die Ränder; dort Breite oder Punkte anpassen.
 - **Vorschlag erzeugen (Projekt → Vorschlag erzeugen …):** Zufallsstrecke als neuer, ungespeicherter Entwurf.
   Eingaben: Seed (mit „Würfeln“), Länge 4000–6000 m, Kurvenzahl (Richtwert; die gezählte Zahl steht in
@@ -214,8 +219,14 @@ sofort ohne Neustart; Projekt, Rückgängig-Verlauf, Vorschau und Kartenausschni
 - **Bauname** wird fortlaufend vorgeschlagen (letzter nummerierter Bau + 1, z. B. `testedit11`); die Zeile darunter
   zeigt Bedarf (etwa 4 GB) und freien Platz je Datenträger. Die Vorabprüfung nutzt das Ergebnis des letzten
   Fahrlinienlaufs/Prüfens, wenn sich Definition, Basis und Versatz nicht geändert haben.
-- **Was ist neu?** und **Erweiterte Bauoptionen** (Streckencode, Streckenname, PVS-Variante) im Baudialog; der Dialog
-  ist nicht modal – während des Baus kann weitergearbeitet werden (der Bau nutzt den gespeicherten Schnappschuss).
+- **Was ist neu?** und **Erweiterte Bauoptionen** (Sichtbarkeit/PVS, gemeinsames Grundpaket, KI- und Renndaten) im
+  Baudialog; der Dialog ist nicht modal – während des Baus kann weitergearbeitet werden (der Bau nutzt den
+  gespeicherten Schnappschuss). Unten steht ein Hauptknopf je Zustand (vor dem Bau *Prüfen und bauen*, danach
+  *Installieren und starten*), alles andere unter *Mehr*.
+- **Aussehen und Name** (Eigenschaften, seit 2.12.2026; im Arbeitsbereich *Umgebung* vorgewählt): Streckenname im
+  Spiel, Flagge, Fahrbahn und Reifenspuren einer Spielstrecke, eigene Boden- und Umlandkarten mit Landschaft und
+  Farbton. Gespeichert im Projekt (`projekt.json` → `bauen`), jede Änderung mit Rückgängig; der Baudialog zeigt nur
+  eine Zusammenfassung mit Link *ändern …* (`src/mapeditor/aussehen_ui.py`).
 - **Aufräumen …** (Baudialog, Menü Werkzeuge): Bauten und Pakete mit Datum, Größe, Bau- und Spieltest-Status;
   vorausgewählt ist alles außer dem jüngsten Bau, dem jüngsten mit Spieltest „ok“ und dem zuletzt übertragenen.
   Gelöscht wird nach Bestätigung nur direkt in den beiden Ordnern; das Protokoll markiert die Einträge.

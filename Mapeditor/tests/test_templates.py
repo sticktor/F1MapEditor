@@ -177,13 +177,15 @@ def test_journey_new_from_tum_template(editor, tmp_path, monkeypatch):
     assert not errors, errors
     assert seen["values"]["spacing"] == 25 and seen["values"]["kind"] == "tum"
     project = w.document.project
-    assert project.raw["name"] == "Vorlage Oval (TUM)" and project.folder is None
+    assert project.raw["name"] == "Oval (Vorlage)" and project.folder is None          # UX E14 (3.12.2026)
+    assert project.raw["ideallinie"]["randstein_nutzen"] == 0.5          # I8-6: KI nutzt den halben Randstein
     assert 120 < len(project.raw["mittellinie"]["punkte"]) < 200            # ausgedünnt auf ~25 m
     assert " *" in w.windowTitle() and not w.document.undo.isClean()
     assert w.document.revision >= 1
     settle(w)
     assert 3400 < w.preview["length"] < 3550 and not [i for i in w.preview["issues"] if i.get("schwere") == "fehler"]
-    assert "Vorlage: " in w.status_label.text() or "Vorlage:" in w.statusBar().currentMessage()
+    assert "Vorlage: " in w.status_label.text() or "Vorlage: " in (w.map.notice or ("",))[0]   # UX L20
+    assert w.statusBar().currentMessage() == ""
 
 
 def test_journey_template_edit_undo_and_save_roundtrip(editor, tmp_path, monkeypatch):
@@ -229,7 +231,7 @@ def test_journey_gpx_template(editor, tmp_path, monkeypatch):
     menu_action(w, "Neu aus Vorlage …").trigger()
     assert not errors, errors
     pts = w.document.project.raw["mittellinie"]["punkte"]
-    assert w.document.project.raw["name"] == "Vorlage Runde (GPX)" and len(pts) > 600
+    assert w.document.project.raw["name"] == "Runde (Vorlage)" and len(pts) > 600
     assert w.document.project.raw["fahrbahn"]["breite"] == 14.0
     settle(w)
     assert 3700 < w.preview["length"] < 3800
@@ -340,7 +342,7 @@ def test_journey_game_track_template_guesses_code_and_reads_only(editor, monkeyp
     menu_action(w, "Neu aus Vorlage …").trigger()
     assert not errors, errors
     raw = w.document.project.raw
-    assert raw["name"] == "Vorlage monza (Spiel)" and raw["editor_import"]["code"] == "monza"
+    assert raw["name"] == "monza (Vorlage)" and raw["editor_import"]["code"] == "monza"
     # Monza passt gedreht in Originalgröße (Ausbaustufe 3)
     assert raw["editor_import"]["massstab"] == 1.0 and raw["editor_import"]["drehung_grad"] > 0
     assert len(raw["mittellinie"]["punkte"]) > 100 and w.document.project.umgebung is None
@@ -362,7 +364,7 @@ def test_journey_game_track_from_list_with_race_logic_sides_and_scenery(editor, 
         dialog.track.setCurrentIndex(codes.index("suzuka"))
         assert "Brücke" in dialog.hint.text() and not dialog.path.isVisible()
         dialog.track.setCurrentIndex(codes.index("monza"))
-        assert "eigenen Gebrauch" in dialog.hint.text() and dialog.take_scenery.isChecked()
+        assert "eigenen Gebrauch" not in dialog.hint.text() and dialog.take_scenery.isChecked()   # T14 entfernt
         dialog.spacing.setValue(30)
         seen["values"] = dialog.values()
         ok(dialog)
@@ -373,7 +375,8 @@ def test_journey_game_track_from_list_with_race_logic_sides_and_scenery(editor, 
     assert v["code"] == "monza" and v["path"].endswith("monza_common.erp") and v["rennlogik"] and v["kulisse"]
     project = w.document.project
     raw, info = project.raw, project.raw["editor_import"]
-    assert raw["boxengasse"]["aktiv"] and raw["drs"]["zonen"] and raw["startaufstellung"]["anzahl"] == 22
+    # Platzzahl folgt seit UX A11 (2.12.2026) dem Raster des Baus, der Import speichert nur Pole-Seite und Abstände
+    assert raw["boxengasse"]["aktiv"] and raw["drs"]["zonen"] and "anzahl" not in raw["startaufstellung"]
     assert len(raw["seitenraum"]["abschnitte"]) >= 10
     assert project.umgebung and len(project.umgebung["objekte"]) == info["kulisse"]["objekte"] > 100
     text = w.status_label.text()
@@ -403,7 +406,10 @@ def test_journey_suggestion_is_reproducible_and_valid(editor, tmp_path):
     errors = drive(handler)
     menu_action(w, "Vorschlag erzeugen …").trigger()
     assert not errors, errors
-    assert seen["values"] == {"seed": 42, "length_m": 4500.0, "curves": 10, "min_radius_m": 35.0}
+    werte = dict(seen["values"])
+    grundpaket = werte.pop("grundpaket")       # hängt vom Rechner ab: eingerichteter Portimão-Träger oder Spiel
+    assert werte == {"seed": 42, "length_m": 4500.0, "curves": 10, "min_radius_m": 35.0}
+    assert grundpaket == "portimao" or grundpaket.startswith("spiel:")
     first = json.loads(json.dumps(w.document.project.raw))
     info = first["editor_import"]
     assert first["name"] == "Vorschlag 42" and info["seed"] == 42 and abs(info["laenge_m"] - 4500) < 100

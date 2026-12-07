@@ -151,7 +151,7 @@ class UpdateDialog(QDialog):
         layout.addWidget(_notiz_browser(notizen))
         self.herunterladbar = bool(info.get("zip_url")) and akt.installation() is not None
         hinweis = QLabel(tr("The download (about {mb} MB) replaces this installation. Your projects, settings and the "
-                            "carrier package are kept.", mb=max(1, round(info.get("zip_groesse", 0) / 1e6)))
+                            "base package are kept.", mb=max(1, round(info.get("zip_groesse", 0) / 1e6)))
                          if self.herunterladbar else
                          tr("This copy runs from the source code: get the new version from the release page."))
         hinweis.setWordWrap(True)

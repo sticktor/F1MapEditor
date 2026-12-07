@@ -40,6 +40,13 @@ HILFE_KAMERA = N_("Editor camera: left drag orbits around the point under the mo
                   "track, F focuses the selection or the car.")
 
 
+#: Hinweiszeile unten in der 3D-Ansicht (UX K8, 2.12.2026): die Steuerung stand nur im Tooltip der Kamerawahl
+HINWEIS_EDITOR = N_("Left drag: orbit · right drag + W A S D: fly · middle drag: pan · wheel: zoom · double-click: "
+                    "fly there · Home: whole track · F: focus · Tab: edit")
+HINWEIS_BEARBEITEN = N_("Edit: click selects · drag moves · R / Shift+R: rotate · Del: delete · Tab: back to the camera")
+HINWEIS_FAHRT = N_("Space: play / pause · slider: position on the lap · drag with the mouse to move freely")
+
+
 def _datei_kennung(pfad):
     """``Pfad|Zeitstempel|Größe`` einer Datei oder None, wenn sie fehlt."""
     try:
@@ -70,6 +77,7 @@ TEMPO = (0.25, 0.5, 1.0, 2.0, 4.0)
 EBENEN = (("umgebung", N_("Environment objects")), ("baeume", N_("Trees and plants")),
           ("ideallinie", N_("Racing line (speed)")), ("drs", N_("DRS zones")), ("bremstafeln", N_("Braking boards")),
           ("startplaetze", N_("Grid slots")), ("sektoren", N_("Sector lines")), ("bereich", N_("Track area")),
+          ("barrieren", N_("Barrier models")),
           ("berge", N_("Mountains")), ("aussen", N_("Outer terrain (game look)")),
           ("welt", N_("Pit buildings and boards (game look)")))
 #: Plätze für echte Modelle in der Szene (Spielmodelle je Modelltyp, eigene Modelle je Objekt)
@@ -161,13 +169,16 @@ def szene_qml(texturen: dict) -> str:
     farbe_mat = "PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.95; cullMode: Material.NoCulling }"
     unbeleuchtet = ("PrincipledMaterial { vertexColorsEnabled: true; lighting: PrincipledMaterial.NoLighting; "
                     "alphaMode: PrincipledMaterial.Blend; cullMode: Material.NoCulling }")
+    # Barrierenreihen (I8-15): beleuchtet, aber mit Alpha (Fangzaun durchscheinend)
+    durchscheinend = ("PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.7; alphaMode: PrincipledMaterial.Blend; "
+                      "cullMode: Material.NoCulling }")
     ebenen = "\n".join('    Model { objectName: "e_%s"; materials: %s }' % (n, unbeleuchtet if n in ("ideallinie", "drs", "bereich", "startplaetze")
-                                                                          else farbe_mat)
-                       for n in ("ideallinie", "drs", "bremstafeln", "startplaetze", "sektoren", "bereich"))
+                                                                          else durchscheinend if n == "barrieren" else farbe_mat)
+                       for n in ("ideallinie", "drs", "bremstafeln", "startplaetze", "sektoren", "bereich", "barrieren"))
     # Spielmodelle (27.11.2026): je Teil (Modell × Material) ein Netz im Modellraum, Lagen als Instanztabelle
     # (FileInstancing, XML im Zwischenspeicher); Blätter mit Alpha-Maske (``maske``/``schwelle`` setzt Python)
     spiel = "\n".join('    Model { id: s_%d; objectName: "s_%d"; visible: false; pickable: true; property bool maske: false; '
-                      'property real schwelle: 0.5; instancing: FileInstancing { objectName: "si_%d" } '
+                      'property real schwelle: 0.5; instancing: FileInstancing { objectName: "si_%d"; source: "@LEER@" } '
                       'materials: PrincipledMaterial { objectName: "sm_%d"; baseColorMap: Texture { objectName: "st_%d"; '
                       'flipV: true; generateMipmaps: true; mipFilter: Texture.Linear } roughness: 0.8; '
                       'cullMode: Material.NoCulling; alphaMode: s_%d.maske ? PrincipledMaterial.Mask : '
@@ -177,6 +188,14 @@ def szene_qml(texturen: dict) -> str:
                       'depthDrawMode: s_%d.maske ? Material.OpaquePrePassDepthDraw : Material.OpaqueOnlyDepthDraw; '
                       'specularAmount: s_%d.maske ? 0.1 : 0.5 } }'
                       % (i, i, i, i, i, i, i, i, i) for i in range(SPIEL_PLAETZE))
+    # UX X2 (3.12.2026): leere Plätze mit einer gültigen, unsichtbaren Tabelle – sonst 128 Warnungen „could not load
+    # QUrl("")“ beim Laden der Spielgrafik
+    leer = ansicht3d.cache_ordner() / "instanzen" / "leer.xml"
+    leer.parent.mkdir(parents=True, exist_ok=True)
+    if not leer.exists():
+        leer.write_text('<?xml version="1.0" encoding="UTF-8" ?>\n<InstanceTable>\n  <Instance position="0 -10000 0" '
+                        'scale="0 0 0" eulerRotation="0 0 0"/>\n</InstanceTable>\n', encoding="utf-8")
+    spiel = spiel.replace("@LEER@", QUrl.fromLocalFile(str(leer)).toString())
     eigene = "\n".join('    RuntimeLoader { objectName: "u_%d"; visible: false }' % i for i in range(EIGENE_PLAETZE))
     return """
 import QtQuick
@@ -336,9 +355,17 @@ class Ansicht3D(QMainWindow):
         self.fehler = [e.toString() for e in self.view.errors()]
         self.setCentralWidget(self.view)
         self.ladeanzeige = Ladeanzeige(self.view)
+        self.hinweis = QLabel(self.view)                     # Bedienhinweis unten (UX K8), folgt „Hint labels“
+        self.hinweis.setObjectName("hinweis3d")
+        self.hinweis.setStyleSheet("#hinweis3d { background: rgba(16, 24, 32, 205); color: #F1F5F9; "
+                                   "border: 1px solid rgba(255, 255, 255, 40); border-radius: 6px; padding: 4px 10px; }")
+        self.hinweis.setWordWrap(True)
+        self.hinweis.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._hinweis_an = bool(getattr(getattr(haupt, "map", None), "show_hints", True))
         self._echte_warten = False
         self.wurzel = self.view.rootObject()
         self._werkzeugleiste()
+        self._hinweis_text()
         self.status = QLabel()
         self.statusBar().addWidget(self.status, 1)
         self.takt = QTimer(self)
@@ -417,10 +444,10 @@ class Ansicht3D(QMainWindow):
         self.spielgrafik_knopf.setCheckable(True)
         self.spielgrafik_knopf.setChecked(self.spielgrafik)
         self.spielgrafik_knopf.setToolTip(tr("Shows the track as in the game: real surfaces (asphalt or the chosen track "
-                                             "surface, kerbs, grass, gravel), the outer terrain of the carrier with its "
+                                             "surface, kerbs, grass, gravel), the outer terrain of the base package with its "
                                              "pit buildings, garages and braking boards, and the game's models for your "
                                              "environment objects including trees, plus your own models. Only read from "
-                                             "the carrier package and the F1 25 folder into a local cache (the first "
+                                             "the base package and the F1 25 folder into a local cache (the first "
                                              "time about 15 seconds)."))
         self.spielgrafik_knopf.toggled.connect(self.spielgrafik_setzen)
         leiste.addAction(self.spielgrafik_knopf)
@@ -606,6 +633,7 @@ class Ansicht3D(QMainWindow):
                 nach_modell.setdefault(o["modell"], []).append(o)
         platz = 0
         self._platz_teil = {}
+        self._blatt_plaetze = {}
         for modell, liste in sorted(nach_modell.items()):
             daten = self.spielmodelle[modell]
             teile = daten.get("teile") or [{"npz": daten.get("npz"), "png": daten.get("png"), "maske": None}]
@@ -626,7 +654,15 @@ class Ansicht3D(QMainWindow):
                 m = self._obj("s_%d" % platz)
                 if m is not None:
                     m.setProperty("maske", teil.get("maske") is not None)
-                    m.setProperty("schwelle", float(teil.get("maske") or 0.5))
+                    # UX K12: mit Mipmaps sinkt das Alpha der Blätter in der Ferne unter die Schwelle, Bäume wurden zu
+                    # Strichen; 0,6 × Materialwert hält das Laub bis etwa Stufe 7, ``_blatt_schwellen`` senkt die
+                    # Schwelle, wenn alle Bäume des Modells weiter weg sind (docs/3d_baeume.md, „Laub aus der Ferne“)
+                    m.setProperty("schwelle", ansicht3d.masken_schwelle(teil.get("maske")))
+                    if teil.get("maske") is not None:
+                        self._blatt_plaetze[platz] = {
+                            "wert": float(teil["maske"]), "stufen": self._masken_stufen(teil.get("png"), teil["maske"]),
+                            "dichte": self._texel_dichte(teil, netz), "lagen": self._lagen(liste),
+                            "gesetzt": ansicht3d.masken_schwelle(teil["maske"])}
                     m.setProperty("visible", True)
                 platz += 1
             gezeigt.update(o["id"] for o in liste)
@@ -634,7 +670,60 @@ class Ansicht3D(QMainWindow):
             m = self._obj("s_%d" % i)
             if m is not None:
                 m.setProperty("visible", False)
+        self._blatt_schwellen()
         return gezeigt
+
+    def _lagen(self, objekte):
+        """Standorte (x, Bodenhöhe, z) von Objekten als Feld, für die Entfernung zur Kamera."""
+        boden = self.boden_hoehe
+        return np.array([[float(o["x"]), float(boden(o["x"], o["z"])) if boden is not None else 0.0, float(o["z"])]
+                         for o in objekte], dtype=np.float64).reshape(-1, 3)
+
+    def _texel_dichte(self, teil, netz):
+        """Texel je Meter der Blatttextur auf dem Netz (einmal je Teil)."""
+        cache = self.__dict__.setdefault("_texel_dichte_cache", {})
+        if teil.get("npz") not in cache:
+            groesse = None
+            try:
+                from PIL import Image
+                with Image.open(teil["png"]) as bild:
+                    groesse = bild.size
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                pass
+            cache[teil.get("npz")] = ansicht3d.texel_dichte(netz, *groesse) if groesse else None
+        return cache[teil.get("npz")]
+
+    def _masken_stufen(self, png, wert):
+        """Schwellen je Mipmap-Stufe einer Blatttextur, einmal je Datei berechnet."""
+        cache = self.__dict__.setdefault("_masken_stufen_cache", {})
+        if (png, wert) not in cache:
+            cache[(png, wert)] = ansicht3d.masken_stufen(png, wert)
+        return cache[(png, wert)]
+
+    def _blatt_schwellen(self):
+        """UX K12 (3.12.2026): Alpha-Schwelle je Blattmaterial nach der Mipmap-Stufe, auf der die nächsten 10 % seiner
+        Bäume erscheinen (Kamera, Bildhöhe, Texeldichte); nie über 0,6 × Material. Nah und mittel bleibt alles wie
+        bisher, in der Übersicht behalten auch ferne Bäume ihr Laub (vorher Striche). Gewöhnliches Material: Schatten
+        und Tiefen-Vorpass wie bisher."""
+        plaetze = getattr(self, "_blatt_plaetze", None)
+        cam = self._obj("cam") if plaetze else None
+        if cam is None:
+            return
+        p = cam.property("position")
+        kamera = np.array([p.x(), p.y(), p.z()], dtype=np.float64)
+        # Geräte-Pixel: mit Windows-Skalierung rendert Qt entsprechend mehr Bildpunkte (feinere Mipmap-Stufe)
+        hoehe = self.view.height() * self.view.devicePixelRatioF() if hasattr(self, "view") else 0
+        for platz, info in plaetze.items():
+            if not len(info["lagen"]):
+                continue
+            nah = float(np.percentile(np.linalg.norm(info["lagen"] - kamera, axis=1), 10))
+            wert = ansicht3d.fern_schwelle(info["stufen"], ansicht3d.mipmap_stufe(info["dichte"], nah, hoehe),
+                                           info["wert"])
+            if abs(wert - info["gesetzt"]) > 0.004:
+                info["gesetzt"] = wert
+                m = self._obj("s_%d" % platz)
+                if m is not None:
+                    m.setProperty("schwelle", wert)
 
     def _teil_netz(self, npz):
         """Netz eines Modellteils (Modellraum), einmal geladen."""
@@ -770,7 +859,7 @@ class Ansicht3D(QMainWindow):
         except ValueError as fehler:
             return None, str(fehler)
         if not traeger or not Path(traeger).is_file():
-            return None, tr("no carrier package (Build → carrier package)")
+            return None, tr("no base package (Build → base package)")
         welt = ansicht3d.welt_datei(self.szene_pfad)
         return {"task": "spielassets_3d", "toolkit": str(toolkit), "traeger": str(traeger), "szene": str(self.szene_pfad),
                 "welt": str(welt) if welt.exists() else None, "umgebung": doc.env,
@@ -801,7 +890,7 @@ class Ansicht3D(QMainWindow):
         if fertig is not None:
             self._assets_fertig(signatur, 0, json.dumps(fertig))
             return
-        self.status.setText(tr("Preparing the game look from the carrier package … (the first time about 15 "
+        self.status.setText(tr("Preparing the game look from the base package … (the first time about 15 "
                                "seconds)"))
         self.assets_job = ProcessJob(self)
         self.assets_job.done.connect(lambda code, text, s=signatur: self._assets_fertig(s, code, text))
@@ -823,7 +912,7 @@ class Ansicht3D(QMainWindow):
             self.assets, self.assets_anfrage = erg, signatur
             self._lochrand = (None, None)
             welt = erg.get("welt") or {}
-            self.status.setText(tr("Game look: real surfaces, outer terrain and {modelle} carrier models "
+            self.status.setText(tr("Game look: real surfaces, outer terrain and {modelle} base package models "
                                    "({instanzen} placed as in the build).", modelle=welt.get("modelle", 0),
                                    instanzen=welt.get("instanzen", 0)))
             if self.spielgrafik:
@@ -848,7 +937,7 @@ class Ansicht3D(QMainWindow):
             return
         if self.assets_job is not None:
             anz.zeigen(tr("Preparing the game look …"),
-                       tr("Textures, outer terrain and pit buildings from the carrier package (the first time about "
+                       tr("Textures, outer terrain and pit buildings from the base package (the first time about "
                           "15 seconds)."))
         elif self.modell_job is not None or self._echte_warten:
             anz.zeigen(tr("Loading real models …"), self.status.text())
@@ -1057,6 +1146,41 @@ class Ansicht3D(QMainWindow):
             self.view.setFocus()
             self.status.setText(tr(HILFE_KAMERA))
         self._kamera_folgen()
+        self._hinweis_text()
+
+    # ------------------------------------------------------------------ Hinweiszeile (UX K8)
+    def _hinweis_text(self):
+        """Text passend zu Kamera und Bearbeiten; die Zeile steht unten in der Mitte über der Ansicht."""
+        if not hasattr(self, "hinweis"):
+            return
+        if getattr(self, "bearbeiten", None) is not None and self.bearbeiten.isChecked():
+            text = tr(HINWEIS_BEARBEITEN)
+        elif self.kamera_art == "frei":
+            text = tr(HINWEIS_EDITOR)
+        else:
+            text = tr(HINWEIS_FAHRT)
+        self.hinweis.setText(text)
+        self.hinweis.setVisible(self._hinweis_an)
+        self._hinweis_lage()
+
+    def _hinweis_lage(self):
+        if not hasattr(self, "hinweis"):
+            return
+        breite = max(160, min(self.view.width() - 24, 900))
+        # UX K11 (3.12.2026): adjustSize() eines umbrechenden QLabel wählte eine schmale Breite (sieben Zeilen zu je drei
+        # Wörtern mitten im Bild); jetzt so breit wie der Text, höchstens ``breite``, die Höhe folgt daraus
+        rand = 22
+        text_breite = self.hinweis.fontMetrics().horizontalAdvance(self.hinweis.text()) + rand
+        self.hinweis.setFixedWidth(min(text_breite, breite))
+        self.hinweis.setFixedHeight(self.hinweis.heightForWidth(self.hinweis.width()))
+        self.hinweis.move(max(12, (self.view.width() - self.hinweis.width()) // 2),
+                          self.view.height() - self.hinweis.height() - 12)
+        self.hinweis.raise_()
+
+    def hinweis_zeigen(self, an):
+        """Ebene „Hint labels“ (Karte) schaltet auch die Hinweiszeile der 3D-Ansicht."""
+        self._hinweis_an = bool(an)
+        self._hinweis_text()
 
     def _editorkamera(self):
         """Vor jeder Maus- oder Tastenbewegung: Fahrkamera verlassen, Abspielen anhalten."""
@@ -1096,6 +1220,7 @@ class Ansicht3D(QMainWindow):
         self._nahgrenze(cam, self.kam.pos)
         cam.setProperty("eulerRotation", QVector3D(*map(float, self.kam.euler())))
         self._karte_melden(self.kam.pos, self.kam.ziel())
+        self._blatt_schwellen()
 
     def _nahgrenze(self, cam, pos):
         """Nahe Schnittebene mit der Höhe über dem Boden wachsen lassen (2 %, 0,3–10 m): sonst reicht die
@@ -1112,6 +1237,7 @@ class Ansicht3D(QMainWindow):
         self._nahgrenze(cam, pos)
         cam.lookAt(QVector3D(*map(float, ziel)))
         self._karte_melden(pos, ziel)
+        self._blatt_schwellen()
 
     def _kamera_folgen(self):
         if self.szene is None or self.kamera_art == "frei":
@@ -1192,6 +1318,9 @@ class Ansicht3D(QMainWindow):
                 return True
             if typ == QEvent.FocusOut:
                 self._tasten.clear()
+            if typ == QEvent.Resize:
+                self._hinweis_lage()
+                self._blatt_schwellen()              # UX K12: Mipmap-Stufe hängt an der Bildhöhe
             if typ in (QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick,
                        QEvent.Wheel):
                 self._maus_ereignis(typ, ev)
@@ -1297,6 +1426,7 @@ class Ansicht3D(QMainWindow):
 
     # ------------------------------------------------------------------ Stufe 4: Bearbeiten
     def _bearbeiten(self, an):
+        self._hinweis_text()
         if not an:
             self.auswahl = None
             self._auswahl_zeigen()

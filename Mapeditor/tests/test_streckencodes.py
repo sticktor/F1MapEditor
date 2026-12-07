@@ -136,24 +136,26 @@ def test_dialog_ziel_swofty(window, tmp_path):
     dialog.target.setCurrentIndex(dialog.target.findData("swofty"))
     assert dialog.options()["ziel"] == "swofty" and dialog.code.isHidden() and "Addon" in dialog.code_info.text()
     assert not dialog.shared_carrier.isHidden() and dialog.options()["traeger_teilen"]
-    assert dialog.main_form.getWidgetPosition(dialog.track_name)[0] >= 0 and not dialog.track_name.isHidden()
-    assert dialog.advanced_form.getWidgetPosition(dialog.track_name)[0] < 0
-    assert dialog.install_button.isHidden() and not dialog.diagnosis_button.isHidden()   # noch kein Addon gebaut
+    assert "Installieren und starten" in dialog.code_info.text()       # UX B7: Anleitung passt zu den Knöpfen
+    more = dialog.more_actions                                          # UX B3: Nebenaktionen im Menü „Mehr“
+    assert not more["install"].isVisible() and more["diagnosis"].isVisible()   # noch kein Addon gebaut
     dialog.inject_record = {"paket": "x.zip"}
     dialog.set_inject_target({"paket": "x.zip", "optionen": {"ziel": "swofty"}})
     assert dialog.inject_record is None and not dialog.inject_button.isEnabled()
     assert dialog.install_button.isEnabled() and dialog.play_button.isEnabled()
-    assert not dialog.install_button.isHidden() and not dialog.play_button.isHidden() and dialog.inject_button.isHidden()
-    assert dialog.cancel_button.isHidden() and dialog.explorer_button.isHidden() and dialog.report_button.isHidden()
+    # vor dem Bau ist „Prüfen und bauen“ der Hauptknopf; Installieren steht unter „Mehr“
+    assert not dialog.start_button.isHidden() and dialog.start_button.property("primary")
+    assert dialog.play_button.isHidden() and more["play"].isVisible() and more["install"].isVisible()
+    assert dialog.inject_button.isHidden() and not more["inject"].isVisible()
+    assert dialog.cancel_button.isHidden() and not more["explorer"].isVisible() and not more["report"].isVisible()
+    assert dialog.explorer_button.isHidden() and dialog.install_button.isHidden()      # nur über das Menü
     dialog._launcher_report("[loader] [crash] armed\n[info] game exited with code -1 after 49.0s (crash)\n[crash] reason       unhandled ACCESS_VIOLATION")
     assert "Absturz in" in dialog.phase.text() and "crash" in dialog.result_text.toPlainText()
     dialog._launcher_report("[loader] [crash] armed\n[info] game exited with code 0 after 113.1s (quit)\n[crash] reason       TerminateProcess(0 = 0x0)")
     assert "kein Absturz" in dialog.phase.text()
     dialog.target.setCurrentIndex(dialog.target.findData("ego"))
     assert not dialog.code.isHidden()
-    assert dialog.install_button.isHidden() and dialog.diagnosis_button.isHidden() and dialog.shared_carrier.isHidden()
-    assert dialog.advanced_form.getWidgetPosition(dialog.track_name)[0] == 0
-    assert dialog.main_form.getWidgetPosition(dialog.track_name)[0] < 0
+    assert not more["install"].isVisible() and not more["diagnosis"].isVisible() and dialog.shared_carrier.isHidden()
     dialog.close()
 
 
@@ -227,15 +229,19 @@ def test_flagge_option_und_dialog(window, tmp_path):
         with pytest.raises(ValueError):
             build_command(root, root, tmp_path / "b", tmp_path / "p", "f3", options={"flagge": str(falsch)})
     dialog = BuildDialog(window)
-    assert dialog.options()["flagge"] == "" and not dialog.flag_clear.isEnabled()
-    assert dialog.flag_preview.pixmap().isNull()
-    dialog.set_flag(str(bild))
-    assert dialog.options()["flagge"] == str(bild) and dialog.flag_clear.isEnabled()
-    assert not dialog.flag_preview.pixmap().isNull() and "flagge.png" in dialog.flag_text.full
-    dialog.set_flag(str(tmp_path / "fehlt.png"))
-    assert dialog.flag_preview.pixmap().isNull() and "fehlt.png" in dialog.flag_text.full
-    dialog.flag_clear.click()
-    assert dialog.options()["flagge"] == "" and dialog.flag_file() is None
+    look = window.look_panel                   # Flagge seit 2.12.2026 in „Aussehen und Name“ (UX A7)
+    look.load()
+    assert dialog.options()["flagge"] == "" and not look.flag_clear.isEnabled()
+    assert look.flag_preview.pixmap().isNull() and "eigene Flagge" not in dialog.look_summary.text()
+    look.set_flag(str(bild), store=True)
+    assert dialog.options()["flagge"] == str(bild) and look.flag_clear.isEnabled()
+    assert not look.flag_preview.pixmap().isNull() and "flagge.png" in look.flag_text.text()
+    assert "eigene Flagge" in dialog.look_summary.text()                  # Zusammenfassung folgt dem Projekt
+    look.set_flag(str(tmp_path / "fehlt.png"))
+    assert look.flag_preview.pixmap().isNull() and "fehlt.png" in look.flag_text.text()
+    look.flag_clear.click()
+    assert dialog.options()["flagge"] == "" and look.flag_file() is None
+    dialog.close()
 
 
 

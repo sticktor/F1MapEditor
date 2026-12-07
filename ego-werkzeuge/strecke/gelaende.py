@@ -70,28 +70,8 @@ def _punkt_in_dreiecken(pkt: np.ndarray, T2: np.ndarray, zelle: float = 8.0) -> 
     return erg
 
 
-def streckenrand(pos: np.ndarray, tri: np.ndarray, raster: float = 0.001, versatz: float = 0.05):
-    """Äußerste Ränder der Strecke: Randkanten des (1 mm) verschweißten Netzes, deren eine Seite
-    in der Draufsicht von keinem Streckendreieck überdeckt ist.
-
-    Rückgabe: P (k, 3) Positionen (je verschweißtem Vertex die Position eines Originalvertex),
-    schleifen (Liste von Indexfolgen in P, geschlossen), info.
-    """
-    pos = np.asarray(pos, np.float64)
-    tri = np.asarray(tri, np.int64)
-    key = np.round(pos / raster).astype(np.int64)
-    _, erst, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    inv = inv.ravel()
-    P = pos[erst]
-    tt = inv[tri]
-    tt = tt[(tt[:, 0] != tt[:, 1]) & (tt[:, 1] != tt[:, 2]) & (tt[:, 0] != tt[:, 2])]
-    e = np.sort(np.concatenate([tt[:, [0, 1]], tt[:, [1, 2]], tt[:, [2, 0]]]), axis=1)
-    u, cnt = np.unique(e, axis=0, return_counts=True)
-    rand = u[cnt == 1]
-    # Überdeckung in der Draufsicht: nur nicht senkrechte Dreiecke
-    fn = np.cross(P[tt[:, 1]] - P[tt[:, 0]], P[tt[:, 2]] - P[tt[:, 0]])
-    flach = np.abs(fn[:, 1]) > 1e-6
-    T2 = P[tt[flach]][:, :, (0, 2)]
+def _aussenkanten(P, rand, T2, versatz):
+    """Randkanten, deren eine Seite in der Draufsicht frei ist (die andere von Streckendreiecken überdeckt)."""
     a2, b2 = P[rand[:, 0]][:, (0, 2)], P[rand[:, 1]][:, (0, 2)]
     d = b2 - a2
     lang = np.linalg.norm(d, axis=1)
@@ -101,9 +81,11 @@ def streckenrand(pos: np.ndarray, tri: np.ndarray, raster: float = 0.001, versat
     mitte = 0.5 * (a2 + b2)
     links = _punkt_in_dreiecken(mitte + versatz * nrm, T2)
     rechts = _punkt_in_dreiecken(mitte - versatz * nrm, T2)
-    aussen = ok & (links != rechts)
-    kanten = rand[aussen]
-    # Schleifen zusammensetzen (Grad 2 je Vertex verlangt)
+    return rand[ok & (links != rechts)]
+
+
+def _schleifen(P, kanten):
+    """Geschlossene Schleifen aus Kanten (Grad 2 je Vertex verlangt)."""
     nb: Dict[int, List[int]] = {}
     for a, b in kanten.tolist():
         nb.setdefault(a, []).append(b)
@@ -130,8 +112,105 @@ def streckenrand(pos: np.ndarray, tri: np.ndarray, raster: float = 0.001, versat
             vor, cur = cur, n
         if len(sch) >= 3:
             schleifen.append(np.array(sch, np.int64))
+    return schleifen
+
+
+def _kanten_teilen(P, kanten, zelle=4.0, eps=1e-9):
+    """Teilt Kanten (k, 2) an ihren Schnittpunkten in der Draufsicht (Brücken, B3: die Außenränder von oberer und
+    unterer Strecke kreuzen sich an den Ecken der Brückenzone). Der neue Punkt bekommt die größere der beiden Höhen
+    (die untere Widerlagerwand reicht dort bis zur oberen Fahrbahn). Rückgabe (P_neu, kanten_neu, anzahl)."""
+    A, B = P[kanten[:, 0]][:, (0, 2)], P[kanten[:, 1]][:, (0, 2)]
+    lo = np.floor(np.minimum(A, B) / zelle).astype(np.int64)
+    hi = np.floor(np.maximum(A, B) / zelle).astype(np.int64)
+    zellen, ids = [], []
+    for di in range(int((hi[:, 0] - lo[:, 0]).max(initial=0)) + 1):
+        for dj in range(int((hi[:, 1] - lo[:, 1]).max(initial=0)) + 1):
+            m = np.flatnonzero((lo[:, 0] + di <= hi[:, 0]) & (lo[:, 1] + dj <= hi[:, 1]))
+            zellen.append((lo[m, 0] + di) * 1000003 + lo[m, 1] + dj)
+            ids.append(m)
+    zellen, ids = np.concatenate(zellen), np.concatenate(ids)
+    o = np.argsort(zellen, kind='stable')
+    zellen, ids = zellen[o], ids[o]
+    paare = set()
+    for g in np.split(ids, np.flatnonzero(np.diff(zellen)) + 1):
+        if len(g) > 1:
+            for x in range(len(g)):
+                for y in range(x + 1, len(g)):
+                    paare.add((min(g[x], g[y]), max(g[x], g[y])))
+    schnitte = {}
+    neu = []
+    for i, j in sorted(paare):
+        if len({*kanten[i].tolist(), *kanten[j].tolist()}) < 4:
+            continue
+        r, q = B[i] - A[i], B[j] - A[j]
+        den = r[0] * q[1] - r[1] * q[0]
+        if abs(den) < 1e-12:
+            continue
+        w = A[j] - A[i]
+        tt = (w[0] * q[1] - w[1] * q[0]) / den
+        uu = (w[0] * r[1] - w[1] * r[0]) / den
+        if eps < tt < 1 - eps and eps < uu < 1 - eps:
+            yi = P[kanten[i, 0], 1] + tt * (P[kanten[i, 1], 1] - P[kanten[i, 0], 1])
+            yj = P[kanten[j, 0], 1] + uu * (P[kanten[j, 1], 1] - P[kanten[j, 0], 1])
+            xz = A[i] + tt * r
+            k = len(P) + len(neu)
+            neu.append([xz[0], max(yi, yj), xz[1]])
+            schnitte.setdefault(i, []).append((tt, k))
+            schnitte.setdefault(j, []).append((uu, k))
+    if not neu:
+        return P, kanten, 0
+    P = np.vstack([P, np.asarray(neu, np.float64)])
+    erg = [kanten[i] for i in range(len(kanten)) if i not in schnitte]
+    for i, liste in schnitte.items():
+        folge = [int(kanten[i, 0])] + [k for _, k in sorted(liste)] + [int(kanten[i, 1])]
+        erg += [[a, b] for a, b in zip(folge[:-1], folge[1:])]
+    return P, np.asarray(erg, np.int64), len(neu)
+
+
+def streckenrand(pos: np.ndarray, tri: np.ndarray, raster: float = 0.001, versatz: float = 0.05,
+                 kanten_teilen: bool = False):
+    """Äußerste Ränder der Strecke: Randkanten des (1 mm) verschweißten Netzes, deren eine Seite
+    in der Draufsicht von keinem Streckendreieck überdeckt ist.
+
+    Kreuzt sich die Strecke (Brücke, ``strecke/kreuzung.py``), schneiden sich die Außenränder beider Ebenen an den
+    Ecken der Brückenzone; gehen die Schleifen deshalb nicht auf und ist ``kanten_teilen`` gesetzt, werden alle
+    Randkanten an ihren Schnittpunkten geteilt und neu eingeordnet (``_kanten_teilen``). Ohne die Option bleibt ein
+    mehrdeutiger Rand ein Fehler (überlappende Teile auf gleicher Höhe).
+
+    Rückgabe: P (k, 3) Positionen (je verschweißtem Vertex die Position eines Originalvertex),
+    schleifen (Liste von Indexfolgen in P, geschlossen), info.
+    """
+    pos = np.asarray(pos, np.float64)
+    tri = np.asarray(tri, np.int64)
+    key = np.round(pos / raster).astype(np.int64)
+    _, erst, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    inv = inv.ravel()
+    P = pos[erst]
+    tt = inv[tri]
+    tt = tt[(tt[:, 0] != tt[:, 1]) & (tt[:, 1] != tt[:, 2]) & (tt[:, 0] != tt[:, 2])]
+    e = np.sort(np.concatenate([tt[:, [0, 1]], tt[:, [1, 2]], tt[:, [2, 0]]]), axis=1)
+    u, cnt = np.unique(e, axis=0, return_counts=True)
+    rand = u[cnt == 1]
+    # Überdeckung in der Draufsicht: nur nicht senkrechte Dreiecke
+    fn = np.cross(P[tt[:, 1]] - P[tt[:, 0]], P[tt[:, 2]] - P[tt[:, 0]])
+    flach = np.abs(fn[:, 1]) > 1e-6
+    T2 = P[tt[flach]][:, :, (0, 2)]
+    kanten = _aussenkanten(P, rand, T2, versatz)
+    geteilt = 0
+    try:
+        schleifen = _schleifen(P, kanten)
+    except GelaendeFehler:
+        if not kanten_teilen:
+            raise
+        P, rand_t, geteilt = _kanten_teilen(P, rand)
+        if not geteilt:
+            raise
+        kanten = _aussenkanten(P, rand_t, T2, versatz)
+        schleifen = _schleifen(P, kanten)
     info = dict(randkanten=int(len(rand)), aussenkanten=int(len(kanten)), schleifen=len(schleifen),
                 schleifen_punkte=[int(len(s)) for s in schleifen])
+    if geteilt:
+        info['schnittpunkte'] = int(geteilt)
     return P, schleifen, info
 
 
@@ -642,9 +721,10 @@ def _laplace_cg(pos, tri, fest, toleranz=1e-9, max_iter=20000):
 # ============================================================================ Hauptfunktion
 def adaptive_grundflaeche(pos: np.ndarray, tri: np.ndarray, loch: dict, *, h_min: float = 4.0,
                           h_max: float = 64.0, rand_h: float = 16.0, abstufung: float = 1.0,
-                          neigung_warnung: float = 45.0) -> dict:
+                          neigung_warnung: float = 45.0, kanten_teilen: bool = False) -> dict:
     """Grundfläche zwischen Streckenrand und Lochrand (Spielkoordinaten).
 
+    ``kanten_teilen``: Randkanten an Schnittpunkten teilen (Brücken, ``streckenrand``).
     pos/tri: platziertes Streckennetz (alle Klassen inkl. Mauern). loch: ``spiel_geometrie.loch_lesen``.
     Rückgabe wie ``spiel_geometrie.grundflaeche``: positionen, render, physik (+ Kennwerte).
     """
@@ -654,7 +734,7 @@ def adaptive_grundflaeche(pos: np.ndarray, tri: np.ndarray, loch: dict, *, h_min
     K = int(round(kante))
     if K & (K - 1):
         raise GelaendeFehler('Hole edge %.3f m is not a power of two' % kante)
-    P, schleifen, rand_info = streckenrand(pos, tri)
+    P, schleifen, rand_info = streckenrand(pos, tri, kanten_teilen=kanten_teilen)
     if not schleifen:
         raise GelaendeFehler('No track edge found')
     zeiten['streckenrand'] = time.perf_counter() - t_start

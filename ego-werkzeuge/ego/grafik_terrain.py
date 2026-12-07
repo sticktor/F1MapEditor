@@ -194,6 +194,11 @@ def _huelle(pos):
     c = (mn + mx) * np.float32(0.5)
     # Nach außen runden: die gespeicherte Kugel soll die Punkte sicher enthalten.
     r = np.nextafter(np.float32(np.linalg.norm((mx - mn) * np.float32(0.5))), np.float32(np.inf))
+    # Weit vom Ursprung (Spielträger wie Melbourne, x ≈ −2.300 m) liegt die gerundete Mitte bis 1e-4 m daneben:
+    # Radius dann bis zum fernsten Punkt nach oben runden (sonst bleibt alles bitgleich wie bisher)
+    noetig = float(np.max(np.linalg.norm(pos.astype(np.float64) - c.astype(np.float64), axis=1)))
+    while float(r) < noetig:
+        r = np.nextafter(r, np.float32(np.inf))
     return tuple(float(v) for v in (*c, r, *mn, 0, *mx, 0))
 
 
@@ -458,7 +463,10 @@ def terrain_pruefen(t: g.Terrain, puffer: Dict[str, g.GfxPuffer]) -> List[str]:
                 fehler.append('Nicht endliche Hülle oder Positionen')
             elif (np.any(pp < n[4:7] - 1e-4) or np.any(pp > n[8:11] + 1e-4)
                   or np.any(np.linalg.norm(pp - n[:3], axis=1) > n[3] + 1e-4)):
-                fehler.append('Hüllkörper enthält Zeichnung nicht')
+                ueber = max(float(np.max(n[4:7] - pp)), float(np.max(pp - n[8:11])),
+                            float(np.max(np.linalg.norm(pp - n[:3], axis=1) - n[3])))
+                fehler.append('Hüllkörper enthält Zeichnung nicht (Mitte %.1f/%.1f/%.1f, Überstand %.4g)'
+                              % (n[0], n[1], n[2], ueber))
     if erwartet != len(t.zeichnungen) or indexende != len(indices):
         fehler.append('Zeichnungen oder Indizes nicht vollständig zugeordnet')
     return fehler

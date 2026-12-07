@@ -50,6 +50,89 @@ def cache_ordner() -> Path:
     return basis
 
 
+def masken_schwelle(wert) -> float:
+    """Alpha-Schwelle der Blätter in der Spielgrafik (UX K12, 3.12.2026): 0,6 × Materialwert
+    (``me_alphaThreshold``), mindestens 0,15 und nie über dem Materialwert. Mit Mipmaps sinkt das Alpha dünner
+    Blätter in der Ferne unter die Schwelle des Materials; so hält das Laub bis etwa Stufe 7 (docs/3d_baeume.md).
+    Obergrenze von ``fern_schwelle``."""
+    wert = float(wert or 0.5)
+    return min(wert, max(0.15, 0.6 * wert))
+
+
+#: Einträge der Schwellentabelle je Mipmap-Stufe (512 px haben die Stufen 0–9, danach gilt die letzte)
+MASKEN_STUFEN = 12
+
+
+def masken_stufen(png, wert) -> list:
+    """Alpha-Schwelle je Mipmap-Stufe einer Blatttextur (UX K12, docs/3d_baeume.md).
+
+    Jede Stufe mittelt 2×2 Texel; das Alpha dünner Blätter sinkt dabei unter die Schwelle, aus der Ferne blieben
+    nur Stamm und Äste (dunkle Striche). Solange eine Stufe mit der Materialschwelle noch mindestens 95 % der
+    Laubfläche der vollen Auflösung zeigt, gilt sie; danach die niedrigere von ``masken_schwelle`` und 80 % der
+    deckungserhaltenden Schwelle der Stufe (so viel Fläche wie die volle Auflösung, wie Castaños Alpha-Mipmaps;
+    80 %, weil die 8-Bit-Mipmaps der GPU auf 2×2 und 1×1 Texel sonst knapp darunter runden). Fallend, nie unter
+    0,02 (ganz Durchsichtiges bleibt weg). Ohne lesbare Textur: ``masken_schwelle`` ab Stufe 1."""
+    wert = float(wert or 0.5)
+    try:
+        from PIL import Image
+        with Image.open(png) as bild:
+            if "A" not in bild.getbands():
+                raise ValueError("ohne Alpha")
+            stufe = bild.getchannel("A").convert("F")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return [wert] + [masken_schwelle(wert)] * (MASKEN_STUFEN - 1)
+    alpha = np.asarray(stufe, dtype=np.float32) / 255.0
+    ziel = float((alpha >= wert).mean())
+    if ziel <= 0.0:
+        return [wert] * MASKEN_STUFEN
+    stufen = [wert]
+    while len(stufen) < MASKEN_STUFEN and (stufe.width > 1 or stufe.height > 1):
+        stufe = stufe.resize((max(1, stufe.width // 2), max(1, stufe.height // 2)), Image.BOX)
+        werte = np.asarray(stufe, dtype=np.float32) / 255.0
+        if stufen[-1] >= wert and float((werte >= wert).mean()) >= 0.95 * ziel:
+            stufen.append(wert)
+        else:
+            deckend = max(0.02, 0.8 * float(np.quantile(werte, 1.0 - ziel)))
+            stufen.append(min(stufen[-1], masken_schwelle(wert), deckend))
+    return stufen + [stufen[-1]] * (MASKEN_STUFEN - len(stufen))
+
+
+def texel_dichte(netz, breite, hoehe):
+    """Texel je Meter eines Netzteils (Fläche in UV × Texturgröße gegen Fläche im Raum); None ohne UV."""
+    uv, pos = netz.get("uv"), netz.get("pos")
+    if uv is None or pos is None or not len(netz.get("idx", [])):
+        return None
+    i = np.asarray(netz["idx"], dtype=np.int64).reshape(-1, 3)
+    a, b, c = pos[i[:, 0]], pos[i[:, 1]], pos[i[:, 2]]
+    raum = float(0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1).sum())
+    ua, ub, uc = uv[i[:, 0]], uv[i[:, 1]], uv[i[:, 2]]
+    flaeche = float(0.5 * np.abs((ub[:, 0] - ua[:, 0]) * (uc[:, 1] - ua[:, 1])
+                                 - (uc[:, 0] - ua[:, 0]) * (ub[:, 1] - ua[:, 1])).sum())
+    if raum <= 0.0 or flaeche <= 0.0:
+        return None
+    return math.sqrt(flaeche * float(breite) * float(hoehe) / raum)
+
+
+def mipmap_stufe(dichte, entfernung, bildhoehe, sichtwinkel=62.0) -> float:
+    """Mipmap-Stufe, auf der eine Textur mit ``dichte`` Texeln/m in ``entfernung`` m gelesen wird: log2 der
+    Texel je Bildpunkt (Kamera mit ``sichtwinkel`` vertikal, Ansicht ``bildhoehe`` Pixel hoch)."""
+    if not dichte or bildhoehe <= 0 or entfernung <= 0:
+        return 0.0
+    meter_je_punkt = 2.0 * float(entfernung) * math.tan(math.radians(sichtwinkel) / 2.0) / float(bildhoehe)
+    return max(0.0, math.log2(max(float(dichte) * meter_je_punkt, 1e-9)))
+
+
+def fern_schwelle(stufen, stufe, wert) -> float:
+    """Alpha-Schwelle eines Blattmaterials, dessen nächste Bäume auf Mipmap-Stufe ``stufe`` erscheinen (UX K12):
+    linear zwischen den Einträgen von ``masken_stufen``, nie über ``masken_schwelle`` – nah und mittel wie
+    bisher, erst wenn alle Bäume weit weg sind (Übersicht) tiefer, damit das Laub bleibt."""
+    letzte = len(stufen) - 1
+    s = min(max(float(stufe), 0.0), float(letzte))
+    i = min(int(s), letzte)
+    j = min(i + 1, letzte)
+    return min(masken_schwelle(wert), stufen[i] + (stufen[j] - stufen[i]) * (s - i))
+
+
 def netz_datei(schluessel: str) -> Path:
     """Ablage des Netzes eines Fahrlinienlaufs (je Definitionsstand, ``check_key``)."""
     return cache_ordner() / ("netz_" + hashlib.sha1(str(schluessel).encode()).hexdigest()[:16] + ".npz")
@@ -184,11 +267,16 @@ def szene_speichern(pfad, erg) -> str:
     """Im Arbeitsprozess: Netz und Logik eines ``erzeugung.berechnen``-Ergebnisses für die 3D-Ansicht ablegen."""
     netz, logik = erg["netz"], erg["logik"]
     teil = {k: logik.get(k) for k in ("ideallinie", "bremsmarker", "drs", "x_mode", "sektoren", "startplaetze",
-                                       "boxenplaetze", "start_ziel", "laenge_m", "rundenzeit_s", "kurven")}
+                                       "boxenplaetze", "start_ziel", "laenge_m", "rundenzeit_s", "kurven",
+                                       "barrieren", "kreuzungen")}
     namen = list(netz.get("oberflaechen_namen") or KLASSEN)
+    # Barrierenarten (I8-15): Mauer hinter einer Modellreihe nur als Kollision – hier nicht zeigen, die Reihe zeigt
+    # ``einblendungen`` (Ebene „Barrier models“)
+    sichtbar = ~np.asarray(netz.get("unsichtbar", np.zeros(len(netz["dreiecke"]), bool)), bool)
     arrays = dict(vertices=np.asarray(netz["vertices"], np.float32), normalen=np.asarray(netz["normalen"], np.float32),
-                  uv=np.asarray(netz["uv"], np.float32), dreiecke=np.asarray(netz["dreiecke"], np.uint32),
-                  oberflaeche=np.asarray(netz["oberflaeche"], np.uint8), namen=np.asarray(namen),
+                  uv=np.asarray(netz["uv"], np.float32),
+                  dreiecke=np.asarray(netz["dreiecke"], np.uint32)[sichtbar],
+                  oberflaeche=np.asarray(netz["oberflaeche"], np.uint8)[sichtbar], namen=np.asarray(namen),
                   logik=np.asarray(json.dumps(teil, default=_json_wert)))
     pruef = hashlib.sha1()
     for k in sorted(arrays):
@@ -752,6 +840,8 @@ def einblendungen(szene: Szene) -> dict:
             continue
         p = szene.punkt(float(s))
         sektoren.append(_ausgerichtet(qp, qn, qi, p, szene.richtung_bei(p), 16.0, 0.08, 0.5, (0.75, 0.3, 0.9, 1)))
+    erg["barrieren"] = zusammenfuegen([barriere_kasten(qp, qn, qi, b) for b in lg.get("barrieren") or []
+                                       if b.get("kasten") and b.get("matrix")])
     erg["tafeln"] = {m: zusammenfuegen(liste) for m, liste in sorted(schilder.items())}
     erg["bremstafeln"] = zusammenfuegen(tafeln)
     erg["startplaetze"] = zusammenfuegen(plaetze)
@@ -762,6 +852,25 @@ def einblendungen(szene: Szene) -> dict:
 #: Entfernungstafeln und Startplätze der Einblendungen (m)
 TAFEL_BREITE_M, TAFEL_HOEHE_M, TAFEL_UNTEN_M = 1.4, 1.1, 0.6
 STARTPLATZ_BREITE_M, STARTPLATZ_LAENGE_M = 2.0, 5.6
+
+
+#: Farben der Barrierenarten in der 3D-Ansicht (RGBA; Fangzaun durchscheinend)
+BARRIEREN_FARBEN = {"leitplanke": (0.78, 0.80, 0.82, 1.0), "tecpro": (0.82, 0.84, 0.86, 1.0),
+                    "reifen": (0.10, 0.10, 0.11, 1.0), "fangzaun": (0.55, 0.57, 0.60, 0.35)}
+
+
+def barriere_kasten(qp, qn, qi, b) -> dict:
+    """Ein Barrierenstück (Generator ``logik["barrieren"]``) als Kasten: Modellraum [0, Länge] × [y] × [z] mit der
+    Lagematrix des Stücks (Zeilen x, y, z, Verschiebung wie im Spiel; x trägt die Streckung)."""
+    m = np.asarray(b["matrix"], float).reshape(4, 4)
+    laenge, y0, y1, z0, z1 = (float(v) for v in b["kasten"])
+    lokal = qp * [laenge, y1 - y0, z1 - z0] + [0.0, y0, z0]
+    pos = lokal @ m[:3, :3] + m[3, :3]
+    achsen = m[:3, :3] / np.maximum(np.linalg.norm(m[:3, :3], axis=1, keepdims=True), 1e-9)
+    nor = qn @ achsen
+    farbe = BARRIEREN_FARBEN.get(b.get("art"), (0.75, 0.75, 0.75, 1.0))
+    return {"pos": pos.astype(np.float32), "nor": nor.astype(np.float32), "uv": None,
+            "farbe": np.tile(farbe, (len(pos), 1)).astype(np.float32), "idx": qi}
 
 
 def _ausgerichtet(qp, qn, qi, fuss, d, quer, hoch, laengs, farbe) -> dict:

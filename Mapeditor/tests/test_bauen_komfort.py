@@ -44,9 +44,23 @@ def test_next_build_name_continues_numbering(tmp_path):
     assert next_build_name(project, output, packages) == "testedit12"
 
 
+def test_next_build_name_ignores_other_projects_in_a_shared_folder(tmp_path):
+    """UX B4/B11 (2.12.2026): Bauten anderer Projekte im gemeinsamen Ordner geben den Präfix nicht vor („boxe_i9“
+    für Feature GP); eigene Bauten aus dem Spieltest-Protokoll schon."""
+    output, packages = tmp_path / "bauten", tmp_path / "pakete"
+    output.mkdir()
+    packages.mkdir()
+    (output / "boxe_i8").mkdir()
+    (packages / "longboy12_kurven.zip").write_bytes(b"x")
+    project = make_project(tmp_path)
+    assert next_build_name(project, output, packages) == "testedit1"
+    project = make_project(tmp_path, [{"id": "r1", "name": "fgp3_tafeln", "bau_status": "ok", "status": "offen"}])
+    assert next_build_name(project, output, packages) == "fgp4"
+
+
 def test_space_text_names_need_and_free(tmp_path):
     text = space_text(tmp_path / "bauten", tmp_path / "pakete")
-    assert text.startswith("Bedarf etwa 4,0 GB · frei ") and " auf " in text
+    assert text.startswith("Der Bau braucht bis zu 4,0 GB (samt Zwischendateien) · frei ") and " auf " in text
 
 
 @pytest.fixture
@@ -90,7 +104,7 @@ def fake_injector(tmp_path, plan_text, code=0, write_marker=True):
 def test_dialog_suggests_name_shows_space_and_offers_last_package(dialog):
     w, d, _ = dialog
     assert d.name.text() == "testedit4"
-    assert d.space.text().startswith("Bedarf etwa")
+    assert d.space.text().startswith("Der Bau braucht bis zu")
     assert d.inject_button.isEnabled() and "testedit3_neu.zip" in d.inject_button.toolTip()
 
 
@@ -179,7 +193,10 @@ def test_cleanup_preselects_old_builds_and_deletes_only_inside_folders(app, tmp_
     c = CleanupDialog(project, output, packages)
     c.show()
     chosen = {e["name"] for e in c.selected()}
-    assert chosen == {"bau_alt", "testedit6_ki"}         # jüngster, letzter „ok“ und der im Spiel bleiben
+    assert chosen == {"testedit6_ki"}       # jüngster, „ok“ und der im Spiel bleiben; bau_alt gehört keinem Projekt (UX B10)
+    assert "1 von 5 ausgewählt" in c.total.text()
+    assert [c.table.item(r, 2).text() for r in range(c.table.rowCount())][0] == "anderes Projekt"
+    c.table.item(0, 0).setCheckState(Qt.Checked)        # bau_alt selbst ankreuzen
     assert "2 von 5 ausgewählt" in c.total.text()
     monkeypatch.setattr(c, "confirm", lambda chosen: False)
     c.delete_selected()

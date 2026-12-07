@@ -65,11 +65,17 @@ BOX_ABSTAND_GRENZEN = (6.0, 40.0)
 #: Seitenbereiche: Abtastung (m) längs und quer, größte Suchweite neben dem Fahrbahnrand
 SEITE_SCHRITT_M, SEITE_QUER_M, SEITE_WEITE_M = 5.0, 0.5, 70.0
 SEITE_MIN_ABSCHNITT_M = 40.0
+#: Randsteine bekommen eigene, feinere Abschnitte (5.12.2026, Suzuka: kurze Randsteine nur in den Kurven gingen in
+#: den 40-m-Abschnitten unter)
+RANDSTEIN_MIN_ABSCHNITT_M = 10.0
 KERB_CODES = ("RMBL", "RMBO", "BUMP")
 GRAS_CODES = ("GRS+",)
 KIES_CODES = ("HDG+",)
 ASPHALT_CODES = ("SDT+", "DDT+", "ASTR", "MKNG", "METL")
 MAUER_CODES = ("SCON", "SMET", "TYRW", "DEFA", "SPLA")
+#: Barrierenart des Seitenraums je Mauercode der Fahrphysik (6.12.2026, Trailer Suzuka Remix: alle Barrieren waren
+#: Betonmauern, das Original hat meist Leitplanken mit Zaun): SMET Stahl/Leitplanke, DEFA Fangzaun, TYRW Reifenstapel
+BARRIERE_ART_JE_CODE = {"SMET": "leitplanke", "DEFA": "fangzaun", "TYRW": "reifen", "SCON": "mauer", "SPLA": "mauer"}
 #: Startaufstellung vor der Zeitlinie (Monza, Bahrain, Spa …): unsere Start-Ziel-Linie liegt so weit vor der Pole
 ABSTAND_POLE_M = 6.0
 #: Kulisse: keine Objekte näher an der Mittellinie als Halbbreite + dieser Abstand (die Fahrbahn ist neu erzeugt)
@@ -204,10 +210,11 @@ def rennlogik(st, laenge_m: float, halbbreite=None, code: str = "") -> dict:
     if len(slots) >= 4:
         hinter = [((ziel_f - f) % 1.0) * L for f, _q in lage]
         abstaende = np.diff(hinter)
+        # ohne „anzahl“ (2.12.2026, UX A11): Der Fahrzeug-Layer der Spielstrecke hat 22 Plätze, 23/24 stehen im
+        # MyTeam-Layer; die Platzzahl folgt dem Raster des Baus (Standard 24)
         out["startaufstellung"] = {"pole_seite": "rechts" if lage[0][1] > 0 else "links",
                                    "abstand_pole_m": round(float(hinter[0]), 1),
-                                   "abstand_m": round(float(np.median(abstaende[abstaende > 0])), 1),
-                                   "anzahl": len(slots)}
+                                   "abstand_m": round(float(np.median(abstaende[abstaende > 0])), 1)}
     # ---- Boxengasse aus der Boxenlinie
     box = _boxengasse(st, L, halbbreite, code, ziel_f)
     if box.get("hinweis"):
@@ -273,6 +280,7 @@ class _Physik:
         self.ma = m[np.arange(len(m)), [kanten[i][0] for i in k]] if len(m) else np.zeros((0, 2))
         self.mb = m[np.arange(len(m)), [kanten[i][1] for i in k]] if len(m) else np.zeros((0, 2))
         self.my = p[mauer][:, :, 1].mean(axis=1) if len(m) else np.zeros(0)
+        self.mcodes = codes[mauer]
         self.mraster = self._raster(np.stack([self.ma, self.mb], axis=1)) if len(m) else {}
 
     def _raster(self, flaechen):
@@ -305,8 +313,9 @@ class _Physik:
         j = int(np.argmin(d))
         return str(self.codes[kand[j]]) if d[j] < toleranz else None
 
-    def mauer(self, p0, p1, y, toleranz=8.0) -> Optional[float]:
-        """Abstand (Anteil 0…1 von p0 nach p1) zur ersten Mauer auf der Strecke p0→p1, sonst None."""
+    def mauer(self, p0, p1, y, toleranz=8.0, mit_code=False):
+        """Abstand (Anteil 0…1 von p0 nach p1) zur ersten Mauer auf der Strecke p0→p1, sonst None; ``mit_code``:
+        (Anteil, Oberflächencode der Mauer) bzw. None."""
         if not self.mraster:
             return None
         zellen = set()
@@ -325,7 +334,12 @@ class _Physik:
             t = (d[:, 0] * s[:, 1] - d[:, 1] * s[:, 0]) / nenner
             u = (d[:, 0] * r[1] - d[:, 1] * r[0]) / nenner
         ok = (np.abs(nenner) > 1e-9) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1) & (np.abs(self.my[kand] - y) < toleranz)
-        return float(t[ok].min()) if ok.any() else None
+        if not ok.any():
+            return None
+        if not mit_code:
+            return float(t[ok].min())
+        j = int(np.argmin(np.where(ok, t, np.inf)))
+        return float(t[j]), str(self.mcodes[kand[j]])
 
 
 def _physik_laden(archiv):
@@ -343,7 +357,8 @@ def _profil_seite(physik, mitte, rechts_n, y, w) -> dict:
     """Querschnitt einer Seite ab dem Fahrbahnrand: Randstein, Grünstreifen, Auslauf, Barrierenabstand."""
     rand = mitte + rechts_n * w
     weg = np.arange(0.0, SEITE_WEITE_M + 1e-6, SEITE_QUER_M)
-    wand = physik.mauer(rand, rand + rechts_n * SEITE_WEITE_M, y)
+    treffer = physik.mauer(rand, rand + rechts_n * SEITE_WEITE_M, y, mit_code=True)
+    wand, wand_code = treffer if treffer is not None else (None, None)
     grenze = SEITE_WEITE_M if wand is None else wand * SEITE_WEITE_M
     codes = []
     for d in weg[weg < grenze]:
@@ -370,7 +385,48 @@ def _profil_seite(physik, mitte, rechts_n, y, w) -> dict:
         leer = [j for j, c in enumerate(codes) if c is None and j * SEITE_QUER_M > 2.0]
         grenze = leer[0] * SEITE_QUER_M if leer else SEITE_WEITE_M
     return {"randstein": kerb * SEITE_QUER_M, "gruen": gruen * SEITE_QUER_M, "auslauf": auslauf,
-            "barriere": max(1.0, grenze)}
+            "barriere": max(1.0, grenze), "barriere_art": BARRIERE_ART_JE_CODE.get(wand_code, "mauer")}
+
+
+#: Randstein innerhalb der KI-Streckengrenze suchen (Suzuka, 5.12.2026: track_limit liegt an der Außenkante des
+#: Randsteins, der Randstein 0 … 1,5 m innerhalb; der Import fand deshalb keinen)
+RANDSTEIN_INNEN_SUCHE_M = 2.0
+RANDSTEIN_INNEN_SCHRITT_M = 0.25
+#: Fahrbahn wird höchstens auf diese Halbbreite verschmälert
+RANDSTEIN_INNEN_MIN_HALBBREITE_M = 3.0
+
+
+def randstein_innen(archiv, st, halbbreite) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Wie weit ein Randstein innerhalb des Fahrbahnrands beginnt (m, je Seite), an ``n`` Stationen der Hauptlinie.
+
+    Der Rand kommt aus den KI-Streckengrenzen (``halbbreite(f)``). Liegt der Randstein dort schon auf der Fahrbahn
+    (Lauf aus Randsteincodes, der innerhalb beginnt und bis an den Rand reicht), wird die Strecke vom Rand bis zur
+    Innenkante des Randsteins gemessen; sonst 0. Rückgabe (Fortschritt f, innen_links, innen_rechts), geglättet (Median
+    über 5 Stationen). Ohne Fahrphysik: leere Felder."""
+    physik = _physik_laden(archiv)
+    if physik is None:
+        return np.zeros(0), np.zeros(0), np.zeros(0)
+    haupt = st.hauptlinie
+    n = max(16, int(haupt.laenge / SEITE_SCHRITT_M))
+    fs = np.arange(n) / n
+    d = np.arange(-RANDSTEIN_INNEN_SUCHE_M, 0.5 + 1e-6, RANDSTEIN_INNEN_SCHRITT_M)
+    erg = {"links": np.zeros(n), "rechts": np.zeros(n)}
+    for k, f in enumerate(fs):
+        c, t = haupt.punkt(float(f))
+        mitte = np.array([c[0], c[2]])
+        rn = _rechts(t)
+        wl, wr = halbbreite(float(f))
+        for seite, richtung, w in (("rechts", rn, wr), ("links", -rn, wl)):
+            codes = [physik.boden(*(mitte + richtung * (w + x)), c[1]) for x in d]
+            kerb = np.array([cc in KERB_CODES for cc in codes])
+            am_rand = kerb[(d >= -0.25) & (d <= 0.5)].any()
+            if not am_rand:
+                continue
+            j = len(d) - 1 - int(np.argmax(kerb[::-1] & (d[::-1] <= 0.5)))      # letzter Randsteinpunkt am Rand
+            while j > 0 and kerb[j - 1]:
+                j -= 1
+            erg[seite][k] = max(0.0, -float(d[j]))
+    return fs, _glaetten(erg["links"], 5), _glaetten(erg["rechts"], 5)
 
 
 def _glaetten(werte, fenster):
@@ -412,12 +468,13 @@ def seitenraum(archiv, st, laenge_m: float, halbbreite) -> Tuple[List[dict], dic
     min_n = max(1, int(round(SEITE_MIN_ABSCHNITT_M / schritt_m)))
     abschnitte = []
     for seite, werte in proben.items():
-        k = np.round(2 * _glaetten([w["randstein"] for w in werte], 5)) / 2
+        k = np.round(2 * _glaetten([w["randstein"] for w in werte], 3)) / 2
         k = np.where(k < 0.5, 0.0, np.minimum(k, 3.0))
         g = np.minimum(np.round(_glaetten([w["gruen"] for w in werte], 5)), 10.0)
         b = np.clip(2 * np.round(_glaetten([w["barriere"] for w in werte], 7) / 2), 2.0, SEITE_WEITE_M)
         a = _modus([w["auslauf"] for w in werte], 7)
-        schluessel = [(float(k[i]), float(g[i]) if a[i] != "gras" else None, a[i], float(b[i])) for i in range(n)]
+        art = _modus([w["barriere_art"] for w in werte], 7)
+        schluessel = [(float(g[i]) if a[i] != "gras" else None, a[i], float(b[i]), art[i]) for i in range(n)]
         # Läufe gleicher Werte; zu kurze Läufe übernehmen den Wert des Vorgängers
         laeufe = []
         for i, s in enumerate(schluessel):
@@ -434,12 +491,35 @@ def seitenraum(archiv, st, laenge_m: float, halbbreite) -> Tuple[List[dict], dic
             else:
                 zusammen.append(list(lauf))
         for a0, s, a1 in zusammen:
-            kerb, gruen, auslauf, barriere = s
+            gruen, auslauf, barriere, barriere_art = s
             ab = {"von_s": round(a0 * schritt_m, 1), "bis_s": round(min(a1 * schritt_m, L), 1), "seite": seite,
-                  "randstein_breite": kerb, "auslauf": auslauf, "barriere_abstand": barriere}
+                  "auslauf": auslauf, "barriere_abstand": barriere}
+            if barriere_art != "mauer":
+                ab["barriere_art"] = barriere_art
             if gruen is not None:
                 ab["gruenstreifen_breite"] = gruen
             abschnitte.append(ab)
+        # Randsteine: eigene Abschnitte (spätere Abschnitte gewinnen je Feld), kürzeste Länge RANDSTEIN_MIN_ABSCHNITT_M
+        min_k = max(1, int(round(RANDSTEIN_MIN_ABSCHNITT_M / schritt_m)))
+        kl = []
+        for i in range(n):
+            if kl and kl[-1][1] == float(k[i]):
+                kl[-1][2] = i + 1
+            else:
+                kl.append([i, float(k[i]), i + 1])
+        kz = []
+        for lauf in kl:
+            if kz and lauf[2] - lauf[0] < min_k and lauf[1] == 0.0:
+                kz[-1][2] = lauf[2]                     # kurze Lücke im Randstein: weiterlaufen lassen
+            elif kz and kz[-1][1] == lauf[1]:
+                kz[-1][2] = lauf[2]
+            else:
+                kz.append(list(lauf))
+        for a0, kerb, a1 in kz:
+            if a1 - a0 < min_k and kerb > 0:
+                continue                                # einzelne Ausreißer
+            abschnitte.append({"von_s": round(a0 * schritt_m, 1), "bis_s": round(min(a1 * schritt_m, L), 1),
+                               "seite": seite, "randstein_breite": kerb})
     info = {"abschnitte": len(abschnitte), "stationen": n,
             "randstein_anteil": round(float(np.mean([w["randstein"] > 0 for s in proben.values() for w in s])), 3)}
     return abschnitte, info

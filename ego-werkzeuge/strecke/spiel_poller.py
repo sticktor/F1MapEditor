@@ -62,7 +62,7 @@ def _vorlage(p):
             continue
         if set(spiel_welt.komponenten(p, i)) == VORLAGE_KOMPONENTEN and i.modell:
             return i
-    raise PollerFehler("Carrier layer %s has no PhysicsEntity to clone" % EBENE)
+    raise PollerFehler("Base package layer %s has no PhysicsEntity to clone" % EBENE)
 
 
 def ressourcen_uebernehmen(archiv, code, spielordner=None, protokoll=None):
@@ -96,24 +96,32 @@ def poller_setzen(archiv, zustand, poller, spielordner=None, protokoll=None) -> 
         return bericht
     neu, mips, offen, quelle = ressourcen_uebernehmen(archiv, zustand.code, spielordner, protokoll)
     bericht.update(ressourcen_neu=len(neu), mipmaps=sorted(set(mips)), offen=offen, quelle=os.path.basename(quelle))
-    r = spiel_welt.layer_ressourcen(archiv, zustand.code).get(EBENE)
-    if r is None:
-        raise PollerFehler("Carrier has no layer %s" % EBENE)
-    p = pkg.lesen(r.fragments[0].read())
-    vorlage = _vorlage(p)
+    profil = getattr(zustand, "profil", None)
+    ebenen = tuple(getattr(profil, "sponsorenebenen", None) or (EBENE,))   # Spielträger: je Spielmodus eine Ebene
+    alle = spiel_welt.layer_ressourcen(archiv, zustand.code)
+    if alle.get(ebenen[0]) is None:
+        raise PollerFehler("Base package has no layer %s" % ebenen[0])
     k = _kennungen()
-    for nr, pl in enumerate(poller, 1):
-        welt = [float(v) for v in platzierung.punkte(pl["position"])]
-        name = "%s$%s%03d" % (EBENE, PRAEFIX, nr)
-        uid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:poller:" + name).bytes
-        inst = pkg.instanz_hinzufuegen(p, vorlage.index, welt, name, uid)
-        umgebung._text_setzen(p, inst.block, ("overrides", "Model", "model"), k["model"])
-        umgebung._text_setzen(p, inst.block, ("overrides", "Model", "mat binding"), k["mat"])
-        umgebung._text_setzen(p, inst.block, ("overrides", "PhysicsSystem", "System Asset"), k["physik"])
-        umgebung._text_setzen(p, inst.block, ("overrides", "PhysicsSystem", "Material Binding"), k["mat"])
-        pkg.instanz_matrix_setzen(p, inst, platzierung.matrix(pl["matrix"]))
-        bericht["gesetzt"] += 1
-    p.pruefen()
-    r.set_fragment_data(0, pkg.schreiben(p))
-    bericht["vorlage"] = vorlage.name
+    for ebene in ebenen:
+        r = alle.get(ebene)
+        if r is None:
+            continue
+        p = pkg.lesen(r.fragments[0].read())
+        vorlage = _vorlage(p)
+        for nr, pl in enumerate(poller, 1):
+            welt = [float(v) for v in platzierung.punkte(pl["position"])]
+            name = "%s$%s%03d" % (ebene, PRAEFIX, nr)
+            uid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:poller:" + name).bytes
+            inst = pkg.instanz_hinzufuegen(p, vorlage.index, welt, name, uid)
+            umgebung._text_setzen(p, inst.block, ("overrides", "Model", "model"), k["model"])
+            umgebung._text_setzen(p, inst.block, ("overrides", "Model", "mat binding"), k["mat"])
+            umgebung._text_setzen(p, inst.block, ("overrides", "PhysicsSystem", "System Asset"), k["physik"])
+            umgebung._text_setzen(p, inst.block, ("overrides", "PhysicsSystem", "Material Binding"), k["mat"])
+            pkg.instanz_matrix_setzen(p, inst, platzierung.matrix(pl["matrix"]))
+            if ebene == ebenen[0]:
+                bericht["gesetzt"] += 1
+        p.pruefen()
+        r.set_fragment_data(0, pkg.schreiben(p))
+        bericht["vorlage"] = vorlage.name
+    bericht["ebenen"] = [e for e in ebenen if alle.get(e) is not None]
     return bericht

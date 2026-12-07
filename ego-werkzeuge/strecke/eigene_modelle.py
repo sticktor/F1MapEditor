@@ -484,7 +484,7 @@ def vorlage_material(archiv) -> Tuple[str, bytes]:
     k = next((r.identifier for r in archiv if r.resource_type == "GfxMaterialRes"
               and r.identifier.endswith("/" + VORLAGE_MATERIAL)), None) or M.vorlage_material_finden(archiv)
     if k is None:
-        raise ModellFehler("The carrier has no suitable template material (object_opaque with three maps)")
+        raise ModellFehler("The base package has no suitable template material (object_opaque with three maps)")
     kennungen, weitere = M.vorlagen_alpha(archiv)
     k_eff, w_eff = M.vorlagen_effekte(archiv)          # A3: Wasser, Lauftext, Fahne
     kennungen.update(k_eff)

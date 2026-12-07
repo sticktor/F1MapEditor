@@ -436,6 +436,18 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
             def halbbreite(f):
                 f = float(f) % 1.0
                 return (float(np.interp(f, f_knoten, wl0, period=1.0)), float(np.interp(f, f_knoten, wr0, period=1.0)))
+            randstein_eingerueckt = 0
+            if seitenraum:
+                # Randsteine innerhalb der KI-Streckengrenze (Suzuka): Fahrbahn bis zur Innenkante des Randsteins,
+                # der Seitenraum findet ihn dann außen (5.12.2026)
+                f_r, in_l, in_r = spielimport.randstein_innen(a, st, halbbreite)
+                if len(f_r) and (in_l.any() or in_r.any()):
+                    min_w = spielimport.RANDSTEIN_INNEN_MIN_HALBBREITE_M
+                    abzug_l = np.interp(f_knoten, f_r, in_l, period=1.0)
+                    abzug_r = np.interp(f_knoten, f_r, in_r, period=1.0)
+                    randstein_eingerueckt = int(np.count_nonzero((abzug_l > 0.1) | (abzug_r > 0.1)))
+                    wl0 = np.maximum(wl0 - abzug_l, np.minimum(wl0, min_w))
+                    wr0 = np.maximum(wr0 - abzug_r, np.minimum(wr0, min_w))
             xz = np.array([[p["x"], p["z"]] for p in punkte], float)
             hoehe = np.array([p["y"] for p in punkte], float)
             links, rechts = wl0.copy(), wr0.copy()
@@ -446,9 +458,12 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
                 if geaendert:
                     hinweise.append("Track width limited at %d points in tight corners to %.0f %% of the radius "
                                     "(otherwise the edge folds)." % (geaendert, 100 * spielimport.RADIUS_ANTEIL))
+            if randstein_eingerueckt:
+                hinweise.append("Kerbs inside the AI track limits at %d points: the road edge was moved to the inner edge "
+                                "of the kerb." % randstein_eingerueckt)
             if code.replace("_reverse", "") in spielimport.BRUECKEN:
-                hinweise.append("The track crosses itself on a bridge; the generator has no bridges, the check reports "
-                                "the crossing as an error.")
+                hinweise.append("The track crosses itself on a bridge: the higher part is built as a bridge "
+                                "(deck, abutments, embankments).")
             xz, hoehe, links, rechts = _ausduennen(xz, punktabstand_m, hoehe, links, rechts)
             teile_text = (", Boxengasse, Zonen, Startaufstellung" if rennlogik else "") + (
                 " und Seitenbereichen aus der Fahrphysik" if seitenraum else "")

@@ -73,12 +73,13 @@ def window(app, example_preview):
 
 
 def test_build_dialog_fuellt_fahrbahn(window):
-    """Combo-Boxen lesen fahrbahn.json und zeigen Streckennamen; Standard = Träger."""
+    """Combo-Boxen lesen fahrbahn.json und zeigen Streckennamen; Standard = Träger. Seit 2.12.2026 in der Kategorie
+    „Aussehen und Name“ (UX A7), nicht mehr im Baudialog."""
     w = window
-    w.open_build()
-    d = w.build_dialog
+    w.category.setCurrentIndex(w.category.findData("aussehen"))
+    d = w.look_panel
     assert d.asphalt.count() >= 10
-    assert d.asphalt.itemData(0) == "traeger" and d.asphalt.itemText(0) == "Träger (Portimão)"
+    assert d.asphalt.itemData(0) == "traeger" and d.asphalt.itemText(0) == "Wie das Grundpaket"
     assert "Abu Dhabi" in d.asphalt.itemText(d.asphalt.findData("abu_dhabi"))
     assert d.asphalt.currentData() == "traeger"
     assert d.skid.count() >= 2

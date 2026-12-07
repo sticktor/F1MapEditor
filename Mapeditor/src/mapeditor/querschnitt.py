@@ -20,7 +20,10 @@ from .i18n import N_, tr
 from .ux import zahl
 
 SIDES = {"beide": N_("both sides"), "links": N_("left"), "rechts": N_("right")}
-RUNOFFS = {None: N_("Automation"), "gras": N_("Grass"), "kies": N_("Gravel"), "asphalt": N_("Asphalt"),
+#: Barrierenarten (I8-15, 4.12.2026; strecke/barrieren.py): None = Betonmauer wie bisher (kein Eintrag)
+BARRIER_TYPES = {None: N_("Concrete wall"), "leitplanke": N_("Guardrail"), "tecpro": N_("TecPro"),
+                 "reifen": N_("Tyre wall"), "fangzaun": N_("Catch fence")}
+RUNOFFS = {None: N_("auto"), "gras": N_("Grass"), "kies": N_("Gravel"), "asphalt": N_("Asphalt"),
            "kunstrasen": N_("Artificial grass")}
 #: Randsteinarten (25.11.2026, docs/kerbtypen.md): Vorgaben für Profilhöhe, Breite und Tiefe des abgesenkten Randsteins
 KERB_TYPES = {None: (N_("Choose …"), None), "flach": (N_("Flat"), (0.0, 0.0, None)),
@@ -33,7 +36,7 @@ NUMBER_FIELDS = ("randstein_breite", "gruenstreifen_breite", "barriere_abstand",
 SAUSAGE_HEIGHT_MAX, SAUSAGE_WIDTH = 0.4, (0.2, 3.0)
 SAUSAGE_GAP = (-3.0, 20.0)
 SAUSAGE_PIECE, SAUSAGE_SPACING = (0.5, 50.0), (0.0, 20.0)
-AUTO = -1.0              # Wert der Eingabefelder für „Automatik“ (Sondertext)
+AUTO = -1.0              # Wert der Eingabefelder für „auto“ (Sondertext; UX T9: ein Wort überall)
 #: Randwinkel: waagerecht (kein Eintrag), wie die Fahrbahn an dieser Stelle, eigener Winkel
 EDGES = {None: N_("Level"), "strecke": N_("Same as track"), "eigen": N_("Custom angle")}
 EDGE_MAX = 30.0          # Grad, wie strecke/definition.py RAND_NEIGUNG_MAX
@@ -69,7 +72,7 @@ def effective(raw, input_s, side):
     values = {}
     for _, ab in sections_at(raw, input_s, side):
         values.update({k: v for k, v in ab.items()
-                       if k in NUMBER_FIELDS + ("auslauf", "rand_neigung", "barriere") and v is not None})
+                       if k in NUMBER_FIELDS + ("auslauf", "rand_neigung", "barriere", "barriere_art") and v is not None})
     return values
 
 
@@ -234,26 +237,35 @@ class CrossPanel(QFrame):
             grid.addWidget(QLabel(text), row, column * 2)
             grid.addWidget(widget, row, column * 2 + 1)
         field(0, 0, tr("Side"), self.side)
-        self.road = _number_box(" m", tr("unchanged"), 30.0, tr("Half road width on this side (asphalt)"))
+        # „—“ = Bereich ändert die Breite nicht (UX T9, 2.12.2026: vorher „unchanged“, daneben „Automation“, „Default“)
+        self.road = _number_box(" m", "—", 30.0, tr("Half road width on this side (asphalt). — = keep the road width "
+                                                     "of the track."))
         field(0, 1, tr("Road (half)"), self.road)
-        self.kerb = _number_box(" m", tr("Automation"), 10.0, tr("Kerb width; 0 = no kerb"))
+        self.kerb = _number_box(" m", tr("auto"), 10.0, tr("Kerb width; 0 = no kerb"))
         field(1, 0, tr("Kerb"), self.kerb)
-        self.grass = _number_box(" m", tr("Automation"), 30.0, tr("Grass strip between kerb and run-off"))
+        self.grass = _number_box(" m", tr("auto"), 30.0, tr("Grass strip between kerb and run-off"))
         field(1, 1, tr("Grass strip"), self.grass)
         self.runoff = QComboBox()
         for key, text in RUNOFFS.items():
             self.runoff.addItem(tr(text), key)
         self.runoff.setToolTip(tr("Run-off area up to the barrier: grass, gravel or asphalt"))
         field(2, 0, tr("Run-off"), self.runoff)
-        self.barrier = _number_box(" m", tr("Automation"), 200.0, tr("Distance road edge → barrier (at most as far as "
+        self.barrier = _number_box(" m", tr("auto"), 200.0, tr("Distance road edge → barrier (at most as far as "
                                                                     "there is room to the next part of the track)"))
         field(2, 1, tr("Barrier"), self.barrier)
         self.no_barrier = QCheckBox(tr("No barrier"))
         self.no_barrier.setToolTip(tr("No barrier in this range on this side: an open run-off up to the terrain, e.g. on "
                                       "the inside of a corner (a barrier there can only be as far away as the other side "
                                       "of the corner)."))
-        self.no_barrier.toggled.connect(lambda an: self.barrier.setEnabled(not an))
+        self.barrier_type = QComboBox()
+        for key, text in BARRIER_TYPES.items():
+            self.barrier_type.addItem(tr(text), key)
+        self.barrier_type.setAccessibleName(tr("Barrier type"))
+        self.barrier_type.setToolTip(tr("What the barrier looks like: a concrete wall or a row of game models (guardrail, "
+                                        "TecPro, tyre wall, catch fence). Cars always hit the same wall."))
+        self.no_barrier.toggled.connect(lambda an: (self.barrier.setEnabled(not an), self.barrier_type.setEnabled(not an)))
         layout_bar = QHBoxLayout()
+        layout_bar.addWidget(self.barrier_type)
         layout_bar.addWidget(self.no_barrier)
         layout_bar.addStretch(1)
         edge = QHBoxLayout()
@@ -278,19 +290,19 @@ class CrossPanel(QFrame):
                                       "Continuous by default, physics surface BUMP like in the game."),
                                    decimals=2, step=0.05)
         field(4, 0, tr("Sausage kerb"), self.sausage)
-        self.sausage_width = _number_box(" m", tr("Standard"), SAUSAGE_WIDTH[1],
+        self.sausage_width = _number_box(" m", tr("auto"), SAUSAGE_WIDTH[1],
                                          tr("Width of the sausage kerb (standard 0.6 m)"),
                                          minimum=SAUSAGE_WIDTH[0], decimals=2, step=0.1)
         field(4, 1, tr("Sausage width"), self.sausage_width)
-        self.sausage_gap = _number_box(" m", tr("Standard"), SAUSAGE_GAP[1],
+        self.sausage_gap = _number_box(" m", tr("auto"), SAUSAGE_GAP[1],
                                        tr("Distance from the outer edge of the kerb to the sausage kerb (standard 0.1 m, "
                                           "negative = on the kerb)"), minimum=SAUSAGE_GAP[0], decimals=2, step=0.1)
         field(5, 0, tr("Behind kerb"), self.sausage_gap)
-        self.sausage_piece = _number_box(" m", tr("Standard"), SAUSAGE_PIECE[1],
+        self.sausage_piece = _number_box(" m", tr("auto"), SAUSAGE_PIECE[1],
                                          tr("Length of one sausage kerb piece (standard 4 m)"),
                                          minimum=SAUSAGE_PIECE[0], decimals=1, step=0.5)
         field(5, 1, tr("Piece length"), self.sausage_piece)
-        self.sausage_spacing = _number_box(" m", tr("Standard"), SAUSAGE_SPACING[1],
+        self.sausage_spacing = _number_box(" m", tr("auto"), SAUSAGE_SPACING[1],
                                            tr("Gap between the pieces (standard 0 m = continuous, ends sloped only at the "
                                               "start and end of the range)"),
                                            minimum=SAUSAGE_SPACING[0], decimals=1, step=0.1)
@@ -301,15 +313,15 @@ class CrossPanel(QFrame):
         self.kerb_type.setToolTip(tr("Presets for kerb height and negative kerb (fills the fields below)"))
         self.kerb_type.currentIndexChanged.connect(self._kerb_type_chosen)
         field(7, 0, tr("Kerb type"), self.kerb_type)
-        self.kerb_height = _number_box(" m", tr("Standard"), 0.1,
+        self.kerb_height = _number_box(" m", tr("auto"), 0.1,
                                        tr("Kerb profile: raised above the asphalt with sloped edges (Portimão 0.03–0.05 m, "
                                           "standard 0 = flat)"), minimum=0.0, decimals=2, step=0.01)
         field(7, 1, tr("Kerb height"), self.kerb_height)
-        self.negative_width = _number_box(" m", tr("Standard"), 5.0,
+        self.negative_width = _number_box(" m", tr("auto"), 5.0,
                                           tr("Negative kerb: lowered strip behind the kerb with the off-track rumble "
                                              "physics (0 = none)"), minimum=0.0, decimals=2, step=0.1)
         field(8, 0, tr("Negative kerb"), self.negative_width)
-        self.negative_depth = _number_box(" m", tr("Standard"), 0.15,
+        self.negative_depth = _number_box(" m", tr("auto"), 0.15,
                                           tr("Depth of the negative kerb below the asphalt (Portimão 0.01–0.07 m, standard "
                                              "0.05 m)"), minimum=0.0, decimals=2, step=0.01)
         field(8, 1, tr("Depth"), self.negative_depth)
@@ -326,7 +338,7 @@ class CrossPanel(QFrame):
         self.apply_button = QPushButton(tr("Apply"))
         self.apply_button.setToolTip(tr("Set a section for the range · Ctrl+Z undoes."))
         self.apply_button.clicked.connect(self.apply_requested.emit)
-        self.clear_button = QPushButton(tr("Automation"))
+        self.clear_button = QPushButton(tr("Reset to auto"))
         self.clear_button.setToolTip(tr("Remove your own sections in the range (roadside and road width)"))
         self.clear_button.clicked.connect(self.clear_requested.emit)
         buttons.addWidget(self.apply_button)
@@ -352,6 +364,8 @@ class CrossPanel(QFrame):
             box.setValue(float(values[key]) if values.get(key) is not None else box.minimum())
         self.runoff.setCurrentIndex(max(0, self.runoff.findData(values.get("auslauf"))))
         self.no_barrier.setChecked(values.get("barriere") is False)
+        art = values.get("barriere_art")
+        self.barrier_type.setCurrentIndex(max(0, self.barrier_type.findData(None if art == "mauer" else art)))
         rand = values.get("rand_neigung")
         self.edge.setCurrentIndex(max(0, self.edge.findData(rand if rand in (None, "strecke") else "eigen")))
         self.edge_angle.setValue(float(rand) if rand not in (None, "strecke") else 0.0)
@@ -368,7 +382,8 @@ class CrossPanel(QFrame):
                 "wulst_abstand": _box_value(self.sausage_gap), "wulst_stueck": _box_value(self.sausage_piece),
                 "wulst_luecke": _box_value(self.sausage_spacing), "randstein_hoehe": _box_value(self.kerb_height),
                 "tief_breite": _box_value(self.negative_width), "tief_tiefe": _box_value(self.negative_depth),
-                "barriere": False if self.no_barrier.isChecked() else None}
+                "barriere": False if self.no_barrier.isChecked() else None,
+                "barriere_art": None if self.no_barrier.isChecked() else self.barrier_type.currentData()}
 
     def _kerb_type_chosen(self, *_):
         """Vorgabe der Randsteinart in die Felder schreiben (Tiefe nur, wenn die Vorgabe eine hat)."""
@@ -386,7 +401,8 @@ class CrossPanel(QFrame):
 
     def set_enabled(self, enabled, reason=""):
         for widget in (self.von, self.bis, self.selection_button, self.cursor_button, self.lap_button, self.side,
-                       self.road, self.kerb, self.grass, self.runoff, self.barrier, self.edge, self.edge_angle,
+                       self.road, self.kerb, self.grass, self.runoff, self.barrier, self.barrier_type, self.edge,
+                       self.edge_angle,
                        self.sausage, self.sausage_width, self.sausage_gap, self.sausage_piece, self.sausage_spacing,
                        self.kerb_type, self.kerb_height, self.negative_width, self.negative_depth,
                        self.apply_button, self.clear_button):

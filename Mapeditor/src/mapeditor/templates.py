@@ -2,19 +2,50 @@
 
 from __future__ import annotations
 
+import html
 import random
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
     QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
 )
 
 from .i18n import N_, tr
+from . import traeger
+from .traeger_ui import BaseChoice
+
+BASE_LABEL = N_("Base package")
+
+
+def _fit_to_text(dialog):
+    """Umbrechende Texte (Grundpaket, Hinweise) ganz zeigen: Höhe nach dem Layout und nach jedem Wechsel anpassen.
+
+    UX L19 (3.12.2026): ``adjustSize()`` allein ließ am echten Bildschirm die letzte Zeile des Grundpakets weg (Qt
+    rechnet umbrechende Beschriftungen mit einer geschätzten Breite); danach wächst der Dialog um das, was fehlt."""
+    from shiboken6 import isValid
+
+    def wachsen():
+        if not isValid(dialog):
+            return
+        fehlt = 0
+        for label in dialog.findChildren(QLabel):
+            if label.wordWrap() and label.isVisible() and label.width() > 0:
+                fehlt += max(0, label.heightForWidth(label.width()) - label.height())
+        if fehlt:
+            dialog.resize(dialog.width(), dialog.height() + fehlt)
+
+    def fit():
+        if isValid(dialog):
+            dialog.adjustSize()
+            QTimer.singleShot(0, wachsen)
+    dialog._passen = lambda: QTimer.singleShot(0, fit)
+    dialog.base.changed.connect(lambda _key: dialog._passen())
+    QTimer.singleShot(0, fit)
 
 KINDS = (
-    ("tum", N_("TUM race track (CSV: x_m, y_m, w_tr_right_m, w_tr_left_m)"), N_("TUM CSV (*.csv);;All files (*)")),
+    ("tum", N_("TUM race track (CSV file)"), N_("TUM CSV (*.csv);;All files (*)")),
     ("gpx", N_("GPS track (GPX, circuit)"), N_("GPX (*.gpx);;All files (*)")),
     ("spiel", N_("Game track from F1 25 (read-only)"), N_("ERP or mod package (*.erp *.zip);;All files (*)")),
 )
@@ -33,7 +64,7 @@ class TemplateDialog(QDialog):
     ``adapter.spielstrecken``); sie läuft erst, wenn die Quelle „Spielstrecke“ gewählt wird. ``values()`` liefert die
     Eingaben für den Adapter."""
 
-    def __init__(self, parent=None, game_tracks=None):
+    def __init__(self, parent=None, game_tracks=None, toolkit=None, base=None, bevorzugt_spiel=False):
         super().__init__(parent)
         self.setWindowTitle(tr("New from template"))
         self.setMinimumWidth(600)
@@ -49,6 +80,9 @@ class TemplateDialog(QDialog):
         for key, title, _ in KINDS:
             title = tr(title)
             self.kind.addItem(title, key)
+            if key == "tum":
+                self.kind.setItemData(self.kind.count() - 1, tr("Columns: x_m, y_m, w_tr_right_m, w_tr_left_m (TUM "
+                                                                "racetrack database)"), Qt.ToolTipRole)
         form.addRow(tr("Source"), self.kind)
         self.track = QComboBox()
         self.track.setAccessibleName(tr("Game track"))
@@ -91,9 +125,18 @@ class TemplateDialog(QDialog):
         self.fit = QCheckBox(tr("Scale down if the track does not fit into the game world even when rotated"))
         self.fit.setChecked(False)
         form.addRow("", self.fit)
+        self.base = BaseChoice(toolkit, base)
+        # Spielstrecke als Vorlage: dieselbe Strecke als Grundpaket vorschlagen, bis der Nutzer selbst wählt (UX E8)
+        self._base_touched = False
+        self._base_from_track = None
+        self.base.changed.connect(self._base_chosen)
+        _fit_to_text(self)
+        form.addRow(tr(BASE_LABEL), self.base)
         layout.addLayout(form)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
+        self.hint.setTextFormat(Qt.RichText)
+        self.hint.linkActivated.connect(self._hilfe_link)
         layout.addWidget(self.hint)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.buttons.button(QDialogButtonBox.Ok).setText(tr("Import"))
@@ -106,6 +149,14 @@ class TemplateDialog(QDialog):
         self.track.currentIndexChanged.connect(self._kind_changed)
         self.path.textChanged.connect(self._path_changed)
         self._kind_changed()
+        if bevorzugt_spiel and game_tracks is not None:
+            # UX E10 (3.12.2026): wer F1 25 hat, braucht keine Datei – die Spielstrecke zuerst, wenn das Spiel da ist
+            try:
+                self._load_game_tracks()
+            except Exception:                      # noqa: BLE001  ohne Spiel bleibt die erste Quelle
+                pass
+            if self._game_tracks:
+                self.kind.setCurrentIndex(self.kind.findData("spiel"))
 
     # ------------------------------------------------------------------ Spielstrecken
     def _load_game_tracks(self):
@@ -124,10 +175,38 @@ class TemplateDialog(QDialog):
         self.track.blockSignals(True)
         self.track.clear()
         for entry in self._game_tracks:
-            name = entry["name"] + (" · " + tr("bridge, cannot be built") if entry.get("bruecke") else "")
+            name = entry["name"] + (" · " + tr("with bridge") if entry.get("bruecke") else
+                                     " · " + tr("layout only") if entry.get("code") in traeger.UNSUITABLE_GAME_CARRIERS
+                                     else "")
             self.track.addItem(name, entry)
         self.track.addItem(tr("Other file (mod ERP or mod package) …"), None)
         self.track.blockSignals(False)
+
+    def _base_chosen(self, key):
+        self._base_touched = True
+        self._base_from_track = None
+        self._kind_changed()
+
+    def _hilfe_link(self, link):
+        """*Learn more* im Hinweis: Hilfe an der Stelle, über dem Dialog."""
+        from .ux import HelpDialog
+        self._hilfe = HelpDialog(self, str(link).split(":", 1)[-1])
+        self._hilfe.show()
+
+    def _match_base(self, entry):
+        """Grundpaket = die gewählte Spielstrecke, wenn sie als Grundpaket wählbar ist (Name für die Infozeile).
+        Monaco ist es nicht: dann das im Spiel erprobte Ersatz-Grundpaket (``traeger.ERSATZ_GRUNDPAKET``)."""
+        if self._base_touched or not entry or not entry.get("code"):
+            return
+        ersatz = traeger.ERSATZ_GRUNDPAKET.get(entry["code"])
+        if ersatz and self.base.can_choose(traeger.game_key(ersatz)):
+            self.base.set_key(traeger.game_key(ersatz))
+            self._base_from_track = None
+            return
+        key = traeger.game_key(entry["code"])
+        if self.base.can_choose(key):
+            self.base.set_key(key)
+            self._base_from_track = traeger.GAME_CARRIERS.get(entry["code"], entry.get("name"))
 
     def selected_game_track(self):
         """Gewählter Eintrag der Spielstreckenliste oder None („Andere Datei“ bzw. andere Quelle)."""
@@ -150,27 +229,41 @@ class TemplateDialog(QDialog):
             widget.setVisible(spiel and entry is None)
         self.spacing.setVisible(kind != "gpx")
         self.spacing_label.setVisible(kind != "gpx")
+        if spiel:
+            self._match_base(entry)
         if kind == "spiel":
             texte = [tr("Imports centre line, heights and widths, optionally also pit lane, zones, starting grid, side "
                         "areas and scenery. If the track does not fit into the game world, it is rotated first.")]
+            if self._base_from_track and self.base.key() == traeger.game_key((entry or {}).get("code", "")):
+                texte.append(tr("Base package: {track} itself, so track and surroundings come from the same place "
+                                "(you can change it).", track=self._base_from_track))
             if entry is not None and entry.get("bruecke"):
-                texte.append(tr("This track crosses itself on a bridge; the generator has no bridges, the check "
-                                "reports the crossing as an error."))
+                texte.append(tr("This track crosses itself: the higher part is built as a bridge (deck, abutments, "
+                                "embankments). The check makes sure it lies high enough above the lower part."))
+            monaco = entry is not None and entry.get("code") in traeger.UNSUITABLE_GAME_CARRIERS
+            if monaco:                          # Verlauf ja, Welt nein: sagen warum und wohin gebaut wird
+                texte.append(tr("Monaco's own world can't be the base package (no free area: the town climbs the "
+                                "slope right up to the barriers). The layout is built into {base}; a flat world "
+                                "such as Silverstone suits it best (tested in the game).",
+                                base=traeger.base_label(self.base.key())))
             if entry is None:
                 texte.append(tr("Game folder "
                                 "…/2025_asset_groups/environment_package/tracks/<code>/wep/<code>_common.erp or the "
                                 "ERP or package of a mod. Scenery only works with an ERP."))
                 if self.game_tracks_error:
                     texte.append(tr("Game tracks not found: {fehler}", fehler=self.game_tracks_error))
-            texte.append(tr("For your own use only: packages with the layout of an original track contain parts "
-                            "derived from game data and should not be shared."))
-            self.hint.setText("\n".join(texte))
+            inhalt = "<br>".join(html.escape(t) for t in texte)
+            if monaco:
+                inhalt += ' <a href="hilfe:monaco">%s</a>' % html.escape(tr("Learn more"))
+            self.hint.setText(inhalt)
         else:
-            self.hint.setText({
+            self.hint.setText(html.escape({
                 "tum": tr(("TUM database (LGPL-3.0): centreline and widths, without heights. Axes: z = −y, right/left "
                            "widths are kept.")),
                 "gpx": tr("Circuit; the track is resampled at 5 m; width 14 m throughout; heights from <ele>."),
-            }[kind])
+            }[kind]))
+        if hasattr(self, "_passen"):
+            self._passen()                       # UX L19: neue Texte (Quelle, Grundpaket der Strecke) ganz zeigen
 
     def _path_changed(self, text):
         if self.kind.currentData() == "spiel" and text and not self.code.text().strip():
@@ -192,13 +285,13 @@ class TemplateDialog(QDialog):
         return {"kind": self.kind.currentData(), "path": path, "code": code, "fit": self.fit.isChecked(),
                 "spacing": self.spacing.value() or None,
                 "rennlogik": spiel and self.take_logic.isChecked(), "seitenraum": spiel and self.take_sides.isChecked(),
-                "kulisse": spiel and self.take_scenery.isChecked()}
+                "kulisse": spiel and self.take_scenery.isChecked(), "grundpaket": self.base.key()}
 
 
 class SuggestionDialog(QDialog):
     """Seed, Länge, Kurvenzahl und Mindestradius für den Zufallsvorschlag."""
 
-    def __init__(self, parent=None, seed=None):
+    def __init__(self, parent=None, seed=None, toolkit=None, base=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Generate suggestion"))
         self.setMinimumWidth(460)
@@ -239,6 +332,9 @@ class SuggestionDialog(QDialog):
         self.radius.setAccessibleName(tr("Minimum radius"))
         self.radius.setToolTip(tr("Smallest corner radius of the centreline; original tracks from 7.5 m (Bahrain)."))
         form.addRow(tr("Minimum radius"), self.radius)
+        self.base = BaseChoice(toolkit, base)
+        _fit_to_text(self)
+        form.addRow(tr(BASE_LABEL), self.base)
         layout.addLayout(form)
         self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         self.buttons.button(QDialogButtonBox.Ok).setText(tr("Generate"))
@@ -249,4 +345,32 @@ class SuggestionDialog(QDialog):
 
     def values(self):
         return {"seed": self.seed.value(), "length_m": self.length.value(), "curves": self.curves.value(),
-                "min_radius_m": self.radius.value()}
+                "min_radius_m": self.radius.value(), "grundpaket": self.base.key()}
+
+
+class NewProjectDialog(QDialog):
+    """„Neu“: leeres Projekt; gewählt wird nur das Grundpaket (änderbar später im Baudialog)."""
+
+    def __init__(self, parent=None, toolkit=None, base=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("New project"))
+        self.setMinimumWidth(520)
+        layout = QVBoxLayout(self)
+        intro = QLabel(tr("An empty track. Choose the base package it will be built into; you can change it later in "
+                          "the build dialog."))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        form = QFormLayout()
+        self.base = BaseChoice(toolkit, base)
+        _fit_to_text(self)
+        form.addRow(tr(BASE_LABEL), self.base)
+        layout.addLayout(form)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.buttons.button(QDialogButtonBox.Ok).setText(tr("Create"))
+        self.buttons.button(QDialogButtonBox.Cancel).setText(tr("Cancel"))
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+
+    def values(self):
+        return {"grundpaket": self.base.key()}
