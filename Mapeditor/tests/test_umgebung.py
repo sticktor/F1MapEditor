@@ -809,3 +809,49 @@ def test_schraegbild_eines_texturierten_wuerfels(tmp_path):
     assert farbe[0] > 2 * max(farbe[1], farbe[2])                      # Textur (rot) übernommen, schattiert
     innen = bild[24:40, 24:40, 3]
     assert (innen > 200).all()                                         # keine Löcher in großen Flächen
+
+
+# ------------------------------------------------------------------ Streckeneigene Spielobjekte (A2, 8.12.2026)
+BAK = "eaid://environment_package/tracks/baku/objects/idf/bak_building_high_03_b"
+BAK_FENSTER = "eaid://environment_package/tracks/baku/objects/idf/bak_windows_high_03_b"
+SIN = "eaid://environment_package/tracks/singapore/objects/idf/sin_andrews_cathedral_a"
+KATALOG_STRECKE = copy.deepcopy(KATALOG)
+KATALOG_STRECKE["modelle"] += [
+    {"modell": BAK, "name": "bak_building_high_03_b", "familie": "bak_building_high", "kategorie": "gebaeude",
+     "groesse_m": [211, 20, 42], "radius_m": 108, "quelle": "tracks/baku/wep/baku_common.erp", "im_traeger": False,
+     "strecke": "baku", "begleiter": [BAK_FENSTER]},
+    {"modell": BAK_FENSTER, "name": "bak_windows_high_03_b", "familie": "bak_windows_high", "kategorie": "gebaeude",
+     "groesse_m": [200, 18, 40], "radius_m": 100, "quelle": "tracks/baku/wep/baku_common.erp", "im_traeger": False,
+     "strecke": "baku", "begleiter_von": BAK},
+    {"modell": SIN, "name": "sin_andrews_cathedral_a", "familie": "sin_andrews_cathedral", "kategorie": "gebaeude",
+     "groesse_m": [61, 42, 74], "radius_m": 47, "quelle": "tracks/singapore/wep/singapore_common.erp",
+     "im_traeger": False, "strecke": "singapore"}]
+
+
+def test_katalog_herkunftsfilter_und_begleiter(env_window, monkeypatch):
+    w = env_window
+    stille_arbeiter(monkeypatch)
+    w.set_env_catalog(KATALOG_STRECKE)
+    panel = w.env_panel
+    names = lambda: {panel.list.item(r).data(Qt.UserRole) for r in range(panel.list.count())}
+    quellen = [panel.source.itemText(i) for i in range(panel.source.count())]
+    assert quellen == ["Alle Herkünfte", "Gemeinsame Spielobjekte", "Strecke: Baku", "Strecke: Singapore"]
+    assert BAK in names() and BAK_FENSTER not in names()                       # Fenster nur über das Gebäude
+    panel.source.setCurrentIndex(panel.source.findData("baku"))
+    assert names() == {BAK}
+    panel.source.setCurrentIndex(panel.source.findData(umgebung_ui_gemeinsam()))
+    assert names() == {BAUM, BAUM_B, BUSCH, HAUS}
+    panel.source.setCurrentIndex(0)
+    choose_model(w, BAK)
+    text = panel.details.text()
+    assert "Objekt der Spielstrecke Baku" in text and "kommt mit 1 angehängten Modell" in text
+    # 3D-Ansicht: der Begleiter steht an derselben Stelle wie sein Gebäude
+    objekte = [{"id": "o1", "modell": BAK, "x": 10.0, "z": 20.0, "hoehe_m": 0.0, "drehung_grad": 30.0, "skala": 1.0}]
+    mit = umgebung.mit_begleitern(objekte, umgebung.katalog_index(KATALOG_STRECKE))
+    assert [(o["id"], o["modell"], o["x"], o["z"], o["drehung_grad"]) for o in mit] == [
+        ("o1", BAK, 10.0, 20.0, 30.0), ("o1~b1", BAK_FENSTER, 10.0, 20.0, 30.0)]
+
+
+def umgebung_ui_gemeinsam():
+    from mapeditor.umgebung_ui import GEMEINSAM
+    return GEMEINSAM

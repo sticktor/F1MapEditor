@@ -564,6 +564,9 @@ def kulisse(archiv, code: str, transform, punkte_xz, halbbreiten, katalog_daten,
             eintrag = index.get(basis)
             if eintrag is None:
                 continue
+            if eintrag.get("begleiter_von"):       # Fenster/Schilder: setzt der Bau mit ihrem Gebäude (A2, 8.12.2026)
+                ausgelassen["begleiter"] += 1
+                continue
             kat = eintrag["kategorie"]
             if kat in ohne:
                 ausgelassen["kategorie"] += 1

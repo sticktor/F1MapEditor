@@ -1,5 +1,12 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.1.0
+
+- **Terrain of the original track:** *New from template → game track* with *Import terrain* takes over the hills and valleys of the original (e.g. the valley of Spa or the slopes of Suzuka). The ground of the track area follows a height map; near the track and at the edge of the track area the generated ground stays. Tested in the game with Suzuka and Spa
+- **Terrain brush:** in the Environment tab, raise, lower, smooth, flatten or erase the ground with the mouse. Each stroke is one undo step; the map shows the heights with colours and contour lines, the 3D view and the build use them for the ground and the driving physics. Tested in the game
+- **Objects of the game tracks:** the environment catalogue now also offers the own objects of all 25 game tracks, about 2,000 of them: the high-rises of Baku, the cathedral of Singapore, the signs of Las Vegas … A source list next to the category filters by track, and buildings come with their windows and signs. They are copied from your own F1 25 when you build; the new check UM-12 notes when many of them make the add-on bigger. Tested in the game
+- **Fixed:** a game track loaded from *New from template* could crash the game while loading when its pit lane ran around a tight corner on the pit side (e.g. Spa: pit exit behind La Source). The pit lane now ends before such a corner, and the build says so. 13 of the 25 game tracks get a shorter pit entry or exit. Tested in the game with Spa
+
 ## New in 1.0.1
 
 - **Fixed:** extracting a base package from your own game (first build on Spa, Suzuka and the other calendar tracks, or *Tools → Set up base package …*) failed with "Write-protected folder: …\Mapeditor" when Mapeditor was started by double-clicking `Mapeditor.exe`. It now uses a working folder in your local app data
@@ -134,7 +141,7 @@ Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
 ## Download
 
-`Mapeditor-1.0.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.1.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need

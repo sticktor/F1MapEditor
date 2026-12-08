@@ -9,12 +9,13 @@ import bisect
 import math
 from types import SimpleNamespace
 
+import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import (QBrush, QColor, QContextMenuEvent, QCursor, QPainter, QPainterPath, QPen, QPixmap,
-                           QPolygonF, QRadialGradient)
+from PySide6.QtGui import (QBrush, QColor, QContextMenuEvent, QCursor, QImage, QPainter, QPainterPath, QPen,
+                           QPixmap, QPolygonF, QRadialGradient)
 from PySide6.QtWidgets import QFrame, QGraphicsScene, QGraphicsView, QHBoxLayout, QToolButton
 
-from . import hoehenfarbe, umgebung
+from . import hoehenfarbe, hoehenkarte, umgebung
 from .i18n import N_, tr
 from .project import point_xyz, shifted_point
 from .input_geometry import input_geometry
@@ -34,6 +35,14 @@ ROTATE_HANDLE_PX = 30     # Abstand des Drehgriffs über dem Auswahlkasten
 SNAP_DEG = 15.0           # Raster beim Drehen mit Umschalt
 ENV_MODES = ("umgebung", "streuen")     # Werkzeuge für die Umgebungsebene (Taste U bzw. B)
 #: Farben der Geländeformen auf der Karte
+def hoehenlinien_schritt(spanne):
+    """Abstand der Höhenlinien (m) für eine Höhenspanne: etwa 10–20 Linien, Schritte 1, 2, 5, 10, 20, 50 …"""
+    for schritt in (0.5, 1, 2, 5, 10, 20, 50, 100, 200):
+        if spanne / schritt <= 20:
+            return float(schritt)
+    return 500.0
+
+
 TERRAIN_FARBEN = {"huegel": "#C08A4A", "senke": "#4F8FD0", "berge": "#9AA3AE"}
 ENV_HIT_PX = 7            # Trefferfläche eines Umgebungsobjekts mindestens (Pixel)
 ENV_TURN_HANDLE_PX = 16   # Drehgriff: so weit hinter der Spitze des Vorderpfeils (Pixel)
@@ -83,6 +92,7 @@ class MapView(QGraphicsView):
     env_disarm_requested = Signal()               # Esc: Modell der Platzierung abwählen
     env_face_track_requested = Signal()           # Taste T: gewählte Objekte mit der Vorderseite zur Strecke drehen
     terrain_place_requested = Signal(str, float, float)   # Klick mit gewählter Geländeform: Art, x, z (Definition)
+    terrain_brush_done = Signal(object)            # G3: Pinselstrich fertig, neuer Eintrag ``gelaende.hoehenkarte``
     hover_changed = Signal(object)                # Station unter der Maus auf der Strecke oder None
     issue_clicked = Signal(object)                # Marker einer Prüfmeldung angeklickt (die Meldung, UX M4)
 
@@ -179,6 +189,8 @@ class MapView(QGraphicsView):
         self.env_rubber = None         # {"a": Ansichtspunkt, "b": Ansichtspunkt, "basis": set, "mods": Modifier}
         self.env_area = None           # Bepflanzen-Geste: {"form", "a", "b", "punkte"} in Szenenkoordinaten
         self.env_hover = None
+        self.terrain_brush = None                  # G3: {"art", "radius_m", "staerke_m"} oder None
+        self._brush_stroke = None                  # laufender Strich: Arbeitskopie der Karte, letzter Punkt, Zielhöhe
         self.env_turn = None           # Drehen am Griff: {"centre": (x, z), "start": Grad, "orig": {id: Grad}, "delta": Grad}
         # Gelände: gewählte Art zum Setzen ("huegel"/"berge"), Radius der Vorschau, Ziehen eines Hügels/Bergs
         self.terrain_armed = None
@@ -531,6 +543,14 @@ class MapView(QGraphicsView):
                 painter.drawLine(QPointF(x * step, rect.top()), QPointF(x * step, rect.bottom()))
             for z in range(math.floor(rect.top() / step), math.ceil(rect.bottom() / step) + 1):
                 painter.drawLine(QPointF(rect.left(), z * step), QPointF(rect.right(), z * step))
+        if self.show_env:                    # G1: Höhenkarte als Farbschicht mit Höhenlinien (unter allem anderen)
+            karte, bild = self._hoehenbild()
+            if bild is not None:
+                painter.save()
+                painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                r = karte.raster
+                painter.drawImage(QRectF(karte.x0 - r / 2, karte.z0 - r / 2, karte.nx * r, karte.nz * r), bild)
+                painter.restore()
         if self.show_frame:
             shift = self.document.project.manifest.get("versatz", [0, 0, 0])
             painter.setPen(cosmetic("#D4AA61", 1.5, Qt.DashLine))
@@ -544,6 +564,44 @@ class MapView(QGraphicsView):
             painter.resetTransform()
             painter.drawPixmap(0, 0, pixmap)
             painter.restore()
+
+    def _hoehenbild(self):
+        """(Karte, QImage) der Höhenkarte: Farbe nach Höhe (Grün → Braun → Hell), dunklere Höhenlinien; zwischengespeichert
+        je Kartenstand. (None, None) ohne Karte."""
+        if self._brush_stroke is not None:
+            karte = self._brush_stroke["karte"]
+            if self._brush_stroke.get("bild_stand") != self._brush_stroke["stand"]:
+                self._hoehenbild_cache = (None, None)
+                self._brush_stroke["bild_stand"] = self._brush_stroke["stand"]
+        else:
+            karte = hoehenkarte.aus_gelaende((getattr(self.document, "env", None) or {}).get("gelaende"))
+        if karte is None:
+            return None, None
+        if getattr(self, "_hoehenbild_cache", (None,))[0] is karte:
+            return karte, self._hoehenbild_cache[1]
+        H = karte.H
+        ok = np.isfinite(H)
+        if not ok.any():
+            self._hoehenbild_cache = (karte, None)
+            return karte, None
+        lo, hi = float(np.nanmin(H)), float(np.nanmax(H))
+        t = np.clip((np.nan_to_num(H, nan=lo) - lo) / max(hi - lo, 1e-6), 0, 1)
+        stuetzen = np.array([0.0, 0.5, 1.0])
+        farben = np.array([[46, 125, 80], [176, 150, 90], [236, 234, 226]], float)
+        rgb = np.stack([np.interp(t, stuetzen, farben[:, k]) for k in range(3)], -1)
+        alpha = np.where(ok, 110, 0).astype(float)
+        schritt = hoehenlinien_schritt(hi - lo)
+        stufe = np.floor(np.nan_to_num(H, nan=lo) / schritt)
+        linie = np.zeros_like(ok)
+        linie[:, 1:] |= stufe[:, 1:] != stufe[:, :-1]
+        linie[1:, :] |= stufe[1:, :] != stufe[:-1, :]
+        linie &= ok
+        rgb[linie] *= 0.55
+        alpha[linie] = 190
+        rgba = np.ascontiguousarray(np.dstack([rgb, alpha]).astype(np.uint8))
+        bild = QImage(rgba.data, karte.nx, karte.nz, karte.nx * 4, QImage.Format_RGBA8888).copy()
+        self._hoehenbild_cache = (karte, bild)
+        return karte, bild
 
     def drawForeground(self, painter, rect):
         if self.analysis and self.preview:
@@ -838,6 +896,9 @@ class MapView(QGraphicsView):
                 return tr(("Paint with the mouse button held: planting happens there · radius and density in the "
                            "“Environment” tab · Esc: back"))
             return tr("Drag a rectangle: the area is planted · density in the “Environment” tab · Esc: back")
+        if self.terrain_brush:
+            return tr("Paint the terrain with the mouse button held · brush, radius and strength in the “Environment” "
+                      "tab · Ctrl+Z undoes a stroke · Esc: back")
         if self.terrain_armed:
             return (tr("Click places a hill (inside the track area, negative height = hollow) · Esc: back")
                     if self.terrain_armed == "huegel" else
@@ -958,6 +1019,11 @@ class MapView(QGraphicsView):
             if self.mode == "streuen" and self.env_form == "pinsel":
                 painter.setPen(QPen(QColor("#9CCC65"), 1.5, Qt.DashLine))
                 painter.drawEllipse(hover, self.env_radius * scale, self.env_radius * scale)
+            elif self.mode == "umgebung" and self.terrain_brush:
+                r = max(self.terrain_brush["radius_m"] * scale, 4.0)
+                painter.setPen(QPen(QColor("#E8C27A"), 1.5, Qt.DashLine))
+                painter.drawEllipse(hover, r, r)
+                painter.drawEllipse(hover, r * 0.5, r * 0.5)
             elif self.mode == "umgebung" and self.terrain_armed:
                 painter.setPen(QPen(QColor(TERRAIN_FARBEN[self.terrain_armed]), 1.5, Qt.DashLine))
                 painter.drawEllipse(hover, max(self.terrain_radius * scale, 4.0), max(self.terrain_radius * scale, 4.0))
@@ -1856,6 +1922,9 @@ class MapView(QGraphicsView):
                                  "punkte": [(scene_point.x(), scene_point.y())]}
                 self.viewport().update()
             return
+        if self.terrain_brush and document.env_editable and event.button() == Qt.LeftButton:
+            self._brush_start(scene_point.x(), scene_point.y())
+            return
         if self.terrain_armed and document.env_editable:
             self.terrain_place_requested.emit(self.terrain_armed, scene_point.x(), scene_point.y())
             return
@@ -1903,6 +1972,14 @@ class MapView(QGraphicsView):
     def _env_move(self, event):
         position = event.position()
         self.env_hover = QPointF(position)
+        if self._brush_stroke is not None:
+            if event.buttons() & Qt.LeftButton:
+                point = self.mapToScene(position.toPoint())
+                self._brush_weiter(point.x(), point.y())
+            return
+        if self.terrain_brush:
+            self.viewport().update()
+            return
         if self.env_turn is not None:
             point = self.mapToScene(position.toPoint())
             cx, cz = self.env_turn["centre"]
@@ -1948,7 +2025,56 @@ class MapView(QGraphicsView):
         else:
             self.viewport().update()
 
+    # ------------------------------------------------------------------ Geländepinsel (G3)
+    def _brush_basis(self):
+        """Ausgangshöhe für Punkte ohne Sollhöhe: Median der Streckenhöhen (so liegt die erzeugte Grundfläche fern der
+        Strecke)."""
+        pos = (self.preview or {}).get("pos") or []
+        return float(np.median([p[1] for p in pos])) if pos else 0.0
+
+    def _brush_start(self, x, z):
+        gelaende = (self.document.env or {}).get("gelaende")
+        karte = hoehenkarte.aus_gelaende(gelaende)
+        karte = karte.kopie() if karte is not None else hoehenkarte.feld_karte(
+            self.document.project.manifest.get("versatz", [0, 0, 0]))
+        b = self.terrain_brush
+        basis = self._brush_basis()
+        ziel = None
+        if b["art"] == "ebnen":
+            h = karte.abtasten(np.array([x]), np.array([z]))[0]
+            ziel = float(h) if np.isfinite(h) else basis
+        self._brush_stroke = {"karte": karte, "letzter": (x, z), "basis": basis, "ziel": ziel, "stand": 0,
+                              "geaendert": False}
+        self._brush_stroke["geaendert"] |= hoehenkarte.pinsel(karte, b["art"], x, z, b["radius_m"], b["staerke_m"],
+                                                             basis, ziel)
+        self._brush_stroke["stand"] += 1
+        self.viewport().update()
+
+    def _brush_weiter(self, x, z):
+        s, b = self._brush_stroke, self.terrain_brush
+        if s is None or b is None:
+            return
+        if math.hypot(x - s["letzter"][0], z - s["letzter"][1]) < max(b["radius_m"] / 3.0, 1.0):
+            self.viewport().update()
+            return
+        s["geaendert"] |= hoehenkarte.strich(s["karte"], b["art"], s["letzter"], (x, z), b["radius_m"], b["staerke_m"],
+                                             s["basis"], s["ziel"])
+        s["letzter"] = (x, z)
+        s["stand"] += 1
+        self.viewport().update()
+
+    def _brush_ende(self):
+        s, self._brush_stroke = self._brush_stroke, None
+        self._hoehenbild_cache = (None, None)
+        if s is not None and s["geaendert"]:
+            karte = s["karte"]
+            self.terrain_brush_done.emit(hoehenkarte.kodieren(karte) if np.isfinite(karte.H).any() else None)
+        self.viewport().update()
+
     def _env_release(self, event):
+        if self._brush_stroke is not None and event.button() == Qt.LeftButton:
+            self._brush_ende()
+            return
         document = self.document
         if self.env_turn is not None:
             turn, self.env_turn = self.env_turn, None
@@ -2003,8 +2129,8 @@ class MapView(QGraphicsView):
         if key == Qt.Key_Escape:
             if self._env_cancel():
                 return True
-            if self.env_model or self.terrain_armed:
-                self.env_model = self.terrain_armed = None
+            if self.env_model or self.terrain_armed or self.terrain_brush:
+                self.env_model = self.terrain_armed = self.terrain_brush = None
                 self.env_disarm_requested.emit()
                 self.viewport().update()
                 return True

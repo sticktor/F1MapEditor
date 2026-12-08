@@ -387,6 +387,10 @@ _R = [
           "Collision box of an own model overlaps the road or the pit lane", "docs/eigene_modelle_m5b.md",
           "M5b: Quader als SCON-Mauerflächen in der TRN~; auf Asphalt, Randstein, Linie, Boxengasse oder Startbox "
           "prallen Autos und KI dagegen (strecke/kollision.py)"),
+    Regel("UMG_STRECKENOBJEKTE", "UM-12", HINWEIS, "eingabe",
+          "Many models of game tracks: their textures make the track add-on bigger", QUELLEN["umgebung"],
+          "A2 (8.12.2026): streckeneigene Objekte werden samt Texturen ins Paket kopiert, gemessen grob 8 MB je Modell "
+          "(docs/forum_wuensche_gelaende_assets.md)"),
     # ---------------------------------------------------------------- Eigene 3D-Modelle (M3, strecke/eigene_modelle.py)
     Regel("MOD_DATEI", "MO-01", FEHLER, "eingabe", "Own model cannot be used: file missing, unreadable or too large",
           QUELLEN["modelle"], "eigene_modelle.untersuchen: unlesbar, komprimiert, ohne Dreiecke, > 250.000 Dreiecke "

@@ -15,12 +15,19 @@ from PySide6.QtWidgets import (
 )
 
 from . import umgebung
-from .i18n import meldung, tr
+from .i18n import meldung, tr, trn
 from .ux import zahl
 
 
 #: Filterwert „Own models“ im Katalog (Einträge mit ``quelle == "projekt"``)
 EIGENE = "__projekt__"
+#: Herkunftsfilter (A2, 8.12.2026): gemeinsame Spielobjekte (``core_assets``) bzw. eine Spielstrecke (Feld ``strecke``)
+GEMEINSAM = "__gemeinsam__"
+
+
+def streckenname(code):
+    """Anzeigename einer Spielstrecke aus ihrem Code („spa_francorchamps“ → „Spa Francorchamps“)."""
+    return str(code).replace("_", " ").title()
 
 
 def anzeigename(eintrag):
@@ -143,6 +150,8 @@ class EnvironmentPanel(QScrollArea):
     terrain_armed = Signal(object)           # "huegel"/"berge" zum Setzen per Klick oder None
     terrain_values_changed = Signal(dict)    # Höhe/Radius des gewählten Hügels/Bergs {feld: wert}
     terrain_delete_requested = Signal()
+    terrain_brush_changed = Signal(object)   # G3: {"art", "radius_m", "staerke_m"} oder None
+    terrain_map_remove_requested = Signal()
     library_requested = Signal()             # Modellbibliothek öffnen (20.11.2026)
     save_to_library_requested = Signal(str)  # eigenes Modell (Name ohne usr_) in die Bibliothek
     plant_now_requested = Signal()           # Band/Innenfeld ohne Zeichnen bepflanzen (20.11.2026)
@@ -207,6 +216,11 @@ class EnvironmentPanel(QScrollArea):
         for key in umgebung.KATEGORIEN:
             self.category.addItem(tr(umgebung.KATEGORIE_NAMEN[key]), key)
         self.category.currentIndexChanged.connect(self.fill_list)
+        self.source = QComboBox()
+        self.source.setToolTip(tr("Show only shared game objects or the objects of one game track (buildings of Baku, "
+                                  "Singapore …). They are copied from your own F1 25 when you build."))
+        self.source.addItem(tr("All sources"), None)
+        self.source.currentIndexChanged.connect(self.fill_list)
         self.reload_button = QPushButton(tr("Reload catalogue"))
         self.reload_button.setToolTip(tr(("Rebuild the catalogue from the game folder (takes a while; the game folder "
                                           "is only read).")))
@@ -217,6 +231,7 @@ class EnvironmentPanel(QScrollArea):
         self.import_button.clicked.connect(self.import_requested)
         row.addWidget(self.search, 1)
         row.addWidget(self.category)
+        row.addWidget(self.source)
         self.library_button = QPushButton(tr("Library …"))
         self.library_button.setToolTip(tr("Your model library across all projects: take a saved own model into this "
                                           "project, or delete it from the library."))
@@ -474,9 +489,68 @@ class EnvironmentPanel(QScrollArea):
         self.terrain_delete.clicked.connect(self.terrain_delete_requested)
         felder.addWidget(self.terrain_delete)
         layout.addWidget(self.terrain_fields)
+        # G3: Geländepinsel auf der Höhenkarte
+        self.brush_button = QPushButton(tr("Terrain brush"))
+        self.brush_button.setCheckable(True)
+        self.brush_button.setToolTip(tr("Paint the ground of the track area with the mouse button held: raise, lower, "
+                                        "smooth or flatten. Near the track (10 m + 40 m) the build keeps the height of "
+                                        "the track. One stroke is one undo step."))
+        self.brush_button.toggled.connect(self._brush_toggled)
+        layout.addWidget(self.brush_button)
+        self.brush_fields = QWidget()
+        bform = QFormLayout(self.brush_fields)
+        bform.setContentsMargins(0, 0, 0, 0)
+        bform.setVerticalSpacing(3)
+        self.brush_mode = QComboBox()
+        for key, text in (("heben", tr("Raise")), ("senken", tr("Lower")), ("glaetten", tr("Smooth")),
+                          ("ebnen", tr("Flatten")), ("loeschen", tr("Erase"))):
+            self.brush_mode.addItem(text, key)
+        self.brush_mode.setToolTip(tr("Flatten levels to the height where the stroke starts; Erase returns the ground "
+                                      "to the generated height."))
+        self.brush_radius = _spin(10, 400, 60, 10, 0, " m")
+        self.brush_radius.setToolTip(tr("Radius of the brush; the edge fades out smoothly"))
+        self.brush_strength = _spin(0.1, 20, 1.0, 0.5, 1, " m")
+        self.brush_strength.setToolTip(tr("Height change per dab at the centre (Raise/Lower)"))
+        bform.addRow(tr("Brush"), self.brush_mode)
+        bform.addRow(tr("Radius"), self.brush_radius)
+        bform.addRow(tr("Strength"), self.brush_strength)
+        for w in (self.brush_mode,):
+            w.currentIndexChanged.connect(self._brush_send)
+        for w in (self.brush_radius, self.brush_strength):
+            w.valueChanged.connect(self._brush_send)
+        self.map_remove_button = QPushButton(tr("Remove height map"))
+        self.map_remove_button.setToolTip(tr("Delete all painted or imported terrain heights (Ctrl+Z undoes)"))
+        self.map_remove_button.clicked.connect(self.terrain_map_remove_requested)
+        bform.addRow("", self.map_remove_button)
+        self.brush_fields.setVisible(False)
+        layout.addWidget(self.brush_fields)
         layout.addStretch(1)
         self._terrain_form = None
         return box
+
+    def brush_values(self):
+        """Werte des Geländepinsels oder None, wenn er nicht aktiv ist."""
+        if not self.brush_button.isChecked():
+            return None
+        return {"art": self.brush_mode.currentData(), "radius_m": self.brush_radius.value(),
+                "staerke_m": self.brush_strength.value()}
+
+    def _brush_toggled(self, on):
+        self.brush_fields.setVisible(on)
+        if on and not self._loading:
+            self.disarm_terrain()
+            self.disarm_models()
+        self._brush_send()
+
+    def _brush_send(self, *_args):
+        if not self._loading:
+            self.terrain_brush_changed.emit(self.brush_values())
+
+    def disarm_brush(self):
+        self._loading = True
+        self.brush_button.setChecked(False)
+        self.brush_fields.setVisible(False)
+        self._loading = False
 
     def _set_terrain_range(self, art):
         grenzen = umgebung.FORM_GRENZEN[art]
@@ -490,6 +564,8 @@ class EnvironmentPanel(QScrollArea):
             return
         andere = self.mountain_button if art == "huegel" else self.hill_button
         if on:
+            self.disarm_brush()
+            self.terrain_brush_changed.emit(None)
             self._loading = True
             andere.setChecked(False)
             self._set_terrain_range(art)
@@ -645,13 +721,32 @@ class EnvironmentPanel(QScrollArea):
         """Katalog setzen (None = nicht geladen); ``text`` ist die Statuszeile darunter."""
         self.models = list((katalog or {}).get("modelle", []))
         self.index = umgebung.katalog_index(katalog)
+        self._quellen_fuellen()
         self.fill_list()
         self.status.setText(text if text is not None else
                             tr("{anzahl} models in the catalogue", anzahl=zahl(len(self.models), 0)) if katalog else
                             tr("Catalogue not loaded yet"))
 
+    def _quellen_fuellen(self):
+        """Herkunftsfilter: alle, gemeinsame Spielobjekte, je Spielstrecke mit eigenen Objekten (Auswahl bleibt)."""
+        alt = self.source.currentData()
+        strecken = sorted({m["strecke"] for m in self.models if m.get("strecke") and not m.get("begleiter_von")},
+                          key=streckenname)
+        self.source.blockSignals(True)
+        self.source.clear()
+        self.source.addItem(tr("All sources"), None)
+        if strecken:
+            self.source.addItem(tr("Shared game objects"), GEMEINSAM)
+            for code in strecken:
+                self.source.addItem(tr("Track: {track}", track=streckenname(code)), code)
+        i = self.source.findData(alt)
+        self.source.setCurrentIndex(max(i, 0))
+        self.source.setVisible(bool(strecken))
+        self.source.blockSignals(False)
+
     def fill_list(self, *_args):
         key = self.category.currentData()
+        herkunft = self.source.currentData()
         needle = self.search.text().strip().casefold()
         keep = {i.data(Qt.UserRole) for i in self.list.selectedItems()}
         self.list.blockSignals(True)
@@ -662,6 +757,12 @@ class EnvironmentPanel(QScrollArea):
                 if m.get("quelle") != "projekt":
                     continue
             elif key and m.get("kategorie") != key:
+                continue
+            if m.get("begleiter_von"):           # Fenster/Schilder kommen mit ihrem Gebäude (A2)
+                continue
+            if herkunft == GEMEINSAM and (m.get("strecke") or m.get("quelle") == "projekt"):
+                continue
+            if herkunft not in (None, GEMEINSAM) and m.get("strecke") != herkunft:
                 continue
             if needle and needle not in f"{m.get('name', '')} {m.get('familie', '')} {m.get('modell', '')}".casefold():
                 continue
@@ -713,9 +814,10 @@ class EnvironmentPanel(QScrollArea):
         return item.data(Qt.UserRole) if item is not None and item.isSelected() else None
 
     def disarm(self):
-        """Auswahl im Katalog und Geländeknöpfe aufheben (Esc auf der Karte)."""
+        """Auswahl im Katalog, Geländeknöpfe und Geländepinsel aufheben (Esc auf der Karte)."""
         self.disarm_terrain()
         self.disarm_models()
+        self.disarm_brush()
 
     def disarm_models(self):
         self.list.blockSignals(True)
@@ -787,7 +889,12 @@ class EnvironmentPanel(QScrollArea):
         else:
             quelle = str(eintrag.get("quelle") or "")
             teile = quelle.replace("\\", "/").split("/")
-            if len(teile) > 2 and teile[0] == "tracks":  # UX T12: Strecke statt ERP-Pfad, Kennung und Pfad im Tooltip
+            if eintrag.get("strecke"):                  # A2: streckeneigenes Objekt
+                lines.append(tr("Object of the game track {track}", track=streckenname(eintrag["strecke"])))
+                if eintrag.get("begleiter"):
+                    lines.append(trn(len(eintrag["begleiter"]), "comes with {n} attached model (windows, signs …)",
+                                     "comes with {n} attached models (windows, signs …)"))
+            elif len(teile) > 2 and teile[0] == "tracks":  # UX T12: Strecke statt ERP-Pfad, Kennung und Pfad im Tooltip
                 lines.append(tr("From the game files ({track})", track=teile[1].replace("_", " ").title()))
             if quelle:
                 self.details.setToolTip(umgebung.kurzname(modell) + "\n" + tr("Source: {quelle}", quelle=quelle))

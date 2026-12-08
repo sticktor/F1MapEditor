@@ -1135,6 +1135,10 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
         gelaende (dict): Parameter für 'adaptiv' (h_min, h_max, rand_h, abstufung, neigung_warnung).
         huegel (list[float], None): experimentell, Hügel/Senken mit diesen Höhen in die Grundfläche
             (``huegel_anwenden``; sichtbar und Fahrphysik).
+        hoehenkarte (``hoehenkarte.Hoehenkarte``, None): G1 (8.12.2026), Sollhöhen der Grundfläche in
+            Projektkoordinaten (``umgebung.json`` → ``gelaende.hoehenkarte``), nach den Hügeln angewandt
+            (``hoehenkarte.anwenden``, an Strecke und Lochrand ausgeblendet; sichtbar und Fahrphysik). Mit 'adaptiv'
+            wird die Grundfläche dafür höchstens so grob wie das Raster der Karte (``h_max``).
         welt_uv (str, 'konstant'): Strom 4.zw der Terrain-Vertices: 'konstant' (ein Vorlagentexel je Material,
             keine Portimão-Geister) oder 'echt' (Weltprojektion über das Loch, für eigene Weltkarten;
             docs/welt_texturen.md).
@@ -1262,8 +1266,11 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
     if grund_art == 'adaptiv':
         try:
             brueckenkoerper = bool(np.asarray(netz.get('ohne_grund', np.zeros(len(o), bool)), bool).any())
+            g_opt = dict(optionen.get('gelaende') or {})
+            if optionen.get('hoehenkarte') is not None:          # G1: Sollhöhen brauchen ein feines Netz
+                g_opt['h_max'] = min(float(g_opt.get('h_max', 64.0)), 2.0 * float(optionen['hoehenkarte'].raster))
             grund = gelaende.adaptive_grundflaeche(pos, tri[~markierung], loch, kanten_teilen=brueckenkoerper,
-                                                   **(optionen.get('gelaende') or {}))
+                                                   **g_opt)
         except gelaende.GelaendeFehler as exc:
             raise GeometrieFehler('Adaptive ground surface: %s (way out: grundflaeche=raster)' % exc) from exc
     elif mit_grund:
@@ -1275,6 +1282,16 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
         nutz = np.unique(tri[~markierung])
         info_huegel = huegel_anwenden(grund['positionen'], pos[nutz], loch, list(optionen['huegel']))
         bericht['huegel'] = info_huegel
+    if grund is not None and optionen.get('hoehenkarte') is not None:
+        from . import hoehenkarte as hk
+        nutz = np.unique(tri[~markierung])
+        ziele = np.unique(np.round(pos[nutz][:, (0, 2)] / 4.0), axis=0) * 4.0
+        abstand = _abstand_xz(grund['positionen'], np.c_[ziele[:, 0], np.zeros(len(ziele)), ziele[:, 1]])
+        # unter breiten Flächen (Auslauf, Boxengasse) ist der nächste Vertex weit weg: bedeckte Punkte zählen als 0 m
+        bedeckt = gelaende._punkt_in_dreiecken(grund['positionen'][:, (0, 2)], T_boden[:, :, (0, 2)])
+        abstand[bedeckt] = 0.0
+        bericht['hoehenkarte'] = hk.anwenden(grund['positionen'], abstand, loch, optionen['hoehenkarte'],
+                                             platzierung.VERSATZ)
     if grund is not None and optionen.get('fundamente'):
         nutz = np.unique(tri[~markierung])
         bericht['fundamente'] = fundamente_anwenden(grund['positionen'], pos[nutz], list(optionen['fundamente']))

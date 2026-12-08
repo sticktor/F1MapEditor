@@ -42,7 +42,15 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 SCHEMA = 1
-KATALOG_SCHEMA = 1
+KATALOG_SCHEMA = 2
+#: Streckeneigene Objekte (A2, 8.12.2026): ``eaid://environment_package/tracks/<code>/objects/…`` der Spielstrecken
+STRECKEN_OBJEKT = re.compile(r"^eaid://environment_package/tracks/([a-z0-9_]+)/objects/")
+#: Größte waagrechte Ausdehnung eines streckeneigenen Katalogmodells (m); größere sind zusammengefasste Fernkulisse
+STRECKEN_MAX_M = 300.0
+#: UM-12: ab so vielen Modellen aus Spielstrecken ein Hinweis auf die Paketgröße; gemessen 8.12.2026: 9 Modelle (Baku,
+#: Singapur, Las Vegas, Melbourne, Begleiter eingerechnet) brachten 75,8 MB Texturen mit, also grob 8 MB je Modell
+STRECKEN_HINWEIS_TYPEN = 10
+STRECKEN_MB_JE_MODELL = 8.0
 #: Kategorien des Katalogs (Vertrag Abschnitt 2)
 KATEGORIEN = ("baum", "busch", "palme", "gebaeude", "zelt", "moebel", "flagge", "licht", "sonstiges")
 #: Bäume, Büsche, Palmen → Layer ``speedtrees``, alles andere → ``dressing``
@@ -210,6 +218,12 @@ def _gelaende_normalisieren(g, ids) -> dict:
                 raise UmgebungFehler("%s %s: radius_m %.0f outside %.0f…%.0f" % (art, fid, f["radius_m"], rmin, rmax))
             neu.append(f)
         g[art] = neu
+    if g.get("hoehenkarte") is not None:         # G1: Sollhöhen der Grundfläche (strecke/hoehenkarte.py)
+        from . import hoehenkarte as hk
+        try:
+            hk.dekodieren(g["hoehenkarte"])
+        except hk.HoehenkarteFehler as e:
+            raise UmgebungFehler(str(e))
     return g
 
 
@@ -324,8 +338,48 @@ _AUSSCHLUSS_WORT = re.compile(r"(^|_)(pit|pits|pitlane|garage|barrier|armco|tecp
                               r"vehicle|marshal|crowd|character|people|podium|gameplay|safety)(_|$)")
 
 
+#: Streckeneigene Objekte ohne Kulissenwert: zusammengefasste Netze (``…_multi.…``), Sponsorflächen, Boxen, Barrieren,
+#: Zonenschilder (``drs``/``sm``), Fernkulisse und Horizont, Fahrbahnteile
+_AUSSCHLUSS_STRECKE = re.compile(r"(^|_)(multi|sponsor|sponsors|ref|pit|pits|pitlane|pitwall|pitgarage|garage|barrier|"
+                                 r"armco|tecpro|tyre|tyres|fence|catchfence|kerb|kerbs|road|decal|decals|terrain|"
+                                 r"horizon|crowd|marshal|podium|gantry|startlight|drs|sm|car|cars|vehicle|safety|"
+                                 r"gameplay|collision|shadow|proxy)(_|$|\.)")
+#: … und Teilwörter, die auch ohne Trennstrich vorkommen (``spa_dressing_pitbox_a``, ``fenceunit_white_…``)
+_AUSSCHLUSS_STRECKE_TEIL = re.compile(r"pitbox|pitwall|pitlane|pitgarage|pitbuilding|fenceunit|fencing|startline|"
+                                      r"landscape|verge|pole_cam|camera|tyrewall|armco|tecpro|barrier|sponsor|_multi|"
+                                      r"kerb|marshal|grid_|racing_line|trackside_cam")
+_STRECKE_KATEGORIE = (
+    (r"tent|marquee|gazebo|pavilion|canopy|awning", "zelt"),
+    (r"light|lamp|lantern", "licht"),
+    (r"flag|banner|bunting|buntin", "flagge"),
+    (r"tree|palm|bush|hedge|plant", None),          # Pflanzen der Strecke: nur als Pflanzenmodell sinnvoll, aus
+    (r"bench|bin|planter|furniture|table|chair|seat|bollard|post|kiosk", "moebel"),
+    (r"build|house|tower|hotel|grandstand|stand|bridge|wall|feature|church|mosque|palace|block|facade|office|"
+     r"apartment|shop|warehouse|hangar|station|roof|commbox|windows|cathedral|bank|stadium|temple|museum|hall|"
+     r"centre|center|arena|mall|casino|resort|marina|skyscraper|citibank|overpass|terminal|clubhouse|villa", "gebaeude"),
+)
+
+
+def kategorie_strecke(basis: str, groesse_m: Optional[Sequence[float]] = None) -> Optional[str]:
+    """Kategorie eines streckeneigenen Objekts (``tracks/<code>/objects/…``) aus dem Namen; None = nicht im Katalog
+    (``_AUSSCHLUSS_STRECKE``, größer als ``STRECKEN_MAX_M``)."""
+    if not STRECKEN_OBJEKT.match(basis) or ".idf-" in basis:
+        return None
+    name = basis.rsplit("/", 1)[-1]
+    if _AUSSCHLUSS_STRECKE.search(name) or _AUSSCHLUSS_STRECKE_TEIL.search(name):
+        return None
+    if groesse_m is not None and max(float(groesse_m[0]), float(groesse_m[2])) > STRECKEN_MAX_M:
+        return None
+    for muster, kat in _STRECKE_KATEGORIE:
+        if re.search(muster, name):
+            return kat
+    return "sonstiges"
+
+
 def kategorie(basis: str, hoehe_m: Optional[float] = None) -> Optional[str]:
     """Kategorie aus dem Pfad der Basis-Kennung (None = keine Kulisse: Barrieren, Fahrzeuge, Boxen …)."""
+    if STRECKEN_OBJEKT.match(basis):
+        return kategorie_strecke(basis)
     if not basis.startswith(CORE) or ".idf-" in basis:
         return None
     teile = basis[len(CORE):].split("/")
@@ -390,13 +444,18 @@ def traeger_oeffnen(pfad: str):
 
 
 def _toc_lesen(pfad: str):
-    """Arbeitsprozess: Kulissenmodelle, Materialbindungen und Kollisionen einer Spiel-ERP (nur Inhaltsverzeichnis)."""
-    from ego import erp as _erp
-    modelle, bindungen, kollision = [], [], []
+    """Arbeitsprozess: Kulissenmodelle, Materialbindungen und Kollisionen einer Spiel-ERP (nur Inhaltsverzeichnis),
+    dazu die Orte der streckeneigenen Objekte in ihren Ebenen (``orte``: je Instanz das Tupel der Modelle, die mit
+    identischer Lagematrix dort stehen; daraus ``_begleiter``)."""
+    from ego import erp as _erp, pkg
+    modelle, bindungen, kollision, ebenen = [], [], [], []
     with _erp.open_erp(pfad) as a:
         for r in a:
             k = r.identifier
-            if not k.startswith(CORE):
+            if k.endswith(".layer"):
+                ebenen.append(r)
+                continue
+            if not (k.startswith(CORE) or STRECKEN_OBJEKT.match(k)):
                 continue
             if r.resource_type == "GfxModelRes" and k.endswith(".idf?model"):
                 modelle.append(k[:-len(".idf?model")])
@@ -404,7 +463,53 @@ def _toc_lesen(pfad: str):
                 bindungen.append(k[:-len(".emb?context=default")])
             elif r.resource_type == "PYRB":
                 kollision.append(k.split(".idf", 1)[0])
-    return pfad, modelle, bindungen, kollision
+        orte = {}
+        for r in ebenen:
+            try:
+                instanzen = pkg.lesen(r.fragments[0].read()).instanzen()
+            except Exception:  # noqa: BLE001  (fremde Ebenenformate)
+                continue
+            for inst in instanzen:
+                if not inst.modell or inst.matrix is None:
+                    continue
+                b = re.sub(r"\.idf(\?.*)?$", "", inst.modell)
+                if not STRECKEN_OBJEKT.match(b):
+                    continue
+                schluessel = tuple(round(float(v), 2) for v in inst.matrix)
+                orte.setdefault(schluessel, set()).add(b)
+    return pfad, modelle, bindungen, kollision, [tuple(sorted(m)) for m in orte.values()]
+
+
+def _begleiter(orte, groessen) -> Tuple[Dict[str, List[str]], Dict[str, str]]:
+    """Begleitmodelle (Fenster, Schilder …) streckeneigener Objekte: Modelle, die in den Ebenen der Spielstrecke mit
+    genau derselben Lagematrix wie ein größeres Modell stehen (Baku: ``bak_windows_high_03_b`` und
+    ``bak_signs_high_03_b`` auf ``bak_building_high_03_b``). Ein Modell gilt nur als Begleiter, wenn es nie allein
+    steht. Rückgabe: ({Hauptmodell: [Begleiter]}, {Begleiter: Hauptmodell})."""
+    def volumen(b):
+        g = groessen.get(b)
+        if not g or g[0] is None:
+            return 0.0
+        lo, hi = g[0], g[1]
+        return float(np.prod([max(hi[i] - lo[i], 0.01) for i in range(3)]))
+    allein, mit = Counter(), {}
+    for gruppe in orte:
+        if len(gruppe) == 1:
+            allein[gruppe[0]] += 1
+            continue
+        haupt = max(gruppe, key=lambda b: (volumen(b), b))
+        for b in gruppe:
+            if b != haupt:
+                mit.setdefault(b, Counter())[haupt] += 1
+    begleiter, von = {}, {}
+    for b, haupt in mit.items():
+        if allein[b] or len(haupt) != 1:
+            continue
+        h = next(iter(haupt))
+        if h in mit:                       # Hauptmodell ist selbst Begleiter eines anderen: keine Ketten
+            continue
+        von[b] = h
+        begleiter.setdefault(h, []).append(b)
+    return {h: sorted(v) for h, v in begleiter.items()}, von
 
 
 def _aabb_lesen(auftrag):
@@ -494,8 +599,9 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
     log = protokoll or (lambda *_: None)
     log("Katalog: %d Strecken-ERPs lesen …" % len(dateien))
     toc = parallel.abbilden(_toc_lesen, dateien, aufwand=[os.path.getsize(f) for f in dateien])
-    quelle, bindung, kollision, strecken = {}, set(), set(), {}
-    for pfad, modelle, bind, koll in toc:
+    quelle, bindung, kollision, strecken, orte = {}, set(), set(), {}, []
+    for pfad, modelle, bind, koll, ort in toc:
+        orte += ort
         rel = os.path.relpath(pfad, os.path.join(so, "2025_asset_groups", "environment_package")).replace("\\", "/")
         bindung |= set(bind)
         kollision |= set(koll)
@@ -520,6 +626,9 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
             a.close()
     kandidaten = [b for b, (p, mit_bindung) in quelle.items() if mit_bindung and kategorie(b) is not None
                   and b not in kollision]
+    # Begleiter streckeneigener Objekte brauchen ihre Größe auch, wenn sie selbst nicht in die Liste kommen
+    kandidaten += sorted({b for g in orte if len(g) > 1 for b in g if b in quelle and quelle[b][1]} - set(kandidaten)
+                         - kollision)
     kandidaten += [b for b in nur_traeger if kategorie(b) is not None and b not in kollision]
     auftraege = {}
     for b in kandidaten:
@@ -529,13 +638,21 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
     for liste in parallel.abbilden(_aabb_lesen, sorted(auftraege.items())):
         for b, lo, hi, kugel in liste:
             groessen[b] = (lo, hi, kugel)
+    begleiter, begleiter_von = _begleiter(orte, groessen)
     modelle = []
     for b in sorted(kandidaten):
         lo, hi, _k = groessen.get(b, (None, None, None))
         if lo is None:
             continue
         g = [round(float(hi[i] - lo[i]), 3) for i in range(3)]
-        kat = kategorie(b, g[1])
+        if STRECKEN_OBJEKT.match(b):
+            kat = kategorie_strecke(b, g)
+            h = begleiter_von.get(b)
+            if kat is None and h is not None and h in groessen and groessen[h][0] is not None and kategorie_strecke(
+                    h, [groessen[h][1][i] - groessen[h][0][i] for i in range(3)]) is not None:
+                kat = "sonstiges"              # Begleiter eines Katalogmodells behalten, auch wenn sein Name nicht passt
+        else:
+            kat = kategorie(b, g[1])
         if kat is None:
             continue
         rad = max(math.hypot(x, z) for x in (lo[0], hi[0]) for z in (lo[2], hi[2]))
@@ -546,9 +663,21 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
                         "aabb_max": [round(float(v), 3) for v in hi],
                         "quelle": ("tracks/" + os.path.relpath(q[0], tracks).replace("\\", "/")) if q else "traeger",
                         "strecken": sorted(strecken.get(b, ())), "im_traeger": b in im_traeger})
+        sm = STRECKEN_OBJEKT.match(b)
+        if sm:
+            modelle[-1]["strecke"] = sm.group(1)
+    # Begleiter nur, wenn beide Seiten im Katalog stehen
+    drin = {m["modell"] for m in modelle}
+    for m in modelle:
+        liste = [x for x in begleiter.get(m["modell"], ()) if x in drin]
+        if liste:
+            m["begleiter"] = liste
+        if m["modell"] in begleiter_von and begleiter_von[m["modell"]] in drin:
+            m["begleiter_von"] = begleiter_von[m["modell"]]
     daten = {"schema": KATALOG_SCHEMA, "spielordner": so, "traeger": stempel["traeger"]["pfad"] if traeger else None,
              "erzeugt": datetime.datetime.now().isoformat(timespec="seconds"), "stempel": stempel,
-             "erps": len(dateien), "modelle_core_assets": len(quelle), "modelle": modelle,
+             "erps": len(dateien), "modelle_core_assets": sum(1 for b in quelle if b.startswith(CORE)),
+             "modelle_strecke": sum(1 for m in modelle if m.get("strecke")), "modelle": modelle,
              "je_kategorie": dict(Counter(m["kategorie"] for m in modelle).most_common()),
              "laufzeit_s": round(time.time() - t0, 2), "aus_zwischenspeicher": False}
     try:
@@ -938,6 +1067,17 @@ def pruefen_mit_geprueft(daten, definition_oder_generatorausgabe=None, versatz=N
                 continue
             m.append(meldung("UMG_MODELL_UNBEKANNT", "Object %s: model %s not in the catalogue"
                              % (o["id"], o["modell"].rsplit("/", 1)[-1]), ort(None, None, welt(o), o["id"])))
+        gp.add("UMG_STRECKENOBJEKTE")
+        typen = set()
+        for o in obj:
+            e = bekannt.get(o["modell"])
+            if e and e.get("strecke") and not e.get("im_traeger"):
+                typen.add(o["modell"])
+                typen.update(b for b in e.get("begleiter", ()) if b in bekannt)
+        if len(typen) >= STRECKEN_HINWEIS_TYPEN:
+            m.append(meldung("UMG_STRECKENOBJEKTE", "%d models of game tracks are copied with their textures into the "
+                             "track (roughly %d MB more)" % (len(typen), round(len(typen) * STRECKEN_MB_JE_MODELL)),
+                             ist=len(typen), soll=STRECKEN_HINWEIS_TYPEN - 1))
     x0, z0, kante = LOCH
     for o in obj:
         w = welt(o)
@@ -1451,6 +1591,11 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
             index = katalog_index(katalog(spielordner))
         except UmgebungFehler:
             index = {}
+    # Begleiter (Fenster, Schilder streckeneigener Gebäude, ``_begleiter``) kommen mit ihrem Hauptmodell
+    begleiter = {m: [b for b in (index.get(m) or {}).get("begleiter", ()) if b in index] for m in modelle}
+    for b in sorted({b for liste in begleiter.values() for b in liste} - set(modelle)):
+        if archiv.find(b + ".idf?model") is None or archiv.find(b + ".emb?context=default") is None:
+            fehlen.append(b)
     unbekannt =[m for m in fehlen if m not in index]
     if unbekannt:
         raise UmgebungFehler("Models neither in the base package nor in the catalogue: %s" % ", ".join(unbekannt[:5]))
@@ -1524,6 +1669,14 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
         _text_setzen(p, inst.block, ("overrides", "Model", "model"), modell + ".idf?context=render")
         _text_setzen(p, inst.block, ("overrides", "Model", "mat binding"), modell + ".emb?context=default")
         pkg.instanz_matrix_setzen(p, inst, lagematrix(wx, y, wz, o["drehung_grad"], o["skala"]))
+        for k, b in enumerate(begleiter.get(o["modell"], ())):    # gleiche Lage wie das Hauptmodell (Spielebene)
+            bname = "%s$umg_%s_b%d" % (im_traeger, o["id"], k + 1)
+            buid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:umgebung:" + bname).bytes
+            binst = pkg.instanz_hinzufuegen(p, vi, [wx, y, wz], bname, buid)
+            _text_setzen(p, binst.block, ("overrides", "Model", "model"), b + ".idf?context=render")
+            _text_setzen(p, binst.block, ("overrides", "Model", "mat binding"), b + ".emb?context=default")
+            pkg.instanz_matrix_setzen(p, binst, lagematrix(wx, y, wz, o["drehung_grad"], o["skala"]))
+            bericht["begleiter"] = bericht.get("begleiter", 0) + 1
         if o["modell"] in eigen:
             eb_m = bericht["eigene_modelle"]["modelle"]["usr_" + eigen[o["modell"]]]
             eb_m["instanzen"] += 1

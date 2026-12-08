@@ -264,6 +264,16 @@ class Document(QObject):
                     liste[:] = [f for f in liste if f["id"] != kennung]
         self.edit_env(tr("Delete terrain shape"), operation)
 
+    def terrain_map_set(self, eintrag, text=None):
+        """Höhenkarte (``gelaende.hoehenkarte``, G1/G3) setzen oder mit None entfernen; ein Undo-Schritt."""
+        def operation(env):
+            gelaende = env.setdefault("gelaende", {})
+            if eintrag is None:
+                gelaende.pop("hoehenkarte", None)
+            else:
+                gelaende["hoehenkarte"] = copy.deepcopy(eintrag)
+        return self.edit_env(text or (tr("Remove height map") if eintrag is None else tr("Paint terrain")), operation)
+
     def env_add(self, objekte, text=None, select=True):
         """Neue Objekte (fertige Einträge) in einem Undo-Schritt anlegen und wählen."""
         objekte = [umgebung.normalisiere_objekt(o) for o in objekte]

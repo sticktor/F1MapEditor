@@ -71,6 +71,7 @@ UMG_BERG_LAGE;UM-07;Mountain with its centre inside the track area or more than 
 UMG_BERG_RAND;UM-08;Mountain reaches the edge of the track area and is cut off there;Berg reicht an den Rand des Streckenbereichs und wird dort abgeschnitten;산이 트랙 영역 가장자리에 닿아 그 자리에서 잘림
 UMG_SCHIEF;UM-09;Environment object on a slope: the ground under its footprint varies by more than 1 m;Umgebungsobjekt am Hang: Der Boden unter dem Grundriss schwankt um mehr als 1 m;환경 오브젝트가 경사면에 있음: 바닥면 아래 지면이 1 m 넘게 차이 남
 UMG_OHNE_BODEN;UM-10;Environment object left out: no ground under it;Umgebungsobjekt ausgelassen: kein Boden darunter;환경 오브젝트 제외됨: 아래에 지면이 없음
+UMG_STRECKENOBJEKTE;UM-12;Many models of game tracks: their textures make the track add-on bigger;Viele Modelle aus Spielstrecken: ihre Texturen machen das Strecken-Addon größer;게임 트랙 모델이 많음: 텍스처 때문에 트랙 애드온이 커짐
 UMG_KOLLISION_FAHRBAHN;UM-11;Collision box of an own model overlaps the road or the pit lane;Kollisionsbox eines eigenen Modells überdeckt Fahrbahn oder Boxengasse;자체 모델의 충돌 상자가 노면 또는 피트 레인과 겹침
 GRID_IN_KURVE;SA-01;Starting grid is longer than the straight: grid slots lie in a corner or on banking;Startaufstellung länger als die Gerade: Startplätze liegen in einer Kurve oder auf Querneigung;출발 그리드가 직선보다 김: 그리드 자리가 코너나 뱅크 위에 있음
 BOX_BEGRENZT;BO-06;Pit lane shortened to stay on the straight;Boxengasse gekürzt, damit sie auf der Geraden bleibt;직선에 머물도록 피트 레인을 줄임

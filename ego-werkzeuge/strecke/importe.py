@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import math
 import os
+import re
 import tempfile
 import xml.etree.ElementTree as ET
 from typing import List, Optional, Sequence, Tuple
@@ -516,6 +517,57 @@ def spielstrecke_kulisse(erp_pfad, code: str, d: dict, katalog_daten=None, ohne=
         return spielimport.kulisse(a, code, import_transform(meta), xz, halb, katalog_daten,
                                    ohne=spielimport.KULISSE_OHNE if ohne is None else ohne,
                                    versatz=meta.get("versatz_m", [0.0, 0.0, 0.0]), netz=_netz_geometrie(d))
+
+
+#: Teile des Spielgeländes ohne Bodenform (Aufkleber, Mauern, Randsteine, Fernsicht)
+_GELAENDE_OHNE = ("decal", "wall", "rumble", "vista", "kerb")
+
+
+def spielstrecke_gelaende(erp_pfad, code: str, d: dict) -> Tuple[dict, dict]:
+    """G2 (8.12.2026): Gelände der Spielstrecke als Höhenkarte (``gelaende.hoehenkarte``, ``strecke/hoehenkarte.py``)
+    passend zu ``d`` (Ergebnis von ``spielstrecke``: gleiche Zentrierung, Drehung und Verkleinerung).
+
+    Quelle ist das Render-Gelände der Strecke in der ERP (``<code>_terrain`` zuerst, Anschlussgelände
+    ``…_outer_terrain``/``…_mid_terrain`` füllt den Rest), nur lesend. Die Höhen werden so verschoben, dass sie an der
+    Mittellinie zur Höhe der importierten Strecke passen (Median). Im Projekt liegt danach nur das Raster.
+    Rückgabe: (Eintrag ``hoehenkarte``, Info)."""
+    from ego import erp as egoerp, grafik_terrain as gt
+    from . import hoehenkarte as hk
+    meta = d["editor_import"]
+    f = import_transform(meta)
+    karte = hk.feld_karte(meta.get("versatz_m") or [0.0, 0.0, 0.0], quelle="spiel:%s" % code)
+    info = {"gelaende": [], "massstab": meta.get("massstab", 1.0)}
+    with egoerp.open_erp(os.fspath(erp_pfad)) as a:
+        gelaende = [r.identifier for r in a.resources if r.resource_type == "TerrainRes"
+                    and r.identifier.endswith("?context=render")
+                    and not any(w in r.identifier.rsplit("/", 1)[-1] for w in _GELAENDE_OHNE)]
+        haupt = [k for k in gelaende if not re.search(r"_(outer|mid)_terrain", k)]
+        aussen = [k for k in gelaende if k not in haupt]
+        if not haupt and not aussen:
+            raise ImportFehler("The game track has no terrain in %s." % os.path.basename(os.fspath(erp_pfad)))
+        for liste, nur_leere in ((haupt, False), (aussen, True)):
+            for kennung in liste:
+                gesetzt = 0
+                for netz in gt.terrain_lesen(a, kennung):
+                    p = np.asarray(netz.positionen, np.float64)
+                    q, _grad = f(p[:, (0, 2)])
+                    gesetzt += hk.dreiecke_rastern(karte, np.c_[q[:, 0], p[:, 1], q[:, 1]],
+                                                   np.asarray(netz.dreiecke, np.int64), nur_leere=nur_leere)
+                info["gelaende"].append({"name": kennung.rsplit("/", 1)[-1].split(".idf")[0], "punkte": gesetzt})
+    info["luecken_gefuellt"] = hk.luecken_fuellen(karte)
+    punkte = d["mittellinie"]["punkte"]
+    px = np.array([pt["x"] for pt in punkte], float)
+    pz = np.array([pt["z"] for pt in punkte], float)
+    py = np.array([pt.get("y", 0.0) for pt in punkte], float)
+    unten = karte.abtasten(px, pz)
+    ok = np.isfinite(unten)
+    versatz_h = float(np.median(py[ok] - unten[ok])) if ok.any() else 0.0
+    karte.H += versatz_h
+    info.update(karte.kennwerte())
+    info["hoehenversatz_m"] = round(versatz_h, 2)
+    if not np.isfinite(karte.H).any():
+        raise ImportFehler("The terrain of the game track does not reach the track area.")
+    return hk.kodieren(karte), info
 
 
 def _netz_geometrie(d):

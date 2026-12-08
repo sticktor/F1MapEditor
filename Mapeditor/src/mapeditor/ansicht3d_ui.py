@@ -570,14 +570,15 @@ class Ansicht3D(QMainWindow):
         self._boden_setzen()
         self._geo("berge", ansicht3d.berge(sz, env.get("gelaende")))
         objekte = env.get("objekte") or []
+        mit_begl = umgebung.mit_begleitern(objekte, self._katalog_index())    # A2: Fenster/Schilder der Gebäude
         if (self.spielgrafik and self.ebenen.get("echte") and self.modell_job is None and not self._echte_warten
-                and not self._im_nachladen and {o["modell"] for o in objekte} - self._echte_versucht):
+                and not self._im_nachladen and {o["modell"] for o in mit_begl} - self._echte_versucht):
             self._im_nachladen = True             # neu gesetzte Spielmodelle nachladen (einmal je Änderung)
             try:
                 self.echte_modelle_laden()
             finally:
                 self._im_nachladen = False
-        echte = self._echte_setzen(objekte) if self.ebenen.get("echte") else set()
+        echte = self._echte_setzen(mit_begl) if self.ebenen.get("echte") else set()
         netze = ansicht3d.objekt_netze(objekte, self._katalog_index(), self.boden_hoehe, ausgelassen=echte)
         self._geo("quader", netze["quader"])
         self._geo("baeume", netze["baeume"])
@@ -759,8 +760,9 @@ class Ansicht3D(QMainWindow):
         self._echte_warten = False
         zahl = {}
         # alle betrachteten Modelle merken (auch eigene und unbekannte), sonst lädt _umgebung_setzen sie endlos nach
+        objekte = umgebung.mit_begleitern(objekte, index)
         self._echte_versucht.update(o["modell"] for o in objekte)
-        for o in self.haupt.document.env.get("objekte") or []:
+        for o in objekte:
             e = index.get(o["modell"]) or {}
             if e.get("quelle") == "projekt" or not e:        # seit 27.11.2026 auch Bäume, Büsche, Palmen
                 continue

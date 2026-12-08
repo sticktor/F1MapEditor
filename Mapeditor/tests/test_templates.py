@@ -345,7 +345,9 @@ def test_journey_game_track_template_guesses_code_and_reads_only(editor, monkeyp
     assert raw["name"] == "monza (Vorlage)" and raw["editor_import"]["code"] == "monza"
     # Monza passt gedreht in Originalgröße (Ausbaustufe 3)
     assert raw["editor_import"]["massstab"] == 1.0 and raw["editor_import"]["drehung_grad"] > 0
-    assert len(raw["mittellinie"]["punkte"]) > 100 and w.document.project.umgebung is None
+    # G2 (8.12.2026): ohne Kulisse, aber mit Gelände (Standard) → Umgebung nur mit der Höhenkarte
+    umg = w.document.project.umgebung
+    assert len(raw["mittellinie"]["punkte"]) > 100 and umg["objekte"] == [] and "hoehenkarte" in umg["gelaende"]
     settle(w)
     assert 5700 < w.preview["length"] < 5850
     assert before == (SPIEL.stat().st_size, SPIEL.stat().st_mtime)

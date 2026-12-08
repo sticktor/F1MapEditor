@@ -261,11 +261,13 @@ def boxen_uebergaenge(pbox, U):
             "verkuerzt": True}
 
 
-def boxen_begrenzen(pbox, s, bank, L):
+def boxen_begrenzen(pbox, s, bank, L, eng=None):
     """Einfahrt vor und Ausfahrt nach der Startlinie (m), auf die Gerade begrenzt.
 
     Kürzt beide Seiten so, dass die Gasse ``BOX_ABSTAND_STEILKURVE_M`` vor der ersten Station mit mehr als
-    ``BOX_MAX_QUERNEIGUNG_GRAD`` Querneigung endet und zusammen höchstens ``BOX_MAX_ANTEIL_RUNDE`` der Runde lang ist.
+    ``BOX_MAX_QUERNEIGUNG_GRAD`` Querneigung bzw. vor der ersten Engstelle ``eng`` (Stationen, an denen die Gasse in einer
+    Kurve auf ihrer Seite faltet, aus einem ersten Durchlauf von ``querprofil_berechnen``) endet und zusammen höchstens
+    ``BOX_MAX_ANTEIL_RUNDE`` der Runde lang ist.
     Nie kürzer als ``boxen_mindestlaenge`` (Anlauf und Übergang bei ihren Untergrenzen, alle Boxen); reicht auch das
     nicht, bleibt es bei den Eingaben (dann meldet die Prüfung den Konflikt). Kürzere Übergänge setzt danach
     ``boxen_uebergaenge``. Rückgabe ``(vor, nach, grund)``, ``grund`` None = unverändert."""
@@ -279,6 +281,13 @@ def boxen_begrenzen(pbox, s, bank, L):
         if rueck < vor or vorw < nach:
             vor, nach = min(vor, max(rueck, 0.0)), min(nach, max(vorw, 0.0))
             gruende.append("banking")
+    if eng is not None and np.any(eng):
+        eng = np.asarray(eng, bool)
+        rueck = float(np.min(np.mod(L - s[eng], L))) - BOX_ABSTAND_STEILKURVE_M
+        vorw = float(np.min(s[eng])) - BOX_ABSTAND_STEILKURVE_M
+        if rueck < vor or vorw < nach:
+            vor, nach = min(vor, max(rueck, 0.0)), min(nach, max(vorw, 0.0))
+            gruende.append("tight corner on the pit side")
     grenze = BOX_MAX_ANTEIL_RUNDE * L
     if vor + nach > grenze:
         f = grenze / (vor + nach)
@@ -300,7 +309,36 @@ def boxen_begrenzen(pbox, s, bank, L):
     return round(vor, 1), round(nach, 1), ", ".join(gruende)
 
 
+#: Höchstens so viele zusätzliche Durchläufe, um die Boxengasse vor faltenden Kurven enden zu lassen
+BOX_FALTUNG_DURCHLAEUFE = 3
+
+
 def querprofil_berechnen(ml, param, kurven):
+    """Querprofil der Strecke. Faltet die Boxengasse in einer Kurve auf ihrer Seite (Außenrand über
+    ``BOX_FALTUNG_ANTEIL`` des Radius, Spa: Ausfahrt hinter La Source), wird mit Ein-/Ausfahrt vor dieser Stelle
+    (``boxen_begrenzen``, Grund „tight corner on the pit side“) neu gerechnet, bis sie nicht mehr faltet."""
+    import copy
+    pbox0 = copy.deepcopy(param.get("boxengasse"))
+    eng = None
+    for _ in range(BOX_FALTUNG_DURCHLAEUFE + 1):
+        qp = _querprofil_einmal(ml, param, kurven, eng)
+        faltet = (qp.box or {}).pop("faltet", None) if qp.box else None
+        if faltet is None or not np.any(faltet):
+            if eng is not None and "tight corner" in str(qp.box.get("begrenzt") or ""):
+                qp.warnungen.append("Pit lane shortened before a tight corner on the pit side, where it would fold: entry "
+                                    "%.0f m before the line instead of %.0f m, exit %.0f m after instead of %.0f m"
+                                    % (qp.box["einfahrt_vor_start_m"], pbox0["einfahrt_vor_start_m"],
+                                       qp.box["ausfahrt_nach_start_m"], pbox0["ausfahrt_nach_start_m"]))
+            return qp
+        neu = faltet if eng is None else (eng | faltet)
+        if eng is not None and np.array_equal(neu, eng):
+            return qp
+        eng = neu
+        param["boxengasse"] = copy.deepcopy(pbox0)        # Kürzungen des Durchlaufs (Übergänge) neu ableiten
+    return qp
+
+
+def _querprofil_einmal(ml, param, kurven, _eng=None):
     st = ml.ref
     n = st.anzahl
     ds = ml.ds
@@ -391,7 +429,7 @@ def querprofil_berechnen(ml, param, kurven):
     if pbox.get("aktiv"):
         seite = pbox["seite"]
         vz_box = 1.0 if seite == "links" else -1.0
-        vor, nach, _grund = boxen_begrenzen(pbox, st.s, ml.bank, L)
+        vor, nach, _grund = boxen_begrenzen(pbox, st.s, ml.bank, L, _eng)
         s_ein = (L - vor) % L
         U = vor + nach
         if not 0 < U < L:
@@ -502,6 +540,9 @@ def querprofil_berechnen(ml, param, kurven):
         faltung = {"anteil": float(anteil[i_f]), "s_m": float(st.s[i_f]),
                    "radius_m": float(1.0 / max(abs(float(st.kappa[i_f])), 1e-9)),
                    "aussenrand_m": float(w_box[i_f] + keil[seite][i_f] + breite[i_f])}
+        # Spa 8.12.2026: faltet die Gasse selbst (u < U, mit Breite), verdrehen sich ihre TrackSpace-Volumen, ein KI-Tor
+        # liegt außerhalb (ZO-06) und das Spiel stürzt beim Laden ab → querprofil_berechnen kürzt davor
+        box_faltet = box_bereich & (breite > 0) & (anteil > BOX_FALTUNG_ANTEIL)
         kerb[seite] = np.where(box_bereich, 0.0, kerb[seite])
         kerb[seite][entry_surface] = 0.0
         kerb[seite][exit_surface] = 0.0
@@ -517,7 +558,7 @@ def querprofil_berechnen(ml, param, kurven):
             garage = box_bereich & (u >= gu[0]) & (u <= gu[1])
             ausserhalb = np.maximum(gu[0] - u, u - gu[1])
             garage_gewicht = np.where(box_bereich, np.clip(1 - ausserhalb / 20.0, 0, 1), 0)
-        box_info = {"seite": seite, "s_einfahrt": float(s_ein), "laenge_entlang_strecke": float(U), "begrenzt": _grund, "einfahrt_vor_start_m": vor, "ausfahrt_nach_start_m": nach,
+        box_info = {"faltet": box_faltet, "seite": seite, "s_einfahrt": float(s_ein), "laenge_entlang_strecke": float(U), "begrenzt": _grund, "einfahrt_vor_start_m": vor, "ausfahrt_nach_start_m": nach,
                     "uebergaenge_verkuerzt": uebergaenge["verkuerzt"],
                     "pit_entry_boundary_start_u": float(entry_start_u),
                     "pit_entry_boundary_end_u": float(an),

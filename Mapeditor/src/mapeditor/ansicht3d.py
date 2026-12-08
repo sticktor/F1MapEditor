@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import umgebung
+from . import hoehenkarte, umgebung
 
 #: Oberflächenklassen in der Reihenfolge des Generators (strecke/definition.OBERFLAECHEN)
 KLASSEN = ["asphalt", "randstein", "gras", "kies", "mauer", "boxengasse", "linie", "auslauf", "startbox", "gebaeude",
@@ -479,6 +479,16 @@ def boden(szene: Szene, gelaende: dict | None = None, raster_m: float = BODEN_RA
         innen = dd < r
         maske = np.clip((d - 30.0) / 40.0, 0, 1)
         h[innen] += float(f["hoehe_m"]) * 0.5 * (1 + np.cos(np.pi * dd[innen] / r)) * maske[innen]
+    karte = hoehenkarte.aus_gelaende(gelaende)          # G1: Sollhöhen wie im Bau (hoehenkarte.anwenden)
+    if karte is not None:
+        soll = karte.abtasten(pts[:, 0], pts[:, 1])
+        rand = None
+        if loch is not None:
+            lx, lz, lk = (float(w) for w in loch)
+            rand = np.minimum.reduce([pts[:, 0] - lx, lx + lk - pts[:, 0], pts[:, 1] - lz, lz + lk - pts[:, 1]])
+        w = hoehenkarte.gewicht(d, rand)
+        ok = np.isfinite(soll)
+        h[ok] += w[ok] * (soll[ok] - h[ok])
     if loch is not None and lochrand is not None and len(lochrand):
         h = _an_lochrand(h, pts, loch, np.asarray(lochrand, float))
     # Unter die Fahrbahn drücken: jede Ecke der Zelle eines Fahrbahnpunkts so weit senken, dass auch die höchste

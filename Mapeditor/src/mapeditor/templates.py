@@ -120,7 +120,12 @@ class TemplateDialog(QDialog):
         self.take_scenery.setToolTip(tr("Only models from the environment catalogue, without flags and without objects "
                                         "on the new track. Terrain, textures and lighting of the original are not "
                                         "imported."))
-        for box in (self.take_logic, self.take_sides, self.take_scenery):
+        self.take_terrain = QCheckBox(tr("Import terrain (hills and valleys around the track as a height map)"))
+        self.take_terrain.setChecked(True)
+        self.take_terrain.setToolTip(tr("The ground around the track follows the original terrain of the game track "
+                                        "(read only from your F1 25; the project only stores a grid of heights). "
+                                        "Edit it later with the Terrain brush."))
+        for box in (self.take_logic, self.take_sides, self.take_scenery, self.take_terrain):
             form.addRow("", box)
         self.fit = QCheckBox(tr("Scale down if the track does not fit into the game world even when rotated"))
         self.fit.setChecked(False)
@@ -221,7 +226,8 @@ class TemplateDialog(QDialog):
             self._load_game_tracks()
         entry = self.selected_game_track()
         own_file = not spiel or entry is None
-        for widget in (self.track, self.track_label, self.take_logic, self.take_sides, self.take_scenery):
+        for widget in (self.track, self.track_label, self.take_logic, self.take_sides, self.take_scenery,
+                       self.take_terrain):
             widget.setVisible(spiel)
         for widget in (self.path, self.path_label, self.browse_button):
             widget.setVisible(own_file)
@@ -285,7 +291,8 @@ class TemplateDialog(QDialog):
         return {"kind": self.kind.currentData(), "path": path, "code": code, "fit": self.fit.isChecked(),
                 "spacing": self.spacing.value() or None,
                 "rennlogik": spiel and self.take_logic.isChecked(), "seitenraum": spiel and self.take_sides.isChecked(),
-                "kulisse": spiel and self.take_scenery.isChecked(), "grundpaket": self.base.key()}
+                "kulisse": spiel and self.take_scenery.isChecked(), "gelaende": spiel and self.take_terrain.isChecked(),
+                "grundpaket": self.base.key()}
 
 
 class SuggestionDialog(QDialog):

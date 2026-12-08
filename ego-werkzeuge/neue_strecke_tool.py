@@ -698,6 +698,7 @@ def cmd_bauen(args):
         else:
             _log("Geometrie einsetzen (AP11a) …")
             huegel = list(getattr(args, "gelaende_huegel", None) or [])
+            karte = None
             fundamente = []
             kollision, kollision_hinweise = None, []
             if args.umgebung:       # 29.10.2026: Hügel/Senken aus umgebung.json (gelaende.huegel)
@@ -705,6 +706,11 @@ def cmd_bauen(args):
                 try:
                     umg_vorab = umg.laden(args.umgebung)
                     huegel += umg.huegel_welt(umg_vorab, platzierung.VERSATZ)
+                    # G1 (8.12.2026): Höhenkarte der Grundfläche (gelaende.hoehenkarte)
+                    from strecke import hoehenkarte as hk
+                    karte = hk.aus_umgebung(umg_vorab)
+                    if karte is not None:
+                        _log("Höhenkarte: %s" % karte.kennwerte())
                     # 20.11.2026: Gelände unter Objekten mit boden = fundament einebnen
                     fundamente = umg.fundament_flaechen(
                         umg_vorab, versatz=platzierung.VERSATZ,
@@ -718,6 +724,8 @@ def cmd_bauen(args):
                 for h in kollision_hinweise:
                     _log("Hinweis Kollision: %s" % h)
             extra = {"kollision": kollision, "kollision_hinweise": kollision_hinweise} if kollision else {}
+            if karte is not None:
+                extra["hoehenkarte"] = karte
             geo = mod.geometrie_einsetzen(a, npz, mauer_physik=args.mauer_physik, trn_flags=args.trn_flags,
                                           hoehe_versatz=args.geometrie_dy, physik_umfang=args.physik_umfang,
                                           physik_kante_max=args.physik_kante_max,

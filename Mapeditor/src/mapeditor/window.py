@@ -1355,6 +1355,9 @@ class MainWindow(QMainWindow):
         self.env_panel.front_turn_requested.connect(self._env_front_turn)
         self.env_panel.front_reset_requested.connect(self._env_front_reset)
         self.map.terrain_place_requested.connect(self._terrain_place)
+        self.map.terrain_brush_done.connect(lambda eintrag: self.document.terrain_map_set(eintrag))
+        self.env_panel.terrain_brush_changed.connect(self._terrain_brush)
+        self.env_panel.terrain_map_remove_requested.connect(lambda: self.document.terrain_map_set(None))
         self.karten_split = QSplitter(Qt.Horizontal)     # Karte | 3D-Ansicht (Arbeitsbereich „3D“)
         self.karten_split.addWidget(self.map)
         self.platz_3d = QWidget()
@@ -5350,7 +5353,8 @@ class MainWindow(QMainWindow):
         titel = tr("{track} (template)", track=entry["name"].split(" – ")[-1]) if entry else None
         self._create_from_tool(lambda fit: import_template(values["kind"], values["path"], values["code"], fit,
                                                            values["spacing"], toolkit, rennlogik=values["rennlogik"],
-                                                           seitenraum=values["seitenraum"], kulisse=values["kulisse"]),
+                                                           seitenraum=values["seitenraum"], kulisse=values["kulisse"],
+                                                           gelaende=values.get("gelaende", False)),
                                tr("Reading template {name}", name=name), values["fit"], tr("Template"),
                                base=values.get("grundpaket"), name=titel)
 
@@ -5437,6 +5441,9 @@ class MainWindow(QMainWindow):
             parts.append(tr("{anzahl} side sections", anzahl=len((project.raw.get("seitenraum") or {}).get("abschnitte") or [])))
         if info.get("kulisse"):
             parts.append(tr("{anzahl} scenery objects", anzahl=info["kulisse"].get("objekte", 0)))
+        if info.get("gelaende"):
+            g = info["gelaende"]
+            parts.append(tr("terrain {min} … {max} m", min=zahl(g.get("min_m", 0), 0), max=zahl(g.get("max_m", 0), 0)))
         parts += [meldung(w) for w in info.get("warnungen", [])]
         text = " · ".join(parts) + tr(" · unsaved (Project → Save as …)")
         self.status_label.setText(text)                 # UX L20: ganz in der Statuszeile, kurz als Hinweis über der Karte
@@ -5874,8 +5881,20 @@ class MainWindow(QMainWindow):
         self.map.env_model = modell
         if modell:
             self.map.terrain_armed = None
+            self.map.terrain_brush = None
+            self.env_panel.disarm_brush()
         if modell and self.map.mode not in ("umgebung", "streuen"):
             self.set_mode("umgebung", focus=False)
+        self.map.viewport().update()
+
+    def _terrain_brush(self, werte):
+        """Geländepinsel (G3) an/aus bzw. neue Werte: malt mit gedrückter Maustaste im Werkzeug „Umgebung“."""
+        self.map.terrain_brush = werte
+        if werte:
+            self.map.env_model = None
+            self.map.terrain_armed = None
+            if self.map.mode != "umgebung":
+                self.set_mode("umgebung", focus=False)
         self.map.viewport().update()
 
     def _terrain_armed(self, art):

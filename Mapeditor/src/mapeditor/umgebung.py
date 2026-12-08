@@ -273,6 +273,18 @@ def katalog_index(katalog):
     return {m["modell"]: m for m in (katalog or {}).get("modelle", []) if m.get("modell")}
 
 
+def mit_begleitern(objekte, index):
+    """Objekte plus die Begleitmodelle streckeneigener Gebäude (Fenster, Schilder; Katalogfeld ``begleiter``) an
+    derselben Stelle, wie sie der Bau setzt (``strecke.umgebung.einsetzen``). Für die 3D-Ansicht; die Begleiter haben
+    die Kennung ``<id>~b<k>`` und ``begleiter_von``."""
+    aus = list(objekte)
+    for o in objekte:
+        for k, b in enumerate((index.get(o.get("modell")) or {}).get("begleiter") or ()):
+            if b in index:
+                aus.append(dict(o, id="%s~b%d" % (o["id"], k + 1), modell=b, begleiter_von=o["id"]))
+    return aus
+
+
 def kurzname(modell):
     """Anzeigename eines Modells ohne Pfad (letztes Stück der Kennung)."""
     return str(modell).rsplit("/", 1)[-1]

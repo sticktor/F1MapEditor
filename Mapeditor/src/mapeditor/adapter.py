@@ -996,6 +996,8 @@ def calculate_template(request):
                                        seitenraum=bool(request.get("seitenraum", True)))
             if request.get("kulisse"):
                 umgebung_daten = _game_scenery(importe, path, code, raw)
+            if request.get("gelaende"):
+                umgebung_daten = _game_terrain(importe, path, code, raw, umgebung_daten)
         else:
             raise ValueError(tr("Unknown template type: {kind}", kind=kind))
     info = raw.get("editor_import", {})
@@ -1021,6 +1023,23 @@ def _game_scenery(importe, path, code, raw):
         return None
     info["kulisse"] = kulisse
     return daten if daten.get("objekte") else None
+
+
+def _game_terrain(importe, path, code, raw, umgebung_daten):
+    """G2: Höhenkarte des Originalgeländes in die Umgebungsdaten (neu, wenn es noch keine gibt); Fehler als Hinweis."""
+    info = raw["editor_import"]
+    if not str(path).lower().endswith(".erp"):
+        info["warnungen"].append(tr("Terrain is only imported from an ERP, not from a mod package."))
+        return umgebung_daten
+    try:
+        eintrag, gelaende = importe.spielstrecke_gelaende(path, code, raw)
+    except (ValueError, OSError, KeyError) as error:
+        info["warnungen"].append(tr("Terrain not imported: {fehler}", fehler=error))
+        return umgebung_daten
+    info["gelaende"] = gelaende
+    daten = umgebung_daten or {"schema": 1, "bodenbewuchs": True, "objekte": []}
+    daten.setdefault("gelaende", {})["hoehenkarte"] = eintrag
+    return daten
 
 
 def calculate_game_tracks(request):
@@ -1057,14 +1076,15 @@ def run_task(request, timeout=300):
 
 
 def import_template(kind, path, code=None, fit=False, spacing=None, toolkit=None, rennlogik=True, seitenraum=True,
-                    kulisse=False):
+                    kulisse=False, gelaende=False):
     """Neue Rohdefinition aus TUM-CSV (``tum``), GPX-Spur (``gpx``) oder Spielstrecke (``spiel`` + ``code``).
 
     Nur für Spielstrecken: ``rennlogik`` (Boxengasse, Zonen, Startaufstellung), ``seitenraum`` (aus der Fahrphysik),
-    ``kulisse`` (Objekte als Umgebung, Antwortfeld ``umgebung``)."""
+    ``kulisse`` (Objekte als Umgebung, Antwortfeld ``umgebung``), ``gelaende`` (G2: Höhenkarte des Originalgeländes in
+    ``umgebung`` → ``gelaende.hoehenkarte``)."""
     return run_task({"task": "import", "kind": kind, "path": str(path), "code": code, "fit": fit,
                      "spacing": spacing, "toolkit": toolkit, "rennlogik": rennlogik, "seitenraum": seitenraum,
-                     "kulisse": kulisse}, timeout=900 if kulisse else 300)
+                     "kulisse": kulisse, "gelaende": gelaende}, timeout=900 if kulisse or gelaende else 300)
 
 
 def spielstrecken(toolkit=None, spielordner=None):

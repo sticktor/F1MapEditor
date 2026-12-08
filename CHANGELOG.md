@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+- Fixed: a track loaded from *New from template → game track* could crash the game while loading when its pit lane
+  ran around a tight corner on the pit side (e.g. Spa: pit exit behind La Source). The pit lane now ends before such a
+  corner, and the build says so. 13 of the 25 game tracks have a shorter pit entry or exit than before. Tested in
+  the game with Spa
+
+- Objects of the game tracks: the environment catalogue now also offers the own objects of all 25 game tracks
+  (about 2,000: the high-rises of Baku, the cathedral of Singapore, the signs of Las Vegas …). A source list next to
+  the category filters by track. Buildings come with their windows and signs. They are copied from your own F1 25
+  when you build; the new check UM-12 notes when many of them make the add-on bigger. Tested in the game
+- Terrain: the ground of the track area can follow a height map. *New from template → game track* with *Import
+  terrain* takes over the hills and valleys of the original track (e.g. the valley of Spa). The *Terrain brush* in the
+  Environment tab raises, lowers, smooths, flattens or erases it; the map shows the heights with contour lines, the 3D
+  view and the build use them for the ground and the driving physics. Near the track and at the edge of the track area
+  the generated ground stays. Tested in the game
+
 ## 1.0.1
 
 - Extracting a base package from your game (first build on Spa, Suzuka, … or *Set up base package*) failed with
