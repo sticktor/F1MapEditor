@@ -155,8 +155,14 @@ def _abschnitte(ml, param):
     s_e = np.mod(st.s + getattr(ml, "s_start", 0.0), L)
     erg = {name: [] for name, _ in SEITEN}
     for ab in (param.get("seitenraum") or {}).get("abschnitte") or []:
-        von, bis = float(ab["von_s"]) % L, float(ab["bis_s"]) % L
-        maske = (s_e >= von) & (s_e <= bis) if von <= bis else (s_e >= von) | (s_e <= bis)
+        von_roh, bis_roh = float(ab["von_s"]), float(ab["bis_s"])
+        von, bis = von_roh % L, bis_roh % L
+        if bis_roh - von_roh >= L - 1e-6:
+            maske = np.ones(len(s_e), bool)          # ganze Runde (bis_s = Rundenlänge ergab sonst bis = 0)
+        else:
+            if bis == 0.0 and bis_roh > von_roh:     # endet genau am Rundenende (9.12.2026, Monaco aus BlenderGIS)
+                bis = L
+            maske = (s_e >= von) & (s_e <= bis) if von <= bis else (s_e >= von) | (s_e <= bis)
         seite = ab.get("seite", "beide")
         for name, _ in SEITEN:
             if seite in ("beide", name):

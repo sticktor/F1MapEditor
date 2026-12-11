@@ -2241,3 +2241,6 @@ Zoom out of the map;Herauszoomen;축소;window.py
 ← Selected object;← Ausgewähltes Objekt;← 선택한 오브젝트;window.py
 ▸ Fine tuning · {n} more field|▸ Fine tuning · {n} more fields;▸ Feinabstimmung · {n} weiteres Feld|▸ Feinabstimmung · {n} weitere Felder;▸ 세부 조정 · 필드 {n}개 더|▸ 세부 조정 · 필드 {n}개 더;window.py
 ▾ Hide fine tuning;▾ Feinabstimmung ausblenden;▾ 세부 조정 숨기기;window.py
+Calculating racing line … {zeit};Fahrlinie wird berechnet … {zeit};레이싱 라인을 계산하는 중 … {zeit};window.py
+Racing line stopped after {minuten} minutes;Fahrlinie nach {minuten} Minuten abgebrochen;레이싱 라인 계산을 {minuten}분 후 중단했습니다;window.py
+"The racing line did not finish within {minuten} minutes and was stopped. Please report it with the project folder; Check starts it again.";"Die Fahrlinie wurde in {minuten} Minuten nicht fertig und wurde abgebrochen. Bitte mit dem Projektordner melden; „Prüfen“ startet sie erneut.";레이싱 라인이 {minuten}분 안에 끝나지 않아 중단했습니다. 프로젝트 폴더와 함께 알려 주세요. 검사를 누르면 다시 시작합니다.;window.py

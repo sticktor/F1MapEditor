@@ -9,6 +9,7 @@ import json
 import os
 import math
 import re
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QDateTime, QEvent, QRectF, QSize, Qt, QTimer, QUrl, Slot, QItemSelection, QItemSelectionModel
@@ -381,6 +382,10 @@ TOOL_KEYS = {getattr(Qt, "Key_" + taste): mode for mode, taste in TOOL_KEYS_MODE
 EXAMPLE_OFFSET = [-591.0, 0.0, -473.0]
 #: Mindestbreite der rechten Spalte beim Aufteilen nach Anteilen: Inhalt 300 px (L14) plus senkrechter Rollbalken
 RIGHT_COLUMN_MIN = 320
+#: Gespeicherte Teilergrößen mit breiterer Eigenschaftenspalte gelten als Fehlstand (maximierter Start bis 1.1.1)
+RECHTS_MAX_ANTEIL = 0.45
+#: Fahrlinienlauf (Ideallinie) höchstens so lange, dann Abbruch mit Meldung (s); üblich sind 20–60 s
+ANALYSE_GRENZE_S = 600
 #: Stufen der Meldungen (deutsche Werte aus dem Werkzeugkasten; angezeigt wird ``level_text(stufe)``, UX T8)
 ISSUE_LEVELS = list(LEVEL_NAMES)
 #: Prüfstufen des Werkzeugkastens (Bericht „stufen“, Meldung „stufe“)
@@ -734,6 +739,13 @@ class MainWindow(QMainWindow):
         self.analysis_timer.setSingleShot(True)
         self.analysis_timer.setInterval(1500)
         self.analysis_timer.timeout.connect(self.request_analysis)
+        # Laufzeit des Fahrlinienlaufs (Forum 11.12.2026: „calculating without finishing, 2 hours“): Uhr im Hinweis,
+        # nach ANALYSE_GRENZE_S Abbruch mit Meldung und Eintrag im Fehlerprotokoll statt endlos „Calculating …“
+        self.analysis_uhr = QTimer(self)
+        self.analysis_uhr.setInterval(1000)
+        self.analysis_uhr.timeout.connect(self._analysis_tick)
+        self._analysis_start = None
+        self._analysis_abgebrochen = None
         # Ein-/Ausblenden (Menü Ansicht), Autosicherung, zuletzt geöffnete Projekte
         self.view_state = ansicht.load_state()
         if not auto_preview:
@@ -3528,11 +3540,15 @@ class MainWindow(QMainWindow):
         for key, splitter in (("horizontal", self.horizontal_split), ("vertikal", self.vertical_split),
                               ("karte3d", self.karten_split)):
             sizes = groessen.get(key)
-            if not sizes or len(sizes) != splitter.count() or sum(sizes) <= 0:
+            if (key == "horizontal" and sizes and len(sizes) == 3 and sum(sizes) > 0
+                    and sizes[2] > RECHTS_MAX_ANTEIL * sum(sizes) and sizes[2] > RIGHT_COLUMN_MIN + 100):
+                sizes = None        # bis 1.1.1 so gespeichert (maximierter Start, s. u.): Vorgabe des Bereichs nehmen
+            aus_anteilen = not sizes or len(sizes) != splitter.count() or sum(sizes) <= 0
+            if aus_anteilen:
                 if key not in anteile:
                     continue
                 gesamt = sum(splitter.sizes()) or (self.width() if splitter.orientation() == Qt.Horizontal
-                                                   else self.height())
+                                                   else QWidget.height(self))
                 sizes = arbeitsbereiche.groessen_aus_anteilen(anteile[key], gesamt)
                 if key == "horizontal" and len(sizes) == 3 and 0 < sizes[2] < RIGHT_COLUMN_MIN < sizes[1]:
                     # UX 7a (2.12.2026): Inhalt 300 px + senkrechter Rollbalken; bei 1.366 px gab ein Viertel nur
@@ -3541,11 +3557,17 @@ class MainWindow(QMainWindow):
                     sizes[2] = RIGHT_COLUMN_MIN
             if key == "vertikal" and len(sizes) == 2 and self.results.isVisibleTo(self) and sizes[1] < 80:
                 # UX L17: gespeicherte Höhe 0 (zugeklappt) verwerfen, Vorgabe des Bereichs nehmen
-                gesamt = sum(sizes) or self.height()
+                gesamt = sum(sizes) or QWidget.height(self)
                 sizes = arbeitsbereiche.groessen_aus_anteilen((anteile.get("vertikal") or [0.68, 0.32]), gesamt)
             splitter.setSizes(sizes)
             if key == "horizontal":
-                self._anteile_merken(sizes)
+                if aus_anteilen and len(anteile[key]) == 3 and sum(anteile[key]) > 0:
+                    # Forum 11.12.2026: vor dem ersten Anzeigen ist der Teiler nur ≈ 630 px breit, die Mindestbreite
+                    # der Eigenschaften (320 px) machte daraus 51 %; gemerkt und beim Maximieren hochgerechnet bekam
+                    # die rechte Spalte 970 von 1920 px. Gemerkt werden deshalb die Anteile des Bereichs selbst.
+                    self._h_anteile = [a / sum(anteile[key]) for a in anteile[key]]
+                else:
+                    self._anteile_merken(sizes)
 
     def _anteile_merken(self, sizes=None):
         """Anteile von Seitenleiste | Mitte | Eigenschaften (UX L15/L16): gelten beim Maximieren und Wiederherstellen
@@ -3783,6 +3805,8 @@ class MainWindow(QMainWindow):
         if not self.document.project.closed or self.preview is None:
             return
         key = self.current_key()
+        if key == self._analysis_abgebrochen and not force:
+            return                      # nach Zeitüberschreitung erst nach einer Änderung (oder „Check“) neu rechnen
         if self.ansicht_3d is not None:
             self.netz_von_platte()        # schon gerechneter Stand (z. B. nach Rückgängig): 3D sofort
         if key in self.check_cache:
@@ -3807,10 +3831,35 @@ class MainWindow(QMainWindow):
         self.analysis_job, self.analysis_job_key = ProcessJob(self), key
         self.analysis_job.done.connect(lambda code, text, key=key: self._analysis_done(code, text, key))
         self.analysis_job.start(worker_command(), payload)
+        self._analysis_start = time.monotonic()
+        self.analysis_uhr.start()
         self._set_analysis_note(tr("Calculating racing line …"))
+
+    def _analysis_tick(self):
+        if self.analysis_job is None or self._analysis_start is None:
+            self.analysis_uhr.stop()
+            return
+        dauer = time.monotonic() - self._analysis_start
+        if dauer < ANALYSE_GRENZE_S:
+            if dauer >= 15:
+                minuten, sekunden = divmod(int(dauer), 60)
+                self._set_analysis_note(tr("Calculating racing line … {zeit}", zeit=f"{minuten}:{sekunden:02d}"))
+            return
+        key = self.analysis_job_key
+        punkte = len(self.document.points)
+        self._stop_analysis()
+        self._analysis_abgebrochen = key
+        minuten = int(ANALYSE_GRENZE_S // 60)
+        self._set_analysis_note(tr("Racing line stopped after {minuten} minutes", minuten=minuten))
+        self.status_label.setText(tr(("The racing line did not finish within {minuten} minutes and was stopped. Please "
+                                      "report it with the project folder; Check starts it again."), minuten=minuten))
+        from . import __version__, fehlerprotokoll
+        fehlerprotokoll.schreiben(f"Fahrlinienlauf nach {minuten} min abgebrochen (Version {__version__}, "
+                                  f"{punkte} Punkte, Projekt {self.document.project.folder})")
 
     def _stop_analysis(self):
         self.analysis_timer.stop()
+        self.analysis_uhr.stop()
         if self.analysis_job is not None:
             job, self.analysis_job = self.analysis_job, None
             self.analysis_job_key = None
@@ -3824,6 +3873,7 @@ class MainWindow(QMainWindow):
         self.map.viewport().update()
 
     def _analysis_done(self, code, text, key):
+        self.analysis_uhr.stop()
         job, self.analysis_job = self.analysis_job, None
         self.analysis_job_key = None
         if job:
@@ -6500,7 +6550,7 @@ class MainWindow(QMainWindow):
 
     def _rebuild_ui(self):
         """Menüs, Werkzeugleiste, Seiten, Karte und Statuszeile neu erzeugen (Texte in der aktiven Sprache)."""
-        keep = {self.preview_timer, self.analysis_timer, self.autosave_timer, self.env_check_timer}
+        keep = {self.preview_timer, self.analysis_timer, self.analysis_uhr, self.autosave_timer, self.env_check_timer}
         old = [child for child in self.children()
                if isinstance(child, (QAction, QActionGroup, QTimer)) and child not in keep]
         try:

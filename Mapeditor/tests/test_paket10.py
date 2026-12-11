@@ -60,6 +60,42 @@ def test_spalten_behalten_ihre_anteile(strecke):
     assert klein[1] >= 0.4 * sum(klein) and klein[2] >= RIGHT_COLUMN_MIN   # die Karte wird kein schmales Band
 
 
+def test_maximiert_gestartet_bleibt_die_karte_breit(app):
+    """Forum 11.12.2026 („banking, height … sections open, I can't place points“): Startet das Fenster maximiert,
+    rechnete ``_bereich_groessen`` die Anteile vor dem ersten Anzeigen auf einen 630 px breiten Teiler um. Die
+    Mindestbreite der Eigenschaften (320 px) wurde dabei als Anteil gemerkt (51 %), beim Maximieren bekam die rechte
+    Spalte 970 von 1920 px und die Karte nur ein Drittel."""
+    w = MainWindow(Project())                                  # interaktiv: Bereich wird im Konstruktor gesetzt, vor show()
+    try:
+        w.resize(1000, 700)
+        w.show()
+        pumpen(5)
+        w.resize(1920, 1080)                                   # wie showMaximized: erst klein, dann groß
+        pumpen(10)
+        sizes = w.horizontal_split.sizes()
+        assert sizes[2] / sum(sizes) <= 0.30, sizes
+        assert sizes[1] / sum(sizes) >= 0.5, sizes
+    finally:
+        w.document.undo.setClean()
+        w.close()
+
+
+def test_gespeicherte_breite_eigenschaften_werden_verworfen(strecke):
+    """So gespeicherte Größen (rechts > 45 %) aus 1.0/1.1 bringen die Vorgabe zurück; eine bewusst etwas breitere
+    Spalte bleibt."""
+    w = strecke
+    gesamt = sum(w.horizontal_split.sizes())
+    stand = dict(arbeitsbereiche.vorgabe("strecke"), groessen={"horizontal": [324, 616, 970]})
+    w._bereich_groessen(stand)
+    pumpen()
+    sizes = w.horizontal_split.sizes()
+    assert sizes[2] / sum(sizes) <= 0.30 and sizes[1] / sum(sizes) >= 0.5, sizes
+    breiter = [int(gesamt * 0.17), int(gesamt * 0.48), gesamt - int(gesamt * 0.17) - int(gesamt * 0.48)]
+    w._bereich_groessen(dict(arbeitsbereiche.vorgabe("strecke"), groessen={"horizontal": breiter}))
+    pumpen()
+    assert abs(w.horizontal_split.sizes()[2] - breiter[2]) <= 12
+
+
 def test_unterer_bereich_klappt_nicht_weg(strecke):
     w = strecke
     assert not w.vertical_split.isCollapsible(1)

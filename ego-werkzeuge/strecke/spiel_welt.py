@@ -1416,8 +1416,98 @@ def boxenlinie_verlaengern(lg, vor_m=BOXEN_VERLAENGERUNG_VOR_M, nach_m=BOXEN_VER
     return float(a), float(L - b), float(L)
 
 
+#: So weit reicht ein verbreitertes Haupt-TS-Volumen über den Knoten der Boxenlinie hinaus (m)
+TS_BOXENLINIE_RAND_M = 1.0
+TS_BOXENLINIE_DURCHGAENGE = 4
+
+
+def ts_an_boxenlinie_anpassen(lg, rand_m=TS_BOXENLINIE_RAND_M):
+    """Knoten der (verlängerten) Boxenlinie ohne TS-Volumen decken (ZO-06, 9.12.2026).
+
+    ``boxenlinie_verlaengern(…, stetig=True)`` beginnt hinter der Ausfahrt mit dem vollen Seitenversatz des letzten
+    Boxenknotens und schwenkt erst über ``nach_m`` zur Mittellinie (vor der Einfahrt umgekehrt). Dort gibt es kein
+    Boxen-Volumen mehr, und das Haupt-Volumen reicht auf der Boxenseite nur bis zur Barriere: mit dem Standard (20 m)
+    reicht das, mit einer Leitplanke 1,5 m neben der Fahrbahn (Seitenraum-Abschnitt über die Boxenseite, Monaco aus
+    BlenderGIS) lag ein Knoten außerhalb, das Spiel stürzt dann beim Laden ab.
+
+    Für jeden solchen Knoten wird das Haupt-Volumen, zwischen dessen Torlinien er liegt, auf seiner Seite verbreitert:
+    der äußere Punkt beider Tore rückt entlang der Torlinie bis ``rand_m`` hinter den Knoten (gleiche Tore in den
+    Nachbarvolumen mit). Rückgabe: Anzahl verschobener Torpunkte."""
+    from .logik import im_viereck_xz, ts_viereck
+    sp = lg["spielformate"]
+    pit = next((s for s in sp["TrackSpace"]["splines"] if not s["closed"]), None)
+    listen = sp.get("TS", {}).get("volume_lists") or []
+    haupt = next((l for l in listen if l.get("type") == "main"), None)
+    if pit is None or haupt is None:
+        return 0
+    P = np.asarray(pit["position"], float)
+
+    def alle_vierecke():
+        return [ts_viereck(*v["gates"]) for l in listen for v in l["volumes"] if len(v.get("gates") or []) == 2]
+
+    def gleiche_tore(tor):
+        a = np.asarray([tor["point%d" % i] for i in range(1, 5)], float)
+        return [g for v in haupt["volumes"] for g in v["gates"]
+                if np.allclose(np.asarray([g["point%d" % i] for i in range(1, 5)], float), a, atol=1e-6)]
+
+    def seite_von(tor, q):
+        """(t, länge, u): Lage von q entlang der Torlinie point1 → point4 (x/z)."""
+        a, b = np.asarray(tor["point1"], float)[[0, 2]], np.asarray(tor["point4"], float)[[0, 2]]
+        u = b - a
+        laenge = float(np.linalg.norm(u))
+        u = u / max(laenge, 1e-9)
+        return float(np.dot(q - a, u)), laenge, u
+
+    verschoben = 0
+    for _ in range(TS_BOXENLINIE_DURCHGAENGE):
+        vierecke = alle_vierecke()
+        innen = np.zeros(len(P), bool)
+        for q in vierecke:
+            offen = ~innen
+            if offen.any():
+                innen[offen] |= im_viereck_xz(q, P[offen], toleranz=0.05)
+        if innen.all():
+            break
+        for k in np.flatnonzero(~innen):
+            q = P[k, [0, 2]]
+            beste = None
+            for v in haupt["volumes"]:
+                ta, tb = v["gates"]
+                # zwischen den Torlinien: q liegt auf verschiedenen Seiten der beiden Linien (Kreuzprodukt)
+                seiten = []
+                for tor in (ta, tb):
+                    a = np.asarray(tor["point1"], float)[[0, 2]]
+                    b = np.asarray(tor["point4"], float)[[0, 2]]
+                    d, w = b - a, q - a
+                    seiten.append(d[0] * w[1] - d[1] * w[0])
+                if seiten[0] * seiten[1] > 0:
+                    continue
+                mitte = np.mean([np.asarray(ta["point%d" % i], float)[[0, 2]] for i in (2, 3)], axis=0)
+                abstand = float(np.linalg.norm(q - mitte))
+                if beste is None or abstand < beste[0]:
+                    beste = (abstand, v)
+            if beste is None:
+                continue
+            t0, laenge0, _u = seite_von(beste[1]["gates"][0], q)
+            aussen1 = t0 < laenge0 / 2                      # Seite einmal festlegen (schräge Außenkante)
+            for tor in beste[1]["gates"]:
+                t, laenge, u = seite_von(tor, q)
+                if aussen1:
+                    feld, weg = "point1", min(0.0, t - rand_m)
+                else:
+                    feld, weg = "point4", max(0.0, t + rand_m - laenge)
+                if weg == 0.0:
+                    continue
+                for g in gleiche_tore(tor):
+                    p = np.asarray(g[feld], float)
+                    p[[0, 2]] += u * weg
+                    g[feld] = p.tolist()
+                    verschoben += 1
+    return verschoben
+
+
 # =============================================================================== AP21 Boxengasse
-BOXEN_EINFAHRTSZONEN = ("pit_lane_entry_zone", "pit_ent_osd", "pit_ent", "pit_sc_exempt", "canned_event_wheel_lockup")
+BOXEN_EINFAHRTSZONEN =("pit_lane_entry_zone", "pit_ent_osd", "pit_ent", "pit_sc_exempt", "canned_event_wheel_lockup")
 
 
 def _ts_quer(gate):
@@ -1645,6 +1735,7 @@ def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrek
     sp["TM"]["markup"] = tm_aufbauen(lg, orig, protokoll)
     if boxen_korrektur_an:
         boxen_korrektur(lg, protokoll)
+    protokoll["ts_boxenlinie_verbreitert"] = ts_an_boxenlinie_anpassen(lg)
     plaetze = plaetze_berechnen(lg, zustand, protokoll)
     sp["vehicles_layer"]["placements"] = schreiber_plaetze(lg, plaetze)
     return lg, plaetze, protokoll

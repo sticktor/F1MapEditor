@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.1
+
+- Fixed: when Mapeditor started maximised, the Properties column took about half of the window and the map only a
+  third (after the first point it showed banking, height and width there, which made placing points hard). The
+  column now keeps its share, and layouts saved that way are reset once
+- Racing line: the note shows how long the calculation has been running; after 10 minutes it stops with a message
+  and an entry in the error log (`%LOCALAPPDATA%\Mapeditor\protokoll\fehler.log`) instead of calculating forever.
+  *Check* starts it again
+- Fixed: a cross-section entry that runs from 0 to the full lap length (*Properties → Cross-section*, "from 0 to the
+  end of the lap") only applied at the start line, so run-off, kerbs and barrier distance kept their automatic values
+  everywhere else. It now covers the whole lap
+- Fixed: a barrier close to the road on the pit side (e.g. a guardrail 1.5 m beside the road over the whole lap, as on a
+  street circuit) could make the game crash while loading (check ZO-06): behind the pit exit the pit line still runs
+  beside the track while it merges, and the track's TS volume ended at that barrier. The build now widens the TS
+  volumes there
+
+- Fixed: Mapeditor could stop at start with "'ProfileView' object is not callable" when a saved workspace
+  layout had to be recalculated (e.g. after an update).
+
 ## 1.1.0
 
 - Fixed: a track loaded from *New from template → game track* could crash the game while loading when its pit lane

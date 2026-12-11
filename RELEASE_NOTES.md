@@ -1,5 +1,13 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.1.1
+
+- **Fixed:** when Mapeditor started maximised, the Properties column took about half of the window and the map only a third, so placing points was hard. The map now gets its full share again, and layouts saved that way are reset once
+- **Racing line:** the note shows how long the calculation has been running; after 10 minutes it stops with a message and an entry in the error log (`%LOCALAPPDATA%\Mapeditor\protokoll\fehler.log`) instead of calculating forever. *Check* starts it again
+- **Fixed:** a cross-section entry from 0 to the end of the lap only applied at the start line; it now covers the whole lap
+- **Fixed:** a barrier close to the road on the pit side (e.g. a guardrail 1.5 m beside the road, as on a street circuit) could make the game crash while loading; the build now covers the pit exit correctly. Tested in the game
+- **Fixed:** after updating, Mapeditor could stop at start with "'ProfileView' object is not callable" when a saved workspace layout had to be recalculated. It now starts normally with any saved layout
+
 ## New in 1.1.0
 
 - **Terrain of the original track:** *New from template → game track* with *Import terrain* takes over the hills and valleys of the original (e.g. the valley of Spa or the slopes of Suzuka). The ground of the track area follows a height map; near the track and at the edge of the track area the generated ground stays. Tested in the game with Suzuka and Spa
@@ -141,7 +149,7 @@ Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
 ## Download
 
-`Mapeditor-1.1.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.1.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
