@@ -40,6 +40,7 @@ CSV {}: at least 3 columns (x, y, z) expected;CSV {}: mindestens 3 Spalten (x, y
 CSV {}: column '{}' is missing (header: {});CSV {}: Spalte '{}' fehlt (Kopf: {});CSV {}: 열 '{}'이(가) 없습니다 (머리글: {});definition.py
 Definition values must be finite;Definitionswerte müssen endlich sein;정의 값은 유한해야 합니다;definition.py
 Direction error when closing: {}°;Richtungsfehler beim Schließen: {}°;닫을 때 방향 오차: {}°;definition.py
+fahrbahn.asphalt_rot must be two different distances ≥ 0 m [from, to];fahrbahn.asphalt_rot muss aus zwei verschiedenen Stationen ≥ 0 m bestehen [von, bis];fahrbahn.asphalt_rot는 서로 다른 두 거리(0 m 이상) [시작, 끝]이어야 합니다;definition.py
 fahrzeug.ggv must be an object;fahrzeug.ggv muss ein Objekt sein;fahrzeug.ggv 는 객체여야 합니다;definition.py
 fahrzeug.ggv.ellipse_exponent must be within [1, 10];fahrzeug.ggv.ellipse_exponent muss in [1, 10] liegen;fahrzeug.ggv.ellipse_exponent 는 [1, 10] 안이어야 합니다;definition.py
 fahrzeug.ggv.hoehe_glaettung_m must not be negative;fahrzeug.ggv.hoehe_glaettung_m darf nicht negativ sein;fahrzeug.ggv.hoehe_glaettung_m 는 음수일 수 없습니다;definition.py
@@ -79,6 +80,8 @@ Unknown segment type {} (gerade | bogen | klothoide);Unbekannter Segmenttyp {} (
 {}.barriere_art must be one of {};{}.barriere_art muss einer der Werte {} sein;{}.barriere_art은(는) {} 중 하나여야 합니다;definition.py
 "{}.rand_neigung must be ""strecke"" or an angle up to ±{}°";"{}.rand_neigung muss ""strecke"" oder ein Winkel bis ±{}° sein";"{}.rand_neigung 은 ""strecke"" 이거나 ±{}° 까지의 각도여야 합니다";definition.py
 {}.seite must be links, rechts or beide;{}.seite muss links, rechts oder beide sein;{}.seite 는 links, rechts 또는 beide 여야 합니다;definition.py
+{}.vorbarriere_abstand is required for the selected front barrier;{}.vorbarriere_abstand ist für die gewählte Vorbarriere nötig;선택한 앞쪽 배리어에는 {}.vorbarriere_abstand가 필요합니다;definition.py
+{}.vorbarriere_art must be tecpro, reifen or keine;{}.vorbarriere_art muss tecpro, reifen oder keine sein;{}.vorbarriere_art는 tecpro, reifen 또는 keine여야 합니다;definition.py
 {}.{} must be a valid whole number;{}.{} muss eine gültige ganze Anzahl sein;{}.{} 은(는) 올바른 정수여야 합니다;definition.py
 {}.{} must be between {} and {} m;{}.{} muss zwischen {} und {} m liegen;{}.{}은(는) {}에서 {} m 사이여야 합니다;definition.py
 {}.{} must be finite and > 0;{}.{} muss endlich und > 0 sein;{}.{} 은(는) 유한하고 0보다 커야 합니다;definition.py
@@ -320,6 +323,7 @@ Pit spline jumps sideways from the main line at {} point(s), up to {} m over {} 
 "Pit spline starts only {} m before the entry zone (at least {} m; build {} m)";"Boxen-Spline beginnt nur {} m vor der Einfahrtszone (mind. {} m; Bau {} m)";피트 스플라인이 입구 존보다 {} m 앞에서야 시작하는데 (최소 {} m, 빌드 {} m) 그렇지 않습니다;pruefregeln.py
 Pit spline {} lies {} m beside the main line;Boxen-Spline-{} liegt {} m neben der Hauptlinie;피트 스플라인 {}이(가) 메인 라인 옆 {} m에 있습니다;pruefregeln.py
 "PVS variant {}: new objects in the old Portimão area may be invisible or flicker; recommended --pvs-variante strecke (v20)";"PVS-Variante {}: neue Objekte im alten Portimão-Bereich können unsichtbar sein/flackern; empfohlen --pvs-variante strecke (v20)";PVS 변형 {}: 예전 포르티망 영역의 새 오브젝트가 안 보이거나 깜빡일 수 있습니다. 권장 --pvs-variante strecke (v20);pruefregeln.py
+Red asphalt and artificial grass run-off use the same material slot of the base package: remove the red asphalt or the artificial grass run-off;Roter Asphalt und Kunstrasen-Auslauf nutzen denselben Materialplatz des Grundpakets: den roten Asphalt oder den Kunstrasen-Auslauf entfernen;빨간 아스팔트와 인조 잔디 런오프는 기본 패키지의 같은 재질 슬롯을 씁니다. 빨간 아스팔트나 인조 잔디 런오프를 지우세요;pruefregeln.py
 safety_car_main ends {} m after the pit exit (originals {} … {} m);safety_car_main endet {1} m hinter der Boxenausfahrt (Originale {2} … {3} m);safety_car_main이 피트 출구 뒤 {1} m에서 끝납니다 (오리지널 {2} … {3} m);pruefregeln.py
 Sector {} ends at {} m, between the passes at {} m and {} m of a crossing: the game counts a lap or restarts the lap time there. Put the sector boundary before {} m or after {} m;Sektor {} endet bei {} m, zwischen den Durchfahrten bei {} m und {} m einer Kreuzung: Das Spiel zählt dort eine Runde oder startet die Rundenzeit neu. Die Sektorgrenze vor {} m oder hinter {} m legen;섹터 {}이(가) {} m에서 끝나며, 교차의 {} m와 {} m 통과 지점 사이입니다: 게임이 그곳에서 랩을 세거나 랩 타임을 다시 시작합니다. 섹터 경계를 {} m 앞 또는 {} m 뒤에 두세요;pruefregeln.py
 Short pit lane ({} m): run-up {} m, transition {} m and grass strip {} m instead of {} m, {} m and {} m;Kurze Boxengasse ({} m): Anlauf {} m, Übergang {} m und Grünstreifen {} m statt {} m, {} m und {} m;짧은 피트 레인 ({} m): 진입 구간 {} m, 전환 구간 {} m, 잔디 띠 {} m (원래 {} m, {} m, {} m 대신);pruefregeln.py
@@ -371,6 +375,7 @@ Pit lane too short: entry and exit ({} m) need at least {} m;Boxengasse zu kurz:
 Pit lane: not enough space beside the track at {} stations (may overlap another part of the track);Boxengasse: an {} Stationen reicht der Platz neben der Strecke nicht (Überlappung mit anderem Streckenteil möglich);피트 레인: {}개 스테이션에서 트랙 옆에 자리가 부족합니다 (트랙의 다른 부분과 겹칠 수 있음);querprofil.py
 Sausage kerbs: {} pieces left out (no room before the barrier);Wulstrandsteine: {} Stücke weggelassen (kein Platz vor der Barriere);소시지 연석: 조각 {}개 생략 (배리어 앞에 공간 없음);querprofil.py
 {}: barrier distance reduced at {} stations (down to {} m instead of {} m) because the next part of the track is closer – set no barrier there for an open area;{1}: Barriereabstand an {2} Stationen verringert (bis {3} m statt {4} m), weil der nächste Streckenteil näher liegt – dort „keine Barriere“ setzen für einen offenen Auslauf;{1}: 다음 트랙 구간이 더 가까워서 {2}개 지점에서 방벽 거리를 줄였습니다 ({4} m 대신 {3} m까지) – 열린 런오프를 원하면 그곳에 방벽 없음을 설정하세요;querprofil.py
+{}: front barrier moved inward at {} stations and omitted at {} stations to fit between the road or pit lane and the backing barrier;{}: Vorbarriere an {} Stationen nach innen gerückt und an {} Stationen weggelassen, damit sie zwischen Fahrbahn bzw. Boxengasse und Barriere passt;{}: 도로 또는 피트 레인과 뒤쪽 배리어 사이에 맞도록 앞쪽 배리어를 {}개 지점에서 안쪽으로 옮기고 {}개 지점에서 뺐습니다;querprofil.py
 {}: less than {} m of space to the next part of the track at {} stations (barrier set to minimum distance);{1}: an {3} Stationen weniger als {2} m Platz bis zum nächsten Streckenteil (Barriere auf Mindestabstand gesetzt);{}: 트랙의 다른 부분까지 공간이 {} m 미만인 지점 {}개 (방벽을 최소 거리로 둠);querprofil.py
 Kerb texture not readable: {};Randsteintextur nicht lesbar: {};연석 텍스처를 읽을 수 없습니다: {};randstein_farbe.py
 Kerb texture {} has no texels to recolour (mode {});Randsteintextur {} hat keine umzufärbenden Texel (Modus {});연석 텍스처 {}에 다시 칠할 텍셀이 없습니다 (모드 {});randstein_farbe.py
@@ -398,7 +403,12 @@ grundflaeche: raster, adaptiv or keine;grundflaeche: raster, adaptiv oder keine;
 mauer_physik: senkrecht, alle or keine;mauer_physik: senkrecht, alle oder keine;mauer_physik: senkrecht, alle 또는 keine;spiel_geometrie.py
 physik_umfang: voll, ohne_grund or fahrbahn;physik_umfang: voll, ohne_grund oder fahrbahn;physik_umfang: voll, ohne_grund 또는 fahrbahn;spiel_geometrie.py
 Placed track does not lie completely inside the hole of the outer terrain;Platzierte Strecke liegt nicht vollständig im Loch des Außenterrains;놓은 트랙이 바깥 지형 구멍 안에 완전히 있지 않습니다;spiel_geometrie.py
+Red asphalt and artificial grass need the same material slot of the base package;Roter Asphalt und Kunstrasen brauchen denselben Materialplatz des Grundpakets;빨간 아스팔트와 인조 잔디는 기본 패키지의 같은 재질 슬롯이 필요합니다;spiel_geometrie.py
+Red asphalt requires different start and end distances within the lap;Roter Asphalt braucht verschiedene Anfangs- und Endstationen innerhalb der Runde;빨간 아스팔트에는 랩 안에서 서로 다른 시작·끝 거리가 필요합니다;spiel_geometrie.py
+Red asphalt section is too short for the track mesh;Der Abschnitt mit rotem Asphalt ist zu kurz für das Streckennetz;빨간 아스팔트 구간이 트랙 메시에 비해 너무 짧습니다;spiel_geometrie.py
 Terrain material is missing or ambiguous: {};Terrainmaterial fehlt oder ist mehrdeutig: {};지형 재질이 없거나 모호합니다: {};spiel_geometrie.py
+The base package has no compatible material slot for red asphalt;Das Grundpaket hat keinen passenden Materialplatz für roten Asphalt;기본 패키지에 빨간 아스팔트에 맞는 재질 슬롯이 없습니다;spiel_geometrie.py
+The base package material for red asphalt uses a different shader;Das Material für roten Asphalt nutzt im Grundpaket einen anderen Shader;기본 패키지의 빨간 아스팔트용 재질이 다른 셰이더를 씁니다;spiel_geometrie.py
 Track reaches the edge of the outer terrain hole;Strecke reicht bis an den Rand des Außenterrain-Lochs;트랙이 바깥 지형 구멍의 가장자리에 닿습니다;spiel_geometrie.py
 trn_flags: kanten or alle7;trn_flags: kanten oder alle7;trn_flags: kanten 또는 alle7;spiel_geometrie.py
 TRN~ must have exactly one fragment;TRN~ muss genau ein Fragment haben;TRN~ 에는 조각이 정확히 하나 있어야 합니다;spiel_geometrie.py
@@ -488,6 +498,7 @@ Material {}: texture in slot {} is missing ({});Material {}: Textur im Slot {} f
 Material {}: {} matches;Material {}: {} Treffer;재질 {}: {} 일치;spiel_weltkarten.py
 no asphalt mesh {};kein Asphaltnetz {};아스팔트 메시 {} 없음;spiel_weltkarten.py
 Texture {}: {} matches;Textur {}: {} Treffer;텍스처 {}: {} 일치;spiel_weltkarten.py
+The selected base package has no grandstand crowd layer or placement resource.;Das gewählte Grundpaket hat keine Zuschauerebene bzw. keine Zuschauerbelegung.;선택한 기본 패키지에 관중석 관중 레이어나 배치 리소스가 없습니다.;spiel_zuschauer.py
 AI gate needs nine or seven unique waypoints;KI-Gate benötigt neun bzw. sieben eindeutige Wegpunkte;AI 게이트에는 고유한 웨이포인트가 9개 또는 7개 필요합니다;spielformat.py
 Brake IDs are missing in {}/{};Brems-IDs fehlen in {}/{};{} / {}에 브레이크 ID가 없습니다;spielformat.py
 Duplicate gate ID;Doppelte Gate-ID;게이트 ID가 중복됩니다;spielformat.py
@@ -569,11 +580,13 @@ String section does not end cleanly;Zeichenkettenbereich endet nicht sauber;문�
 Target file already exists: {};Zieldatei existiert bereits: {};대상 파일이 이미 있습니다: {};streckencode.py
 Target must not be the source;Ziel darf nicht die Quelle sein;대상은 원본과 같을 수 없습니다;streckencode.py
 Unexpected copy target {};Unerwartetes Kopierziel {};예상 밖의 복사 대상 {};streckencode.py
+Unknown crowd clothing preset: {};Unbekannte Vorlage für Kleiderfarben: {};알 수 없는 관중 옷 색상 프리셋: {};streckencode.py
 {} ({}): unsupported reference with {} remains;{} ({}): nicht unterstützter Verweis mit {} bleibt übrig;{} ({}): 지원하지 않는 참조 {}이(가) 남았습니다;streckencode.py
 {} textures -> {};{} Texturen -> {};텍스처 {}개 -> {};streckencode.py
 {}: round trip not bit-identical, renaming is not safe;{}: Rundlauf nicht bitgleich – Umbenennen nicht sicher;{}: 왕복이 비트 단위로 같지 않아 이름 변경이 안전하지 않습니다;streckencode.py
 Base package {}: field of the game track unknown (rebuild the base package);Grundpaket {}: Feld der Spielstrecke unbekannt (Grundpaket neu bauen);기본 패키지 {}: 게임 트랙의 영역을 알 수 없습니다 (기본 패키지를 다시 만드세요);traegerprofil.py
 Base package: no unique main terrain with driving physics ({} found);Grundpaket: kein eindeutiges Hauptgelände mit Fahrphysik ({} gefunden);기본 패키지: 주행 물리가 있는 고유한 주 지형이 없습니다 ({}개 발견);traegerprofil.py
+Cannot read loading image {}: {};Ladebild {} nicht lesbar: {};로딩 이미지 {}을(를) 읽을 수 없습니다: {};ui_bilder.py
 Menu image {} must be {}×{} RGBA, not {};Menübild {} muss {}×{} RGBA sein, nicht {};메뉴 이미지 {}은(는) {}×{} RGBA여야 합니다({}이(가) 아님);ui_bilder.py
 Archive has no unique TRN~;Archiv ohne eindeutige TRN~;아카이브에 고유한 TRN~ 이 없습니다;umgebung.py
 Catalogue has no base package, model {} only exists in the base package;Katalog ohne Grundpaket, Modell {} nur im Grundpaket;카탈로그에 기본 패키지가 없습니다. 모델 {}은(는) 기본 패키지에만 있습니다;umgebung.py
@@ -649,6 +662,7 @@ no asphalt mesh por_track_a;kein Asphaltnetz por_track_a;아스팔트 메시 por
 OBJ: materials by name only (the MTL file is not read);OBJ: Materialien nur dem Namen nach (die MTL-Datei wird nicht gelesen);;unbenutzt
 on {};auf {};{}에서;unbenutzt
 Only the first animation ({}) is used, {} more are ignored;Nur die erste Animation ({}) wird verwendet, {} weitere werden ignoriert;;unbenutzt
+Pit lane shortened before a tight corner on the pit side, where it would fold: entry {} m before the line instead of {} m, exit {} m after instead of {} m;Boxengasse vor einer engen Kurve auf der Boxenseite gekürzt, wo sie falten würde: Einfahrt {} m vor der Linie statt {} m, Ausfahrt {} m danach statt {} m;피트 레인이 접힐 수 있는 피트 쪽 급커브 앞에서 짧아짐: 진입 {} m 전(원래 {} m), 출구 {} m 후(원래 {} m);unbenutzt
 por_track_a has none of the slots {};por_track_a hat keinen der Plätze {};por_track_a에 슬롯 {} 중 어느 것도 없습니다;unbenutzt
 Primitive without a triangle list left out (mode {});Primitive ohne Dreiecksliste ausgelassen (mode {});;unbenutzt
 Skinning is ignored (static objects only);Skinning wird ignoriert (nur statische Objekte);;unbenutzt
@@ -675,4 +689,3 @@ x_mode.zonen[{}].partial_versatz_m must be ≥ 0 (empty = no partial);x_mode.zon
 {}.zonen must be a list;{}.zonen muss eine Liste sein;{}.zonen 은 목록이어야 합니다;zonen.py
 {}.zonen[{}] must be an object;{}.zonen[{}] muss ein Objekt sein;{}.zonen[{}] 은 객체여야 합니다;zonen.py
 {}.zonen[{}].{} is missing or not a number;{}.zonen[{}].{} fehlt oder ist keine Zahl;{}.zonen[{}].{} 이(가) 없거나 숫자가 아닙니다;zonen.py
-Pit lane shortened before a tight corner on the pit side, where it would fold: entry {} m before the line instead of {} m, exit {} m after instead of {} m;Boxengasse vor einer engen Kurve auf der Boxenseite gekürzt, wo sie falten würde: Einfahrt {} m vor der Linie statt {} m, Ausfahrt {} m danach statt {} m;피트 레인이 접힐 수 있는 피트 쪽 급커브 앞에서 짧아짐: 진입 {} m 전(원래 {} m), 출구 {} m 후(원래 {} m);querprofil.py

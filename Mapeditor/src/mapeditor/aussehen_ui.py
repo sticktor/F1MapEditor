@@ -176,6 +176,7 @@ class LookPanel(QWidget):
         self.photo_slot = QComboBox()
         for role, label in LOADING_PHOTOS:
             self.photo_slot.addItem(tr(label), role)
+        self.photo_slot.setToolTip(tr("Which of the six loading and preview pictures of the game to replace."))
         self.photo_slot.currentIndexChanged.connect(self._show_loading_photo)
         form.addRow(tr("Loading images"), self.photo_slot)
         photo_row = QHBoxLayout()
@@ -183,6 +184,8 @@ class LookPanel(QWidget):
         self.photo_preview.setFixedSize(64, 36)
         self.photo_choose = QPushButton(tr("Choose …"))
         self.photo_clear = QPushButton(tr("Remove"))
+        self.photo_choose.setToolTip(tr("Choose a picture; it is copied into the project folder and cropped to fill."))
+        self.photo_clear.setToolTip(tr("Use the base package's picture again for this slot."))
         self.photo_choose.clicked.connect(self.choose_loading_photo)
         self.photo_clear.clicked.connect(lambda: self._store_loading_photo(""))
         for widget in (self.photo_preview, self.photo_choose, self.photo_clear):

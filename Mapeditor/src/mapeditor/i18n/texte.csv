@@ -216,41 +216,67 @@ Map and 3D view side by side: drive the lap, look around, move objects in 3D;Kar
 Place and plant objects: map, catalogue and object properties;Objekte setzen und pflanzen: Karte, Katalog und Objekteigenschaften;오브젝트 배치와 식재: 지도, 카탈로그, 오브젝트 속성;arbeitsbereiche.py
 Review;Auswertung;검토;arbeitsbereiche.py
 Track;Strecke;트랙;arbeitsbereiche.py
+Abu Dhabi;Abu Dhabi;아부다비;aussehen_ui.py
 aerial photos of the base package;Luftbilder des Grundpakets;기본 패키지의 항공 사진;aussehen_ui.py
 As the base package;Wie das Grundpaket;기본 패키지와 동일;aussehen_ui.py
 as the base package;wie das Grundpaket;기본 패키지와 동일;aussehen_ui.py
+Austria;Österreich;오스트리아;aussehen_ui.py
 Autumn;Herbst;가을;aussehen_ui.py
+Baku;Baku;바쿠;aussehen_ui.py
 base package's flag;Flagge des Grundpakets;기본 패키지의 깃발;aussehen_ui.py
+Change loading image;Ladebild ändern;로딩 이미지 변경;aussehen_ui.py
 Change look;Aussehen ändern;모양 변경;aussehen_ui.py
+"Choose a picture; it is copied into the project folder and cropped to fill.";"Bild wählen; es wird in den Projektordner kopiert und füllend zugeschnitten.";그림을 고르세요. 프로젝트 폴더로 복사되고 꽉 차게 잘립니다.;aussehen_ui.py
+Choose a stock circuit's clothing colours for all crowds in this track's Swofty build.;Kleiderfarben einer Spielstrecke für alle Zuschauer im Swofty-Bau dieser Strecke.;이 트랙의 Swofty 빌드에서 모든 관중에게 적용할 게임 서킷의 옷 색상을 고릅니다.;aussehen_ui.py
 Choose any image as the flag of the track in the game menus.;Ein beliebiges Bild als Flagge der Strecke in den Spielmenüs wählen.;게임 메뉴에 표시할 트랙 깃발로 아무 이미지나 고릅니다.;aussehen_ui.py
 Choose flag picture;Flaggenbild wählen;깃발 그림 선택;aussehen_ui.py
+Choose loading picture;Ladebild wählen;로딩 이미지 선택;aussehen_ui.py
 Choose …;Wählen …;선택 …;aussehen_ui.py
 Colour tone;Farbton;색조;aussehen_ui.py
 Colour tone of grass and surroundings.;Farbton von Gras und Umgebung.;잔디와 주변의 색조.;aussehen_ui.py
+Crowd clothing colours;Kleiderfarben der Zuschauer;관중 옷 색상;aussehen_ui.py
 Default;Standard;기본값;aussehen_ui.py
+Default preview;Standardvorschau;기본 미리보기;aussehen_ui.py
 Desert;Wüste;사막;aussehen_ui.py
 Dry;Trocken;건조;aussehen_ui.py
+Fill compatible stock grandstands using their original seating layouts. Crowds follow moved or rotated stands on the next build.;Passende Tribünen der Spielstrecken mit ihrer Original-Sitzbelegung füllen. Die Zuschauer folgen beim nächsten Bau verschobenen oder gedrehten Tribünen.;맞는 게임 관중석을 원래 좌석 배치로 채웁니다. 관중은 다음 빌드에서 옮기거나 돌린 관중석을 따라갑니다.;aussehen_ui.py
 Flag;Flagge;깃발;aussehen_ui.py
 flag of the base package;Flagge des Grundpakets;기본 패키지의 깃발;aussehen_ui.py
 "Flag shown with the track in the game menus. Any picture works, ideally about 3:2; it is cropped to fill. Without a picture the track shows the base package's flag.";Flagge, die das Spiel in den Menüs zur Strecke zeigt. Jedes Bild geht, am besten etwa 3:2, es wird formatfüllend beschnitten. Ohne Bild zeigt die Strecke die Flagge des Grundpakets.;게임 메뉴에서 트랙과 함께 표시되는 깃발입니다. 어떤 그림이든 되며 가로세로 비율 3:2 정도가 좋습니다. 영역을 채우도록 잘립니다. 그림이 없으면 트랙에 기본 패키지의 깃발이 표시됩니다.;aussehen_ui.py
 from the definition: {name};aus der Definition: {name};정의에서: {name};aussehen_ui.py
+Grandstand crowd;Zuschauer auf Tribünen;관중석 관중;aussehen_ui.py
 Grass (default);Gras (Standard);잔디 (기본);aussehen_ui.py
+Hungaroring;Hungaroring;헝가로링;aussehen_ui.py
+Inherited;Vom Grundpaket;기본 패키지 그대로;aussehen_ui.py
+Interlagos;Interlagos;인터라고스;aussehen_ui.py
 Keep the template's colour tone;Farbton der Vorlage behalten;템플릿의 색조 유지;aussehen_ui.py
 Landscape;Landschaft;풍경;aussehen_ui.py
 Landscape of the ground and surroundings maps: grass or desert.;Landschaft der Boden- und Umgebungskarten: Gras oder Wüste.;지면과 주변 맵의 풍경: 잔디 또는 사막.;aussehen_ui.py
 landscape: {biom}, {ton};Landschaft: {biom}, {ton};풍경: {biom}, {ton};aussehen_ui.py
+Loading background;Ladehintergrund;로딩 배경;aussehen_ui.py
+Loading images;Ladebilder;로딩 이미지;aussehen_ui.py
 Lush;Saftig;무성함;aussehen_ui.py
+Monaco;Monaco;모나코;aussehen_ui.py
 Name of the track in the game menus – empty = name of the definition.;Name der Strecke in den Spielmenüs, leer = Name der Definition.;게임 메뉴의 트랙 이름. 비우면 정의의 이름을 씁니다.;aussehen_ui.py
 name “{name}”;Name „{name}“;이름 “{name}”;aussehen_ui.py
+Off;Aus;끔;aussehen_ui.py
 Off (recommended): only the brightness of the template's base and dust colour is used, the colour itself stays neutral. The colour belongs to the ground maps of the template circuit and otherwise tints the asphalt edges (Silverstone: olive green). On: keep the colour as in the game. The preview shows the difference.;Aus (empfohlen): Von Grund- und Staubfarbe der Vorlage wird nur die Helligkeit übernommen, die Farbe selbst bleibt neutral. Die Farbe gehört zu den Bodenkarten der Vorlagenstrecke und färbt sonst die Fahrbahnränder (Silverstone: olivgrün). An: Farbe wie im Spiel behalten. Die Vorschau zeigt den Unterschied.;끄기(권장): 템플릿의 기본색과 먼지색은 밝기만 사용하고 색 자체는 중립으로 유지합니다. 이 색은 템플릿 서킷의 지면 맵에 맞춘 것이라 그대로 쓰면 아스팔트 가장자리가 물듭니다(실버스톤: 올리브 그린). 켜기: 게임과 같은 색을 유지합니다. 미리보기에서 차이를 볼 수 있습니다.;aussehen_ui.py
 own flag;eigene Flagge;직접 고른 깃발;aussehen_ui.py
 Own ground and surroundings maps;Eigene Boden- und Umlandkarten;자체 지면·주변 지도;aussehen_ui.py
 Picture cannot be read: {pfad};Bild nicht lesbar: {pfad};그림을 읽을 수 없습니다: {pfad};aussehen_ui.py
 Pictures (*.png *.jpg *.jpeg *.bmp *.webp);Bilder (*.png *.jpg *.jpeg *.bmp *.webp);그림 (*.png *.jpg *.jpeg *.bmp *.webp);aussehen_ui.py
 Remove;Entfernen;제거;aussehen_ui.py
+Repeat this circuit's sponsors along concrete walls, guardrails and catch fences on both sides of the track. TecPro and tyres keep their finish. Rebuild to apply.;Sponsoren dieser Strecke an Betonmauern, Leitplanken und Fangzäunen auf beiden Seiten wiederholen. TecPro und Reifenwände behalten ihr Aussehen. Wirkt beim nächsten Bau.;이 서킷의 스폰서를 트랙 양쪽의 콘크리트 벽, 가드레일, 캐치 펜스를 따라 반복합니다. TecPro와 타이어 벽은 원래 모습을 유지합니다. 다시 빌드하면 적용됩니다.;aussehen_ui.py
 Replaces the aerial photos of the base package: ground from the track surfaces, racing line on the asphalt, surroundings matching hills and mountains.;Ersetzt die Luftbilder des Grundpakets: Boden aus den Flächen der Strecke, Ideallinie auf dem Asphalt, Umland passend zu Hügeln und Bergen.;기본 패키지의 항공 사진을 바꿉니다. 지면은 트랙 면에서, 이상선은 아스팔트 위에, 주변은 언덕과 산에 맞춥니다.;aussehen_ui.py
 Replaces the asphalt textures of the track with those of the chosen circuit (copied from the F1 25 game folder at build time). The pit lane keeps the surface of the base package. Needs the F1 25 game folder (Tools → Settings).;Ersetzt die Asphalttexturen der Strecke durch die der gewählten Strecke (beim Bau aus dem F1-25-Spielordner kopiert). Die Boxengasse behält die Oberfläche des Grundpakets. Braucht den F1-25-Spielordner (Werkzeuge → Einstellungen).;트랙의 아스팔트 텍스처를 선택한 서킷의 것으로 바꿉니다(빌드할 때 F1 25 게임 폴더에서 복사). 피트 레인은 기본 패키지의 노면을 유지합니다. F1 25 게임 폴더가 필요합니다(도구 → 설정).;aussehen_ui.py
 Replaces the dark tyre marks along the track (copied from the game at build time). “As the base package” keeps its own. Needs the F1 25 game folder.;Ersetzt die dunklen Reifenspuren entlang der Strecke (beim Bau aus dem Spiel kopiert). „Wie das Grundpaket“ behält dessen eigene. Braucht den F1-25-Spielordner.;트랙을 따라가는 어두운 타이어 마크를 바꿉니다(빌드할 때 게임에서 복사). “기본 패키지와 동일”은 기본 패키지의 마크를 유지합니다. F1 25 게임 폴더가 필요합니다.;aussehen_ui.py
+Scene 1;Szene 1;장면 1;aussehen_ui.py
+Scene 2;Szene 2;장면 2;aussehen_ui.py
+Scene 3;Szene 3;장면 3;aussehen_ui.py
+Session image;Sitzungsbild;세션 이미지;aussehen_ui.py
+Silverstone;Silverstone;실버스톤;aussehen_ui.py
+Small preview;Kleine Vorschau;작은 미리보기;aussehen_ui.py
+Stock crowd for each grandstand;Zuschauer der Spielstrecke je Tribüne;관중석마다 게임 관중;aussehen_ui.py
 surface: {wert};Fahrbahn: {wert};노면: {wert};aussehen_ui.py
 Test track;Teststrecke;테스트 트랙;aussehen_ui.py
 Track name;Streckenname;트랙 이름;aussehen_ui.py
@@ -258,6 +284,10 @@ Track surface;Fahrbahnoberfläche;트랙 표면;aussehen_ui.py
 Tyre marks;Reifenspuren;타이어 마크;aussehen_ui.py
 tyre marks: {wert};Reifenspuren: {wert};타이어 자국: {wert};aussehen_ui.py
 Use the base package's flag again.;Wieder die Flagge des Grundpakets verwenden.;다시 기본 패키지의 깃발을 사용합니다.;aussehen_ui.py
+Use the base package's picture again for this slot.;Für diesen Platz wieder das Bild des Grundpakets verwenden.;이 자리에 다시 기본 패키지의 그림을 씁니다.;aussehen_ui.py
+Wall advertising;Bandenwerbung;벽 광고;aussehen_ui.py
+Which of the six loading and preview pictures of the game to replace.;Welches der sechs Lade- und Vorschaubilder des Spiels ersetzt wird.;게임의 로딩·미리보기 그림 여섯 개 중 바꿀 그림입니다.;aussehen_ui.py
+Zandvoort;Zandvoort;잔드보르트;aussehen_ui.py
  · computing …; · rechnet …; · 계산 중 …;bildvorlage.py
  · orange “B”: second possible route, click it to choose it; · orange „B“: zweiter möglicher Weg, Klick darauf wählt ihn; · 주황색 “B”: 두 번째 가능한 경로, 클릭하면 선택;bildvorlage.py
 Check failed: {error};Prüfung fehlgeschlagen: {error};검사 실패: {error};bildvorlage.py
@@ -855,22 +885,30 @@ Barrier type;Barrierenart;방호벽 종류;querschnitt.py
 Behind kerb;Hinter Randstein;연석 뒤;querschnitt.py
 both sides;beide Seiten;양쪽;querschnitt.py
 Catch fence;Fangzaun;캐치 펜스;querschnitt.py
+Catch fence on concrete wall;Fangzaun auf Betonmauer;콘크리트 벽 위 캐치 펜스;querschnitt.py
+Clear red asphalt;Roten Asphalt entfernen;빨간 아스팔트 지우기;querschnitt.py
+Clear space from the rear of TecPro or tyres to the backing barrier.;Freier Raum von der Rückseite der TecPro- bzw. Reifenwand bis zur Barriere dahinter.;TecPro 또는 타이어 벽 뒷면에서 뒤쪽 배리어까지의 빈 공간입니다.;querschnitt.py
 Concrete wall;Betonmauer;콘크리트 벽;querschnitt.py
+Concrete wall height below the catch fence. Auto uses the track's default wall height.;Höhe der Betonmauer unter dem Fangzaun. Auto nimmt die Standardhöhe der Strecke.;캐치 펜스 아래 콘크리트 벽의 높이입니다. 자동은 트랙의 기본 벽 높이를 씁니다.;querschnitt.py
 Cursor ±50 m;Cursor ±50 m;커서 ±50 m;querschnitt.py
 Custom angle;Eigener Winkel;사용자 각도;querschnitt.py
 Depth;Tiefe;깊이;querschnitt.py
 Depth of the negative kerb below the asphalt (Portimão 0.01–0.07 m, standard 0.05 m);Tiefe des abgesenkten Randsteins unter dem Asphalt (Portimão 0,01–0,07 m, Standard 0,05 m);아스팔트 아래 네거티브 연석의 깊이 (포르티망 0.01–0.07 m, 기본 0.05 m);querschnitt.py
 Distance from the outer edge of the kerb to the sausage kerb (standard 0.1 m, negative = on the kerb);Abstand vom äußeren Randsteinrand zum Wulst (Standard 0,1 m, negativ = auf dem Randstein);연석 바깥쪽 가장자리에서 소시지 연석까지의 거리 (기본 0.1 m, 음수 = 연석 위);querschnitt.py
+Distance from the track edge to the front face. The wall is placed behind it.;Abstand vom Fahrbahnrand bis zur Vorderseite. Die Mauer steht dahinter.;트랙 가장자리에서 앞면까지의 거리입니다. 벽은 그 뒤에 놓입니다.;querschnitt.py
+Distance from track edge;Abstand vom Fahrbahnrand;트랙 가장자리로부터 거리;querschnitt.py
 Distance road edge → barrier (at most as far as there is room to the next part of the track);Abstand Fahrbahnrand → Barriere (höchstens so weit, wie Platz bis zum nächsten Streckenteil ist);노면 가장자리 → 배리어 거리 (다음 트랙 부분까지의 빈 자리를 넘지 않음);querschnitt.py
 Double (raised + negative);Doppelt (erhöht + abgesenkt);이중 (솟은 + 네거티브);querschnitt.py
 Edge angle;Randwinkel;가장자리 각도;querschnitt.py
 From / to;Von / bis;시작 / 끝;querschnitt.py
 Gap between pieces;Lücke zwischen Stücken;조각 사이 간격;querschnitt.py
 Gap between the pieces (standard 0 m = continuous, ends sloped only at the start and end of the range);Lücke zwischen den Stücken (Standard 0 m = durchgehend, schräge Enden nur am Anfang und Ende des Bereichs);조각 사이 간격 (기본 0 m = 연속, 경사진 끝은 구간의 시작과 끝에만);querschnitt.py
+Gap to backing barrier;Abstand zur Barriere dahinter;뒤쪽 배리어까지 간격;querschnitt.py
 Grass strip;Grünstreifen;잔디 띠;querschnitt.py
 Grass strip between kerb and run-off;Grünstreifen zwischen Randstein und Auslauf;커브와 런오프 사이의 잔디 띠;querschnitt.py
 Guardrail;Leitplanke;가드레일;querschnitt.py
 Half road width on this side (asphalt). — = keep the road width of the track.;Halbe Fahrbahnbreite auf der Seite (Asphalt). — = Breite der Strecke beibehalten.;이 쪽의 노면 절반 너비 (아스팔트). — = 트랙 너비 유지.;querschnitt.py
+In front of barrier;Vor der Barriere;배리어 앞;querschnitt.py
 Kerb height;Randsteinhöhe;연석 높이;querschnitt.py
 Kerb profile: raised above the asphalt with sloped edges (Portimão 0.03–0.05 m, standard 0 = flat);Randsteinprofil: über den Asphalt erhöht mit schrägen Kanten (Portimão 0,03–0,05 m, Standard 0 = flach);연석 프로필: 경사진 가장자리로 아스팔트보다 높음 (포르티망 0.03–0.05 m, 기본 0 = 평평);querschnitt.py
 Kerb type;Randsteinart;연석 종류;querschnitt.py
@@ -885,6 +923,7 @@ Negative kerb: lowered strip behind the kerb with the off-track rumble physics (
 No barrier;Keine Barriere;방벽 없음;querschnitt.py
 No barrier in this range on this side: an open run-off up to the terrain, e.g. on the inside of a corner (a barrier there can only be as far away as the other side of the corner).;Keine Barriere in diesem Bereich auf dieser Seite: offener Auslauf bis ins Gelände, z. B. auf der Innenseite einer Kurve (eine Barriere kann dort nur so weit weg sein wie die andere Seite der Kurve).;이 구간의 이쪽에 방벽 없음: 지형까지 열린 런오프입니다. 예: 코너 안쪽 (그곳의 방벽은 코너 반대편까지의 거리만큼만 떨어질 수 있습니다).;querschnitt.py
 none;keiner;없음;querschnitt.py
+None;Keine;없음;querschnitt.py
 Only apply changed values;Nur geänderte Werte übernehmen;변경한 값만 적용;querschnitt.py
 Piece length;Stücklänge;조각 길이;querschnitt.py
 Positive: the edge rises outwards, negative: it falls.;Positiv: Der Rand steigt nach außen an, negativ: er fällt ab.;양수: 가장자리가 바깥으로 올라감, 음수: 내려감.;querschnitt.py
@@ -893,6 +932,7 @@ Raised;Erhöht;솟은;querschnitt.py
 Range between the first and last selected point/segment;Bereich zwischen dem ersten und letzten gewählten Punkt/Segment;처음과 마지막으로 고른 점/세그먼트 사이;querschnitt.py
 Range over the whole track;Bereich über die ganze Strecke;트랙 전체 범위;querschnitt.py
 Remove your own sections in the range (roadside and road width);Eigene Abschnitte im Bereich entfernen (Seitenraum und Fahrbahnbreite);이 범위의 사용자 구간을 제거 (갓길과 노면 너비);querschnitt.py
+"Removes the red asphalt; the road gets its normal surface again.";"Entfernt den roten Asphalt; die Fahrbahn bekommt wieder ihre normale Oberfläche.";빨간 아스팔트를 지웁니다. 도로는 다시 원래 표면이 됩니다.;querschnitt.py
 Reset to auto;Auf auto zurücksetzen;자동으로 되돌리기;querschnitt.py
 right;rechts;오른쪽;querschnitt.py
 Road (half);Fahrbahn (halb);노면 (절반);querschnitt.py
@@ -904,10 +944,14 @@ Sausage width;Wulstbreite;소시지 연석 폭;querschnitt.py
 Section {nr} ({seite}, {von}–{bis});Abschnitt {nr} ({seite}, {von}–{bis});구간 {nr} ({seite}, {von}–{bis});querschnitt.py
 Selection A→B;Auswahl A→B;선택 A→B;querschnitt.py
 Set a section for the range · Ctrl+Z undoes.;Abschnitt für den Bereich setzen · Strg+Z macht rückgängig.;이 범위의 구간을 설정합니다 · Ctrl+Z로 실행 취소.;querschnitt.py
+Set red asphalt;Roten Asphalt setzen;빨간 아스팔트 지정;querschnitt.py
 Set the range to 50 m before and after the station cursor.;Bereich auf 50 m vor und nach dem Stationscursor setzen.;구간을 스테이션 커서 앞뒤 50 m로 설정합니다.;querschnitt.py
 Side;Seite;쪽;querschnitt.py
 TecPro;TecPro;TecPro;querschnitt.py
+"TecPro or a tyre wall in front of the barrier; the wall moves behind it.";"TecPro oder Reifenstapel vor der Barriere; die Mauer rückt dahinter.";배리어 앞의 TecPro 또는 타이어 벽입니다. 벽은 그 뒤로 옮겨집니다.;querschnitt.py
 Tyre wall;Reifenstapel;타이어 벽;querschnitt.py
+Use the selected range for red asphalt across the full road width.;Den gewählten Bereich über die volle Fahrbahnbreite mit rotem Asphalt belegen.;선택한 구간의 도로 전체 폭을 빨간 아스팔트로 만듭니다.;querschnitt.py
+Wall height;Mauerhöhe;벽 높이;querschnitt.py
 What the barrier looks like: a concrete wall or a row of game models (guardrail, TecPro, tyre wall, catch fence). Cars always hit the same wall.;Wie die Barriere aussieht: Betonmauer oder eine Reihe aus Spielmodellen (Leitplanke, TecPro, Reifenstapel, Fangzaun). Autos prallen immer an dieselbe Mauer.;방호벽의 모습: 콘크리트 벽 또는 게임 모델의 줄(가드레일, TecPro, 타이어 벽, 캐치 펜스). 차는 항상 같은 벽에 부딪힙니다.;querschnitt.py
 Whole lap;Ganze Runde;랩 전체;querschnitt.py
 Width of the sausage kerb (standard 0.6 m);Breite des Wulsts (Standard 0,6 m);소시지 연석 폭 (기본 0.6 m);querschnitt.py
@@ -1492,6 +1536,7 @@ B{nr} · lower pass {unten} · upper pass {oben} · {winkel}° · {abstand} apar
 Calculate cameras automatically;Kameras automatisch berechnen;카메라 자동 계산;window.py
 Calculating preview …;Vorschau wird berechnet …;미리보기를 계산하는 중 …;window.py
 Calculating racing line …;Fahrlinie wird berechnet …;레이싱 라인을 계산하는 중 …;window.py
+Calculating racing line … {zeit};Fahrlinie wird berechnet … {zeit};레이싱 라인을 계산하는 중 … {zeit};window.py
 Calculating suggestion (seed {seed});Vorschlag (Seed {seed}) wird berechnet;제안을 계산하는 중 (시드 {seed});window.py
 Camera group {gruppe} follows the track automatically.;Kameragruppe {gruppe} folgt der Strecke automatisch.;카메라 그룹 {gruppe}은(는) 트랙을 자동으로 따라갑니다.;window.py
 Camera group {gruppe} selected: change it on the right.;Kameragruppe {gruppe} gewählt: rechts ändern.;카메라 그룹 {gruppe} 선택됨: 오른쪽에서 바꾸세요.;window.py
@@ -1519,6 +1564,7 @@ Change height;Höhe ändern;높이 변경;window.py
 Change height ({count} points);Höhe ändern ({count} Punkte);높이 변경 (점 {count}개);window.py
 Change pit lane distance;Abstand der Boxengasse ändern;피트 레인 거리 변경;window.py
 Change property;Eigenschaft ändern;속성 변경;window.py
+Change red asphalt range;Bereich des roten Asphalts ändern;빨간 아스팔트 구간 변경;window.py
 Changed · preview outdated, will be recalculated shortly;Geändert · Vorschau veraltet, wird gleich neu berechnet;변경됨 · 미리보기가 오래되어 곧 다시 계산됩니다;window.py
 Check;Prüfen;검사;window.py
 Check current draft;Aktuellen Entwurf prüfen;현재 초안 검사;window.py
@@ -1530,6 +1576,7 @@ Choose project folder (contains projekt.json and definition.json);Projektordner 
 Choose swofty.exe …;swofty.exe wählen …;swofty.exe 선택 …;window.py
 Choose the folder containing strecke/definition.py;Ordner mit strecke/definition.py wählen;strecke/definition.py 가 있는 폴더를 선택하세요;window.py
 Choose toolkit …;Werkzeugkasten wählen …;툴킷 선택 …;window.py
+Choose two different distances within the lap for red asphalt.;Für roten Asphalt zwei verschiedene Stationen innerhalb der Runde wählen.;빨간 아스팔트에는 랩 안에서 서로 다른 두 거리를 고르세요.;window.py
 Choose where projects are kept;Ort für Projekte wählen;프로젝트를 둘 위치 선택;window.py
 Clean up old builds …;Alte Bauten aufräumen …;오래된 빌드 정리 …;window.py
 Clearance below · m;Lichte Höhe darunter · m;아래 여유 높이 · m;window.py
@@ -1904,6 +1951,7 @@ R min;R min;R min;window.py
 Racing line not available: {error};Fahrlinie nicht verfügbar: {error};레이싱 라인을 쓸 수 없습니다: {error};window.py
 Racing line of the generator (driving line, braking lines, AI profile). The default works iteratively with fine back-projection and minimum-time refinement. Italic = default.;Ideallinie des Generators (Fahrlinie, Bremslinien, KI-Profil). Der Standard arbeitet iterativ mit feiner Rückprojektion und Mindestzeit-Feinschliff. Kursiv = Standard.;생성기의 이상선 (주행선, 브레이킹 라인, AI 프로필). 기본값은 정밀 역투영과 최소 시간 다듬기를 반복합니다. 기울임꼴 = 기본값.;window.py
 Racing line outdated;Fahrlinie veraltet;레이싱 라인이 오래됨;window.py
+Racing line stopped after {minuten} minutes;Fahrlinie nach {minuten} Minuten abgebrochen;레이싱 라인 계산을 {minuten}분 후 중단했습니다;window.py
 Racing line up to date · lap {zeit};Fahrlinie aktuell · Runde {zeit};레이싱 라인이 최신 · 랩 {zeit};window.py
 Racing line: error in the generator;Fahrlinie: Fehler im Generator;레이싱 라인: 생성기 오류;window.py
 Racing line: generator did not run (see Check);Fahrlinie: Generator lief nicht (siehe Prüfung);레이싱 라인: 생성기가 실행되지 않음 (검사 참고);window.py
@@ -1923,6 +1971,8 @@ Reading template {name};Vorlage {name} wird gelesen;템플릿 {name}을(를) 읽
 Rebuilding the catalogue (this takes a while) …;Katalog wird neu aufgebaut (das dauert) …;카탈로그를 다시 만드는 중 (시간이 걸립니다) …;window.py
 Recalculate preview;Vorschau neu berechnen;미리보기 다시 계산;window.py
 Record the results of your playtests;Ergebnisse deiner Spieltests notieren;플레이 테스트 결과 적기;window.py
+Red asphalt: off;Roter Asphalt: aus;빨간 아스팔트: 끔;window.py
+Red asphalt: {start}–{end};Roter Asphalt: {start}–{end};빨간 아스팔트: {start}–{end};window.py
 Redistribute the banking between the first (A) and last (B) selected point as an S-curve: the values of A and B stay, without a kink at either end.;Querneigung zwischen dem ersten (A) und letzten (B) gewählten Punkt als S-Kurve neu verteilen: Werte von A und B bleiben, ohne Knick an beiden Enden.;선택한 첫 점(A)과 마지막 점(B) 사이의 뱅킹을 S자로 다시 나눕니다. A와 B의 값은 유지되고, 양쪽 끝에서 꺾이지 않습니다.;window.py
 Redistribute the heights between the first (A) and last (B) selected point as an S-curve: the heights of A and B stay, the gradient joins at both ends without a kink.;Höhen zwischen dem ersten (A) und letzten (B) gewählten Punkt als S-Kurve neu verteilen: Höhe von A und B bleibt, die Steigung schließt an beiden Enden ohne Knick an.;선택한 첫 점(A)과 마지막 점(B) 사이의 높이를 S자로 다시 나눕니다. A와 B의 높이는 유지되고, 경사는 양쪽 끝에서 꺾임 없이 이어집니다.;window.py
 Redo;Wiederholen;다시 실행;window.py
@@ -2065,6 +2115,7 @@ The height runs straight between control points: points at the same height give 
 The lap is open: create at least four points and close the lap.;Die Runde ist offen: mindestens vier Punkte anlegen und die Runde schließen.;랩이 열려 있습니다. 점을 네 개 이상 만들고 랩을 닫으세요.;window.py
 The partial part starts this many metres after the zone start (game tracks: 60 m).;Der Teilbereich beginnt so viele Meter nach dem Zonenbeginn (Spielstrecken: 60 m).;부분 구역은 구역 시작 뒤 이만큼에서 시작합니다(게임 트랙: 60 m).;window.py
 The project is saved in a new folder with this name.;Das Projekt wird in einem neuen Ordner mit diesem Namen gespeichert.;프로젝트가 이 이름의 새 폴더에 저장됩니다.;window.py
+"The racing line did not finish within {minuten} minutes and was stopped. Please report it with the project folder; Check starts it again.";"Die Fahrlinie wurde in {minuten} Minuten nicht fertig und wurde abgebrochen. Bitte mit dem Projektordner melden; „Prüfen“ startet sie erneut.";레이싱 라인이 {minuten}분 안에 끝나지 않아 중단했습니다. 프로젝트 폴더와 함께 알려 주세요. 검사를 누르면 다시 시작합니다.;window.py
 "The scale was not measured on the scale bar; length and size may be wrong.";"Der Maßstab ist nicht an der Maßstabsleiste gemessen; Länge und Größe können falsch sein.";축척 막대로 축척을 재지 않았습니다. 길이와 크기가 틀릴 수 있습니다.;window.py
 The shape along the pit lane is set in the diagram below (double-click adds a point).;Den Verlauf entlang der Boxengasse stellst du im Diagramm darunter ein (Doppelklick setzt einen Punkt).;피트 레인을 따라가는 모양은 아래 도표에서 정합니다 (더블클릭으로 점 추가).;window.py
 "The template is {breite:.0f} × {tiefe:.0f} m and does not fit into the game world even when rotated (about 1,944 × 2,032 m).
@@ -2241,6 +2292,3 @@ Zoom out of the map;Herauszoomen;축소;window.py
 ← Selected object;← Ausgewähltes Objekt;← 선택한 오브젝트;window.py
 ▸ Fine tuning · {n} more field|▸ Fine tuning · {n} more fields;▸ Feinabstimmung · {n} weiteres Feld|▸ Feinabstimmung · {n} weitere Felder;▸ 세부 조정 · 필드 {n}개 더|▸ 세부 조정 · 필드 {n}개 더;window.py
 ▾ Hide fine tuning;▾ Feinabstimmung ausblenden;▾ 세부 조정 숨기기;window.py
-Calculating racing line … {zeit};Fahrlinie wird berechnet … {zeit};레이싱 라인을 계산하는 중 … {zeit};window.py
-Racing line stopped after {minuten} minutes;Fahrlinie nach {minuten} Minuten abgebrochen;레이싱 라인 계산을 {minuten}분 후 중단했습니다;window.py
-"The racing line did not finish within {minuten} minutes and was stopped. Please report it with the project folder; Check starts it again.";"Die Fahrlinie wurde in {minuten} Minuten nicht fertig und wurde abgebrochen. Bitte mit dem Projektordner melden; „Prüfen“ startet sie erneut.";레이싱 라인이 {minuten}분 안에 끝나지 않아 중단했습니다. 프로젝트 폴더와 함께 알려 주세요. 검사를 누르면 다시 시작합니다.;window.py

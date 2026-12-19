@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0
+
+- New (PR #11 by fb41974-lang, thank you!): **grandstand crowds** – grandstands of the game tracks placed from the
+  environment catalogue get the seats of their original track and keep them when moved or rotated; **crowd clothing
+  colours** of six game tracks (Swofty builds); **wall advertising** with the sponsors of Silverstone, Baku or Monaco
+  on walls, guardrails and catch fences; **own loading images** for the six loading and preview pictures (*Look and
+  identity*)
+- New (PR #11): **catch fence on concrete wall** with an adjustable wall height, **TecPro or a tyre wall in front of
+  the barrier** at a set distance from the track edge, red and white TecPro and tyre walls, and **red asphalt** over
+  the full road width between two points (*Cross-section*)
+- The red asphalt now lies where you set it also when the finish line is not at the first point (e.g. all tracks
+  loaded from the game); the new check FB-03 reports red asphalt together with artificial grass run-off, which share
+  one material slot of the base package
+- The pit wall is only cut into whole sections when a catch fence stands on it; all other tracks keep exactly the
+  pit wall of 1.1.1
+
 ## 1.1.1
 
 - Fixed: when Mapeditor started maximised, the Properties column took about half of the window and the map only a

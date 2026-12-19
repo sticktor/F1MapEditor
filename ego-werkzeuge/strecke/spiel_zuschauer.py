@@ -1,4 +1,4 @@
-﻿"""Transfer stock grandstand seating to the exported scenery instances."""
+"""Transfer stock grandstand seating to the exported scenery instances."""
 import copy
 from pathlib import Path
 import re
@@ -151,7 +151,7 @@ def einsetzen(archive, code, tracks):
     if not matched:
         return {"stands": 0, "spectators": 0, "unmatched": unmatched}
     if layer_resource is None or crowd_resource is None:
-        raise ValueError("The selected carrier has no grandstand crowd layer or placement resource.")
+        raise ValueError("The selected base package has no grandstand crowd layer or placement resource.")
     _, _, origin_layer, origin_crowd, _ = layouts[_model(matched[0])]
     layer = copy.deepcopy(origin_layer)
     crowd = copy.deepcopy(origin_crowd)

@@ -1,4 +1,4 @@
-﻿"""Place stock advertising panels along exported concrete walls, guardrails and catch fences."""
+"""Place stock advertising panels along exported concrete walls, guardrails and catch fences."""
 from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path

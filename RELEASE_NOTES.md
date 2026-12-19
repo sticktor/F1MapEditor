@@ -1,5 +1,17 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.2.0
+
+Thanks to **fb41974-lang** for most of this release ([PR #11](https://github.com/sticktor/F1MapEditor/pull/11))!
+
+- **Grandstand crowds:** grandstands of the game tracks you place from the environment catalogue get the seats of their original track and keep them when you move or rotate them (*Look and identity → Grandstand crowd*)
+- **Crowd clothing colours** of six game tracks for all crowds (Swofty builds)
+- **Wall advertising:** the sponsors of Silverstone, Baku or Monaco repeated on concrete walls, guardrails and catch fences (needs Silverstone in your game folder)
+- **Own loading images** for the six loading and preview pictures of the game
+- **Catch fence on concrete wall** with an adjustable wall height, and **TecPro or a tyre wall in front of the barrier** at a set distance from the track edge (*Cross-section*). TecPro and tyre walls are now red and white
+- **Red asphalt** over the full road width between two points, also across the finish line (*Cross-section → Set red asphalt*). It shares the base package's material slot with artificial grass run-off; the new check FB-03 tells you when both are used
+- Tracks without these options build exactly as in 1.1.1. Tested in the game on Silverstone
+
 ## New in 1.1.1
 
 - **Fixed:** when Mapeditor started maximised, the Properties column took about half of the window and the map only a third, so placing points was hard. The map now gets its full share again, and layouts saved that way are reset once
@@ -149,7 +161,7 @@ Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
 ## Download
 
-`Mapeditor-1.1.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.2.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need

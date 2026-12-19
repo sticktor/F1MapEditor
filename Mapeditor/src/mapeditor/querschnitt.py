@@ -242,6 +242,7 @@ class CrossPanel(QFrame):
         self.red_asphalt_button.setToolTip(tr("Use the selected range for red asphalt across the full road width."))
         self.red_asphalt_button.clicked.connect(lambda: self.red_asphalt_requested.emit(True))
         self.clear_red_asphalt_button = QPushButton(tr("Clear red asphalt"))
+        self.clear_red_asphalt_button.setToolTip(tr("Removes the red asphalt; the road gets its normal surface again."))
         self.clear_red_asphalt_button.clicked.connect(lambda: self.red_asphalt_requested.emit(False))
         asphalt.addWidget(self.red_asphalt_button)
         asphalt.addWidget(self.clear_red_asphalt_button)
@@ -303,8 +304,9 @@ class CrossPanel(QFrame):
         self.barrier_type.currentIndexChanged.connect(self._update_wall_height)
         self.no_barrier.toggled.connect(self._update_wall_height)
         self.front_type = QComboBox()
-        for value, label in (("keine", "None"), ("tecpro", "TecPro"), ("reifen", "Tyre wall")):
+        for value, label in (("keine", N_("None")), ("tecpro", N_("TecPro")), ("reifen", N_("Tyre wall"))):
             self.front_type.addItem(tr(label), value)
+        self.front_type.setToolTip(tr("TecPro or a tyre wall in front of the barrier; the wall moves behind it."))
         self.front_label = QLabel(tr("In front of barrier"))
         self.front_distance_label = QLabel(tr("Distance from track edge"))
         self.front_distance = QDoubleSpinBox()

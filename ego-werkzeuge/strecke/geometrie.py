@@ -330,7 +330,12 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None, *, werbung=False, logik=
             H0, H1 = P0.copy(), P1.copy()
             H0[:, 1] += hoehe
             H1[:, 1] += hoehe
-            for start, end in _boxenmauer_abschnitte(P0, P1, H0, H1, logik, pbox):
+            # Felder der Boxenmauer kürzen nur mit Fangzaun auf der Mauer (PR #11): Zaun und Kappen passen dann zur
+            # Mauer. Sonst bleibt die Mauer wie bisher ganz (spiel_geometrie nimmt Dreiecke auf der Boxenlinie heraus);
+            # das ist im Spiel vielfach belegt, die gekürzte Form erst mit diesem Zaun (19.12.2026)
+            art_box = prof[pbox["seite"]].get("barriere_art")
+            zaun = art_box is not None and bool(np.any(np.asarray(art_box)[idx] == BARRIERENARTEN.index(FANGZAUN_AUF_MAUER)))
+            for start, end in _boxenmauer_abschnitte(P0, P1, H0, H1, logik if zaun else None, pbox):
                 span = slice(start, end)
                 lo0, lo1, hi0, hi1 = (reihe[span] for reihe in (P0, P1, H0, H1))
                 k = end - start
@@ -352,6 +357,9 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None, *, werbung=False, logik=
     ergebnis = netz.fertig()
     ergebnis["boxenmauer"] = boxenmauer
     ergebnis["aussenmauern"] = aussenmauern
+    # Versatz Eingabe → Generator (Ziellinie): Bereiche aus dem Editor (fahrbahn.asphalt_rot) sind Eingabe-Stationen
+    # wie seitenraum.abschnitte; spiel_geometrie rechnet sie damit auf die Stationen des Netzes um (19.12.2026, PR #11)
+    ergebnis["s_start"] = float(getattr(ml, "s_start", 0.0))
     return ergebnis
 
 
@@ -606,7 +614,8 @@ def npz_schreiben(pfad, netz, achsen, codes):
                         unsichtbar=(np.asarray(netz.get("unsichtbar", np.zeros(len(f), bool)), np.uint8)
                                     | (np.asarray(netz.get("ohne_grund", np.zeros(len(f), bool)), np.uint8) << 1)),
                         oberflaechen_namen=np.array(OBERFLAECHEN),
-                        oberflaechen_codes=np.array([codes.get(o, {}).get("code") or "" for o in OBERFLAECHEN]))
+                        oberflaechen_codes=np.array([codes.get(o, {}).get("code") or "" for o in OBERFLAECHEN]),
+                        s_start=np.float64(netz.get("s_start", 0.0)))
 
 
 def json_schreiben(pfad, netz, achsen, codes, voll=True, dateien=None):

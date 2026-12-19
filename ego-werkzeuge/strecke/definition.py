@@ -623,6 +623,12 @@ def _parameter_pruefen(p):
         raise ValueError('Safety margin must not be negative')
     if p['fahrbahn']['randlinie_breite'] < 0 or p['start_ziel']['linienbreite'] < 0:
         raise ValueError('Line widths must not be negative')
+    rot = p['fahrbahn'].get('asphalt_rot')
+    if rot is not None:          # roter Asphalt (PR #11): [von, bis] in Eingabe-Stationen, bis 0 = Rundenende
+        if (not isinstance(rot, (list, tuple)) or len(rot) != 2
+                or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not x >= 0 for x in rot)
+                or float(rot[0]) == float(rot[1])):
+            raise ValueError('fahrbahn.asphalt_rot must be two different distances ≥ 0 m [from, to]')
     for name in OBERFLAECHEN:
         code = p['oberflaechen_codes'][name]['code']
         if not isinstance(code,str) or len(code)!=4 or not code.isascii():

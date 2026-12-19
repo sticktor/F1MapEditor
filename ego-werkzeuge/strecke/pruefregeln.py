@@ -420,6 +420,10 @@ _R = [
     Regel("FAHRBAHN_SPIELORDNER", "FB-02", FEHLER, "profil",
           "Track surface/tyre marks need the F1 25 game folder", QUELLEN["fahrbahn"],
           "Texturen werden beim Bau aus den Strecken-ERPs kopiert (wie biom_wueste)"),
+    Regel("FAHRBAHN_ROT_KUNSTRASEN", "FB-03", FEHLER, "eingabe",
+          "Red asphalt and artificial grass run-off cannot be combined", "Mapeditor/docs/pr11_analyse.md",
+          "PR #11: roter Asphalt nutzt den Materialplatz des Kunstrasens (spiel_geometrie._rotes_asphaltmaterial); "
+          "der Bau bricht sonst erst spät ab"),
 ]
 REGELN: Dict[str, Regel] = {r.id: r for r in _R}
 assert len(REGELN) == len(_R), "doppelte Regel-ID"
@@ -1360,6 +1364,11 @@ def vorab_pruefen(definition, basisordner=".", versatz=None, generator=None, mit
     for w in dict.fromkeys(str(x) for x in list(d.warnungen) + list(ml.warnungen)):  # ohne Doppelte
         # verteilter Schließfehler: gleicht der Generator selbst aus → nur Hinweis (UX M6, 2.12.2026)
         m.append(meldung("DEF_WARNUNG", str(w), schwere=HINWEIS if w.startswith("Closing error") else None))
+    gp.add("FAHRBAHN_ROT_KUNSTRASEN")
+    if (d.param.get("fahrbahn") or {}).get("asphalt_rot") is not None and any(
+            ab.get("auslauf") == "kunstrasen" for ab in (d.param.get("seitenraum") or {}).get("abschnitte") or []):
+        m.append(meldung("FAHRBAHN_ROT_KUNSTRASEN", "Red asphalt and artificial grass run-off use the same material "
+                         "slot of the base package: remove the red asphalt or the artificial grass run-off"))
     st = ml.ref
     hl = "mittellinie"
     pr = mittellinie.raender_pruefen(ml)

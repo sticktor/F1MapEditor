@@ -237,6 +237,7 @@ def netz_laden(netz_npz: str, definition: Optional[dict] = None) -> dict:
         namen=namen, codes=[str(x) for x in d['oberflaechen_codes']],
         tl=float(geo.get('textur_laenge_m', 10.0)), tk=float(geo.get('randstein_textur_m', 4.0)),
         asphalt_rot=(definition.get('fahrbahn') or {}).get('asphalt_rot'),
+        s_start=float(d['s_start']) if 's_start' in d.files else 0.0,
         linienbreite=float((definition.get('fahrbahn') or {}).get('randlinie_breite', 0.25) or 0.25),
         randsteinbreite=float((definition.get('randstein') or {}).get('breite', 1.5) or 1.5),
         barrierenhoehe=float((definition.get('barriere') or {}).get('hoehe', 1.2) or 1.2))
@@ -553,6 +554,16 @@ def _stueck_u(sel_tri: np.ndarray, s: np.ndarray, n: int) -> np.ndarray:
     return u
 
 
+def asphalt_rot_generator(bereich, laenge, s_start=0.0):
+    """``fahrbahn.asphalt_rot`` (Eingabe-Stationen wie ``seitenraum.abschnitte``, Ende 0 = Rundenende) → Stationen des
+    Netzes ab der Ziellinie. Ohne Umrechnung lag der rote Abschnitt bei versetzter Ziellinie (``start_ziel.s``,
+    Spielstrecken-Importe) um ``s_start`` daneben (19.12.2026, PR #11)."""
+    von, bis = (float(x) for x in bereich)
+    if not (0 <= von < laenge + 0.5 and 0 <= bis <= laenge + 0.5) or von == bis:
+        raise GeometrieFehler('Red asphalt requires different start and end distances within the lap')
+    return [(von - s_start) % laenge, (bis - s_start) % laenge]
+
+
 def _asphalt_bereich(stationen, laenge, bereich):
     von, bis = bereich
     if not (0 <= von < laenge and 0 <= bis <= laenge) or von == bis:
@@ -569,9 +580,9 @@ def _rotes_asphaltmaterial(archiv, terrain):
     ziel = archiv.find(terrain.materialien[rot])
     if (quelle is None or ziel is None or ziel.resource_type != quelle.resource_type
             or terrain.material_puffer[rot] != terrain.material_puffer[asphalt]):
-        raise GeometrieFehler('Carrier has no compatible existing material slot for red asphalt')
+        raise GeometrieFehler('The base package has no compatible material slot for red asphalt')
     if g.Material.aus_bytes(quelle.data()).shader != g.Material.aus_bytes(ziel.data()).shader:
-        raise GeometrieFehler('Carrier material for red asphalt uses a different shader')
+        raise GeometrieFehler('The base package material for red asphalt uses a different shader')
     # The generated track does not use this Portimao slot unless it has artificial grass.
     # Preserve the original terrain table and all texture references of the selected asphalt.
     tint = dict(me_baseMapTint=(0.61, 0.30, 0.25),
@@ -628,7 +639,7 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
         # Beide Dreiecke eines Streifens verwenden dieselbe Station und damit dasselbe Material.
         stationen = s[fahrbahn]
         mitte = (stationen.min(axis=1) + stationen.max(axis=1)) * 0.5
-        rot = _asphalt_bereich(mitte, L, asphalt_rot)
+        rot = _asphalt_bereich(mitte, L, asphalt_rot_generator(asphalt_rot, L, netz.get('s_start', 0.0)))
         if not np.any(rot):
             raise GeometrieFehler('Red asphalt section is too short for the track mesh')
         anfuegen('asphalt', fahrbahn[rot], uv0_asph, asphalt_zusatz, nrm_boden, KUNSTRASEN_MATERIAL)
@@ -1250,7 +1261,7 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
     asphalt_rot = netz.get('asphalt_rot')
     if 'kunstrasen' in netz['namen'] and np.any(netz['oberflaeche'] == netz['namen'].index('kunstrasen')):
         if asphalt_rot is not None:
-            raise GeometrieFehler('Red asphalt and artificial grass need the same carrier material slot')
+            raise GeometrieFehler('Red asphalt and artificial grass need the same material slot of the base package')
         from strecke import asphalt_vorlagen
         try:
             bericht['kunstrasen'] = asphalt_vorlagen.kunstrasen_einsetzen(
