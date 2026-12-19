@@ -113,10 +113,11 @@ def _sha256(pfad):
 def generator(args):
     npz = os.path.join(args.generator_ausgabe, "strecke.npz")
     logik = os.path.join(args.generator_ausgabe, "strecke_logik.json")
-    if args.neu_erzeugen or not (os.path.exists(npz) and os.path.exists(logik)):
+    werbung = getattr(args, "werbung", None) not in (None, "aus")
+    if werbung or args.neu_erzeugen or not (os.path.exists(npz) and os.path.exists(logik)):
         _log("Generator: %s → %s" % (args.definition, args.generator_ausgabe))
         import strecke
-        strecke.erzeugen(args.definition, args.generator_ausgabe)
+        strecke.erzeugen(args.definition, args.generator_ausgabe, werbung=werbung)
     else:
         _log("Generator-Ausgabe vorhanden: %s" % args.generator_ausgabe)
     return npz, logik
@@ -796,6 +797,10 @@ def cmd_bauen(args):
         punkte = [(float(q[0]), float(q[2])) for q in haupt["position"]]
         bericht["schritte"]["vorschauen"] = ui_bilder.vorschauen_ersetzen(a, zustand.code, punkte)
         _log("Menü-Vorschauen aus der eigenen Strecke gezeichnet (%d)" % len(bericht["schritte"]["vorschauen"]))
+    if getattr(args, "ladebilder", None):
+        from strecke import ui_bilder
+        bericht["schritte"]["ladebilder"] = ui_bilder.ladebilder_einsetzen(a, zustand.code, args.ladebilder)
+        _log("Eigene Ladebilder eingesetzt (%d)" % len(bericht["schritte"]["ladebilder"]))
     if args.flagge:   # Flagge im Menü: drei Bilder des Trägers ersetzen (docs/flagge.md)
         from strecke import spiel_flagge
         _log("Flagge einsetzen: %s …" % args.flagge)
@@ -880,6 +885,28 @@ def cmd_bauen(args):
             _log("WARNUNG: " + text)
             bericht["warnungen"].append(text)
     bericht["schritte"]["welt"] = welt
+    if getattr(args, "werbung", None) not in (None, "aus"):
+        from strecke import spiel_werbung, umgebung
+        game = umgebung.spielordner_finden()
+        if game is None:
+            raise BauFehler("Set the F1 25 game folder to build stock wall advertising.")
+        advertising = spiel_werbung.einsetzen(a, zustand.code, logik.get("barrieren", []),
+                                               os.path.join(game, umgebung.TRACKS_REL), args.werbung,
+                                               mauern=logik.get("werbung_mauern", []))
+        bericht["schritte"]["werbung"] = advertising
+        if not advertising["panels"]:
+            bericht["warnungen"].append("Wall advertising found no suitable walls, guardrails or fences.")
+    if getattr(args, "zuschauer", "aus") == "modell":
+        from strecke import spiel_zuschauer, umgebung
+        game = umgebung.spielordner_finden()
+        if game is None:
+            raise BauFehler("Set the F1 25 game folder to build stock grandstand crowds.")
+        crowds = spiel_zuschauer.einsetzen(a, zustand.code, os.path.join(game, umgebung.TRACKS_REL))
+        bericht["schritte"]["zuschauer"] = crowds
+        for model in crowds["unmatched"]:
+            message = "No stock seating layout found for " + model
+            bericht["warnungen"].append(message)
+            _log("WARNING: " + message)
     if not args.ohne_geometrie:
         # 4.12.2026: Billboard-Bäume des Grundpakets (Spielstrecken behalten speedtrees-distant) im eigenen Boden
         # herausnehmen, wenn sie schweben, im Boden stecken oder an der Strecke stehen (strecke/spiel_vegetation.py)
@@ -1090,6 +1117,8 @@ def cmd_bauen(args):
         kb = (bericht["schritte"].get("logik") or {}).get("kurven_begrenzt") or {}
         meta = {} if args.ohne_metadaten else streckencode.metadaten_aus_logik(lg, kb.get("nachher"))
         meta.update(args.metadaten or {})
+        if args.ziel == streckencode.ZIEL_SWOFTY:
+            meta.update(streckencode.zuschauer_farbwerte(getattr(args, "zuschauer_farben", None)))
         if meta:
             streckencode.metadaten_setzen(neu_manifest, meta)
         bericht["manifest_metadaten"] = meta
@@ -1477,6 +1506,12 @@ def _vorbereiten(args):
         return
     if getattr(args, "projekt", None):
         args.definition, man = projekt_laden(args.projekt)
+        if hasattr(args, "werbung") and args.werbung is None:
+            args.werbung = (man.get("bauen") or {}).get("werbung", "aus")
+        if hasattr(args, "zuschauer") and args.zuschauer is None:
+            args.zuschauer = (man.get("bauen") or {}).get("zuschauer", "aus")
+        if hasattr(args, "zuschauer_farben") and args.zuschauer_farben is None:
+            args.zuschauer_farben = (man.get("bauen") or {}).get("zuschauer_farben", "traeger")
         if args.versatz is None and man.get("versatz") is not None:
             args.versatz = ",".join(str(float(x)) for x in man["versatz"])
         if getattr(args, "umgebung", None) is None and not getattr(args, "ohne_umgebung", False):
@@ -1522,10 +1557,21 @@ def _vorbereiten(args):
             setattr(args, k, os.path.abspath(getattr(args, k)))
     for p in (args.ausgabe, args.generator_ausgabe, args.bericht_md, args.paket_ordner or PAKETE, args.traeger_cache):
         _pfad_pruefen(p)
+    from strecke import ui_bilder
+    projekt_basis = os.path.abspath(args.projekt or args.definition)
+    if not os.path.isdir(projekt_basis):
+        projekt_basis = os.path.dirname(projekt_basis)
+    try:
+        args.ladebilder = ui_bilder.ladebilder_quellen(projekt_basis, man.get("loading_images") if args.projekt else None)
+    except ValueError as error:
+        raise BauFehler(str(error)) from error
     args.eingabe_info = None
     if json_modus or args.schnappschuss:
         args.definition, args.eingabe_info = schnappschuss(args.definition, os.path.join(args.ausgabe, "eingabe"))
         args.neu_erzeugen = True
+        if args.ladebilder:
+            args.ladebilder = ui_bilder.ladebilder_schnappschuss(args.ladebilder, os.path.dirname(args.definition))
+            args.eingabe_info["ladebilder"] = args.ladebilder
         if args.umgebung:   # AP-U1: Umgebungsdatei ebenfalls einfrieren
             with open(args.umgebung, "rb") as f:
                 roh = f.read()
@@ -1759,6 +1805,12 @@ def argumente(argv):
     s.add_argument("--asphalt-farbton", dest="asphalt_farbton", choices=("neutral", "vorlage"), default="neutral",
                    help="Farbton der Fahrbahnvorlage: neutral = nur Helligkeit von Grund- und Staubton (Standard, "
                         "sonst färbt etwa Silverstone die Ränder olivgrün), vorlage = Farbe der Vorlage behalten")
+    s.add_argument("--werbung", choices=("aus", "silverstone", "baku", "monaco"), default=None,
+                   help="Stock sponsor panels for concrete walls, guardrails and catch fences")
+    s.add_argument("--zuschauer-farben", choices=("traeger", *streckencode.ZUSCHAUER_FARBEN), default=None,
+                   help="Stock track clothing accents, for Swofty builds")
+    s.add_argument("--zuschauer", choices=("aus", "modell"), default=None,
+                   help="Fill stock grandstands from their original tracks")
     s.add_argument("--skid-vorlage", dest="skid_vorlage", default=None, metavar="NAME",
                    help="Reifenspuren aus strecke/daten/fahrbahn.json (type1…4 oder traeger); "
                         "traeger = unverändert; Texturen werden aus dem Spielordner kopiert")
