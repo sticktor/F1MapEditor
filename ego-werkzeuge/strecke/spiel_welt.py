@@ -789,13 +789,14 @@ def _gate_kruemmung(haupt):
 BREMSLINIE_SCHEITEL_ANTEIL = 0.92
 
 
-def _bremslinien_in_kurven(ai, anzahl, min_abstand, protokoll):
+def _bremslinien_in_kurven(ai, anzahl, min_abstand, protokoll, teile=None):
     """``anzahl`` Bremslinien-Gates der Hauptroute, jedes innerhalb einer Kurve [Anfang, Ende], kurz vor dem Scheitel.
 
     Kurven = Generator-``corner_start_lines`` mit dem jeweils nächsten ``corner_end_line`` (zyklisch). Je Kurve
     das früheste Gate nach dem Anfang, dessen Gate-Krümmung ≥ ``BREMSLINIE_SCHEITEL_ANTEIL`` × Scheitelkrümmung
     ist (Original-Regel, 25.10.2026; vorher fest Anfang + 5 Gates → teils 100 m vor oder 30 m hinter dem
-    Scheitel, das Spiel las dort eine falsche Kurvenkrümmung). Reihenfolge: Kurven mit Generator-Bremslinie
+    Scheitel, das Spiel las dort eine falsche Kurvenkrümmung). ``teile`` ({Anfangs-Gate: [Anfang, Ende]}, aus
+    ``kurven_begrenzen``): in zusammengelegten Kurven zuerst in diesem Teil suchen. Reihenfolge: Kurven mit Generator-Bremslinie
     davor, dann übrige, dann zweite Linien in langen Kurven (nächster Krümmungsgipfel)."""
     haupt = sorted((g for g in ai["gates"] if "pit" not in g["name"]), key=lambda g: float(g["progress"]))
     idx = {int(g["id"]): i for i, g in enumerate(haupt)}
@@ -822,6 +823,16 @@ def _bremslinien_in_kurven(ai, anzahl, min_abstand, protokoll):
         """Gates der Kurve (ohne Anfang) in Wunschreihenfolge: früheste mit ≥ Anteil der Scheitelkrümmung,
         dann nach Nähe zum Scheitel."""
         innen = list(range(s + 1, e + 1)) or [s]
+        teil = (teile or {}).get(str(int(haupt[s % n]["id"])))
+        if teil and int(teil[0]) in idx and int(teil[1]) in idx:
+            von = s + (idx[int(teil[0])] - s) % n
+            eng = [i for i in range(von + 1, von + (idx[int(teil[1])] - von) % n + 1) if s < i <= e]
+            if eng and len(eng) < len(innen):
+                erste = kandidaten_in(eng)
+                return erste + [i for i in kandidaten_in(innen) if i not in erste]
+        return kandidaten_in(innen)
+
+    def kandidaten_in(innen):
         scheitel = max(innen, key=lambda i: k[i % n])
         schwelle = BREMSLINIE_SCHEITEL_ANTEIL * k[scheitel % n]
         erstes = next(i for i in innen if k[i % n] >= schwelle)
@@ -864,6 +875,9 @@ def _bremslinien_in_kurven(ai, anzahl, min_abstand, protokoll):
 #: Kurven mit weniger Tempoabbau (km/h, 300 m davor bis Kurvenende) sind Vollgas-Knicke: Sie werden gestrichen, bevor
 #: Kurven zusammengelegt werden (``kurven_begrenzen``)
 KURVE_OHNE_BREMSEN_KMH = 20.0
+#: Beim Zusammenlegen zählt je Meter Gerade zwischen zwei Kurven so viel wie dieser Bremsbedarf (km/h): Bei gleichem
+#: Bremsbedarf gewinnt die kürzere Gerade, und über lange Geraden wird nur zusammengelegt, wenn es nicht anders geht
+KURVEN_GERADE_KMH_JE_M = 0.25
 
 
 def kurven_begrenzen(lg, original, protokoll):
@@ -872,7 +886,11 @@ def kurven_begrenzen(lg, original, protokoll):
     In allen 28 Originalstrecken gilt Haupt-Bremslinien ≥ Hauptkurven (jede Kurve hat eine Bremslinie;
     Monaco fasst 19 Kurven zu 15 Kurvenlinien zusammen). Die Editor-Strecke 16.10.2026 hatte 16 Kurven bei
     15 IDs → Kurve ohne Bremslinie, ortsgebundener Absturz. Zusammengelegt werden jeweils die beiden
-    Kurven mit der kürzesten Geraden dazwischen (Ende der einen und Anfang der nächsten Linie entfallen).
+    benachbarten Kurven, bei denen am wenigsten Bremsbedarf ohne eigene Linie bleibt (``kurven_tempo.bremsbedarf_kmh``;
+    Ende der einen und Anfang der nächsten Linie entfallen), wie in den Originalen: Singapur T1/T2 ist dort eine Kurve, T3
+    hat eine eigene Linie. Bis 22.12.2026 zählte nur die kürzeste Gerade: T1–T3 wurden eine Kurve mit der Linie an T3, die
+    KI kam mit 150–180 km/h an den Scheitel von T1 (118 km/h), das Feld staute sich an der Außenmauer. Die Bremslinie
+    liegt in dem Teil mit dem größten Bremsbedarf (``bremsteil``). Ohne Bremsbedarf (alte Logik) gilt die kürzeste Gerade.
     Kurven-IDs danach fortlaufend in Fortschrittsreihenfolge, Box-Kurven anschließend."""
     ai = lg["spielformate"]["AISplineData"]
     gates = {int(g["id"]): g for g in ai["gates"]}
@@ -883,6 +901,10 @@ def kurven_begrenzen(lg, original, protokoll):
 
     def prog(l):
         return float(gates[int(l["gate_id"])]["progress"])
+
+    def ende(s):
+        """Nächstes Kurvenende **nach** dem Anfang; beginnt die Kurve am Tor, an dem die davor endet, zählt deren Ende nicht."""
+        return min(ce, key=lambda x: (prog(x) - prog(s)) % 1.0 or 1.0)
     cs = sorted((l for l in ai["corner_start_lines"] if haupt(l)), key=prog)
     ce = sorted((l for l in ai["corner_end_lines"] if haupt(l)), key=prog)
     vorher = len(cs)
@@ -897,23 +919,38 @@ def kurven_begrenzen(lg, original, protokoll):
         if not flach:
             break
         s = min(flach, key=lambda l: abbau[int(l["gate_id"])])
-        e = min(ce, key=lambda x: (prog(x) - prog(s)) % 1.0)
+        e = ende(s)
         cs.remove(s)
         ce.remove(e)
         gestrichen.append({"anfang_gate": int(s["gate_id"]), "ende_gate": int(e["gate_id"]),
                            "abbau_kmh": abbau[int(s["gate_id"])]})
+    # Bremsbedarf und maßgeblicher Teil (Anfangs-, End-Gate) je Kurve, Schlüssel = Anfangs-Gate
+    tempo = {int(t["start_gate"]): t for t in lg.get("kurven_tempo") or [] if "bremsbedarf_kmh" in t}
+    bedarf = {g: float(t["bremsbedarf_kmh"]) for g, t in tempo.items()}
+    teil = {g: (g, int(t["end_gate"])) for g, t in tempo.items()}
+    nach_bedarf = all(int(l["gate_id"]) in bedarf for l in cs)
+    laenge = float(lg.get("laenge_m") or 0.0)
     while len(cs) > grenze and len(cs) > 1:
         # Kurve k = [cs[k], erstes Ende danach]; Gerade bis zum nächsten Anfang
         paare = []
         for k, s in enumerate(cs):
-            e = min(ce, key=lambda x: (prog(x) - prog(s)) % 1.0)
+            e = ende(s)
             n = cs[(k + 1) % len(cs)]
-            paare.append(((prog(n) - prog(e)) % 1.0, k, e, n))
-        gerade, k, e, n = min(paare, key=lambda p: p[0])
+            gerade = (prog(n) - prog(e)) % 1.0
+            kosten = (min(bedarf[int(s["gate_id"])], bedarf[int(n["gate_id"])])
+                      + KURVEN_GERADE_KMH_JE_M * gerade * laenge) if nach_bedarf else gerade
+            paare.append((kosten, gerade, k, s, e, n))
+        kosten, gerade, k, s, e, n = min(paare, key=lambda p: p[:3])
         ce.remove(e)
         cs.remove(n)
-        zusammen.append({"gerade_fortschritt": round(gerade, 5), "ende_gate": int(e["gate_id"]),
-                         "anfang_gate": int(n["gate_id"])})
+        eintrag = {"gerade_fortschritt": round(gerade, 5), "ende_gate": int(e["gate_id"]),
+                   "anfang_gate": int(n["gate_id"])}
+        if nach_bedarf:
+            a, b = int(s["gate_id"]), int(n["gate_id"])
+            eintrag["bremsbedarf_ohne_linie_kmh"] = round(min(bedarf[a], bedarf[b]), 1)
+            if bedarf[b] > bedarf[a]:
+                bedarf[a], teil[a] = bedarf[b], teil[b]
+        zusammen.append(eintrag)
     if zusammen or gestrichen:
         box_s = [l for l in ai["corner_start_lines"] if not haupt(l)]
         box_e = [l for l in ai["corner_end_lines"] if not haupt(l)]
@@ -927,6 +964,8 @@ def kurven_begrenzen(lg, original, protokoll):
         ai["corner_end_lines"] = sorted(ce + box_e, key=lambda l: int(l["id"]))
     protokoll["kurven_begrenzt"] = {"vorher": vorher, "nachher": len(cs), "grenze_bremslinien": grenze,
                                     "gestrichen": gestrichen, "zusammengelegt": zusammen}
+    if zusammen and nach_bedarf:
+        protokoll["kurven_begrenzt"]["bremsteil"] = {str(int(l["gate_id"])): list(teil[int(l["gate_id"])]) for l in cs}
     return protokoll["kurven_begrenzt"]
 
 
@@ -973,7 +1012,8 @@ def bremslinien_zuordnen(lg, original, tm_neu, protokoll, kurven_alle=False):
     # jede Bremslinie der Hauptroute INNERHALB einer Kurve (corner_start ≤ Gate ≤ nächstes corner_end,
     # typisch 3–7 Gates nach dem Kurvenanfang). Die Generator-Bremslinien liegen VOR den Kurven →
     # Absturz, sobald ein Auto die erste solche Linie erreicht. Daher: Bremslinien in die Kurven legen.
-    belegt = _bremslinien_in_kurven(ai, len(haupt_ids), MIN_ABSTAND, protokoll)
+    belegt = _bremslinien_in_kurven(ai, len(haupt_ids), MIN_ABSTAND, protokoll,
+                                    (protokoll.get("kurven_begrenzt") or {}).get("bremsteil"))
     linien = [{"id": i, "gate_id": g} for i, g in zip(haupt_ids, sorted(belegt, key=prog))]
     # Boxen-IDs
     alt = [{"Name": z.name, "Type": z.typ, "Start": z.start, "End": z.ende} for z in original.zonen]
@@ -1520,14 +1560,65 @@ def _ts_quer(gate):
     return mitte, n, [float(np.dot(q - mitte, n)) for q in p]
 
 
-def _im_viereck(q, poly):
-    inn = False
+def _in_vierecken(Q, polys):
+    """Liegt Punkt k (n, 2) in Viereck j (m, 4, 2)? Strahlverfahren → (n, m)."""
+    qx, qz = Q[:, 0, None], Q[:, 1, None]
+    inn = np.zeros((len(Q), len(polys)), bool)
     for i in range(4):
-        x1, z1 = poly[i]
-        x2, z2 = poly[(i + 1) % 4]
-        if (z1 > q[1]) != (z2 > q[1]) and q[0] < x1 + (q[1] - z1) * (x2 - x1) / (z2 - z1):
-            inn = not inn
+        x1, z1 = polys[None, :, i, 0], polys[None, :, i, 1]
+        x2, z2 = polys[None, :, (i + 1) % 4, 0], polys[None, :, (i + 1) % 4, 1]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inn ^= ((z1 > qz) != (z2 > qz)) & (qx < x1 + (qz - z1) * (x2 - x1) / (z2 - z1))
     return inn
+
+
+def _haupt_ts_zurueckweiten(lg, volumen, vorher, listen):
+    """R2 neben engen Kurven zurücknehmen, wo sonst die Strecke selbst herausfiele (ZO-06, 22.12.2026).
+
+    R2 zieht den Außenrand der Haupt-Volumen auf der Boxenseite bis knapp neben die Track Limits. In einer engen Kurve
+    (Austria, Einfahrt an einer Kurve mit R ≈ 10–25 m) schneidet die gerade Kante zwischen zwei Toren dann die Fahrbahn ab:
+    Knoten der TrackSpace-Linie lagen in keinem Volumen, das Spiel stürzt beim Laden ab. Für jeden solchen Punkt (Knoten der
+    Hauptlinie, KI-Tore) rücken die Außenpunkte des Volumens, in dem er vorher lag, in Vierteln zurück, bis er wieder
+    darin liegt. Ohne solche Punkte ändert sich nichts. Rückgabe: Zahl der geweiteten Tore."""
+    from .logik import im_viereck_xz, ts_viereck
+    sp = lg["spielformate"]
+    P = [p for s in sp["TrackSpace"]["splines"] if s["closed"] for p in s["position"]]
+    P += [g["position"] for g in (sp.get("AISplineData") or {}).get("gates") or [] if "position" in g]
+    P = np.asarray(P, float)
+
+    def innen(punkte):
+        drin = np.zeros(len(punkte), bool)
+        for liste in listen:
+            for v in liste["volumes"]:
+                if not drin.all():
+                    drin[~drin] |= im_viereck_xz(ts_viereck(*v["gates"]), punkte[~drin], toleranz=0.05)
+        return drin
+    offen = P[~innen(P)]
+    if not len(offen):
+        return 0
+    eng = copy.deepcopy(volumen)
+    n = len(volumen)
+    anteil = {}                                          # Tor (Index des Volumens, dessen erstes Tor es ist) → Anteil
+
+    def setzen(tor):
+        i, vorige = tor, (tor - 1) % n
+        for v, k in ((i, 0), (vorige, 1)):               # jedes Tor steht am Anfang eines und am Ende des vorigen Volumens
+            for feld in ("point1", "point4"):
+                a, b = np.asarray(eng[v]["gates"][k][feld], float), np.asarray(vorher[v]["gates"][k][feld], float)
+                volumen[v]["gates"][k][feld] = (a + anteil[tor] * (b - a)).tolist()
+    for q in offen:
+        q = q[None, :]
+        for i in range(n):
+            if not im_viereck_xz(ts_viereck(*vorher[i]["gates"]), q, toleranz=0.05)[0]:
+                continue
+            for schritt in (0.25, 0.5, 0.75, 1.0):
+                if im_viereck_xz(ts_viereck(*volumen[i]["gates"]), q)[0]:
+                    break
+                for tor in (i, (i + 1) % n):
+                    anteil[tor] = max(anteil.get(tor, 0.0), schritt)
+                    setzen(tor)
+            break
+    return len(anteil)
 
 
 def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.0):
@@ -1619,9 +1710,10 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
     erg["ts_box_volumes"] = [len(alte), len(neu)]
 
     # --- R2: Haupt-TS außen auf der Boxenseite begrenzen (deterministisch je Tor → geteilte Tore bleiben gleich)
-    box_innen = [np.array([np.asarray(a["point2"])[[0, 2]], np.asarray(a["point3"])[[0, 2]],
-                           np.asarray(b["point3"])[[0, 2]], np.asarray(b["point2"])[[0, 2]]]) for a, b in alte]
+    box_innen = np.array([[np.asarray(a["point2"])[[0, 2]], np.asarray(a["point3"])[[0, 2]],
+                           np.asarray(b["point3"])[[0, 2]], np.asarray(b["point2"])[[0, 2]]] for a, b in alte])
     box_mitten = np.array([q.mean(0) for q in box_innen])
+    haupt_vorher = copy.deepcopy(haupt_vl["volumes"])
     geaendert = 0
     for v in haupt_vl["volumes"]:
         for g in v["gates"]:
@@ -1629,17 +1721,20 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
             for aussen_k, limit_k, vorz in (("point1", 1, 1.0), ("point4", 2, -1.0)):
                 lim = abs(d[limit_k])
                 aus = abs(d[0 if aussen_k == "point1" else 3])
-                treffer = None
+                xs = []
                 x = lim + 0.5
                 while x <= aus:
-                    q = (mitte + vorz * n * x)[[0, 2]]
-                    nah = np.where(np.linalg.norm(box_mitten - q, axis=1) < 150)[0]
-                    if any(_im_viereck(q, box_innen[j]) for j in nah):
-                        treffer = x
-                        break
+                    xs.append(x)
                     x += 0.5
-                if treffer is None:
+                if not xs:
                     continue
+                Q = (mitte + vorz * n * np.array(xs)[:, None])[:, [0, 2]]
+                nah = np.linalg.norm(box_mitten[None] - Q[:, None], axis=2) < 150
+                spalten = np.flatnonzero(nah.any(axis=0))           # nur Boxen-Volumen in der Nähe dieses Tors
+                drin = (_in_vierecken(Q, box_innen[spalten]) & nah[:, spalten]).any(axis=1)
+                if not drin.any():
+                    continue
+                treffer = xs[int(np.argmax(drin))]
                 neu_d = max(lim + 1.0, (lim + treffer) / 2)
                 if neu_d < aus:
                     alt_p = np.asarray(g[aussen_k], float)
@@ -1648,6 +1743,9 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
                     g[aussen_k] = p.tolist()
                     geaendert += 1
     erg["haupt_tore_aussen_begrenzt"] = geaendert // 2  # jedes Tor steht zweimal (Ende/Anfang)
+    n_zurueck = _haupt_ts_zurueckweiten(lg, haupt_vl["volumes"], haupt_vorher, listen)
+    if n_zurueck:                                       # nur in engen Kurven neben der Gasse, sonst bleibt alles wie bisher
+        erg["haupt_tore_wieder_geweitet"] = n_zurueck
 
     # --- Einfahrtszonen erst außerhalb der Fahrbahn
     zonen = sp["TM"]["markup"]

@@ -29,7 +29,7 @@ import numpy as np
 from ego import erp, grafik as g, grafik_textur as gx
 
 #: Fassung der Zwischenspeicher-Inhalte (bei Änderungen der Rechnung erhöhen)
-FASSUNG = 4
+FASSUNG = 5
 MATERIALIEN = 'eaid://environment_package/tracks/%s/terrain/materials/'
 #: Klasse → (Material, Albedo-Slot, UV-Faktor u/v aus den Materialkonstanten, Tönungskonstante)
 OBERFLAECHEN = {
@@ -49,8 +49,8 @@ OBERFLAECHEN = {
 }
 #: Boden der Ansicht (Grundfläche des Baus: Grasmaterial), Meter je Kachel
 BODEN_KACHEL_M = 8.0
-#: Wüste: Schicht der Biomtextur für Gras bzw. Kies (spiel_weltkarten.BIOM_WUESTE)
-BIOM_SCHICHT = {'gras': 2, 'kies': 1}
+#: Wüste: Schicht der Biomtextur für Gras (spiel_weltkarten.BIOM_WUESTE); Kies bleibt Kies
+BIOM_SCHICHT = {'gras': 2}
 #: Außengelände ohne Weltkarten: Luftbild-Slot je Material
 AUSSEN_LUFTBILD = {'por_terrain_b.material': 'me_diffuse2Map', 'por_terrain_c.material': 'me_diffuseMap'}
 #: Welt: Ebenen ohne sichtbare Modelle bzw. mit deckungsgleichen Varianten
@@ -288,7 +288,7 @@ def oberflaechen_texturen(tr: Traeger, ordner: str, *, asphalt=None, kunstrasen=
     from . import asphalt_vorlagen as av, spiel_weltkarten as wk, umgebung
     meldungen = meldungen if meldungen is not None else []
     os.makedirs(ordner, exist_ok=True)
-    faktor = wk.FARBTOENE.get(farbton, (1.0, 1.0, 1.0))
+    faktor = wk.FARBTOENE.get(wk.farbton_wirksam(biom, farbton), (1.0, 1.0, 1.0))
     spiel = umgebung.spielordner_finden(spielordner)
     erg, bilder = {}, {}
 
@@ -453,7 +453,7 @@ def aussengelaende(tr: Traeger, ordner: str, versatz, *, umgebung_daten=None, we
         netze = wk.aussen_netze(tr.archiv)
     bilder = {}
     if weltkarten and not spieltraeger:
-        f = np.array(wk.FARBTOENE.get(farbton, (1.0, 1.0, 1.0)))
+        f = np.array(wk.FARBTOENE.get(wk.farbton_wirksam(biom, farbton), (1.0, 1.0, 1.0)))
         farben = tuple(np.clip(c * f, 0, 255) for c in wk.AUSSEN_FARBEN.get(biom, wk.AUSSEN_FARBEN['standard']))
         for material, (rgb, loch, _h, _k) in wk.aussen_bilder(netze, farben, groesse).items():
             bilder[material] = Image.fromarray(np.asarray(rgb, np.uint8)[..., :3], 'RGB')

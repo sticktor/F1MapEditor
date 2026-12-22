@@ -190,11 +190,13 @@ if __name__ == "__main__":
     import multiprocessing
     try:
         multiprocessing.freeze_support()     # Arbeitsprozesse des Werkzeugkastens starten als Mapeditor.exe
-    except OSError:
+    except Exception:  # noqa: BLE001
         # Arbeitsprozess, dessen Elternprozess schon beendet ist (Vorschau/Bau abgebrochen, während er startete):
-        # OpenProcess auf die alte PID scheitert mit WinError 87. Still beenden statt Fehlerfenster (27.10.2026).
+        # OpenProcess auf die alte PID scheitert mit WinError 87, oder die Start-Pipe bricht mitten im Lesen ab
+        # (EOFError). Still beenden: Das Fehlerfenster hielt den Prozess offen, mit bis zu 0,8 GB je Abbruch
+        # (27.10. und 22.12.2026, docs/fahrlinie_haenger.md).
         if "--multiprocessing-fork" in sys.argv:
-            os._exit(0)
+            os._exit(1)
         raise
     if os.environ.get("MAPEDITOR_PARALLELTEST") == "1":
         raise SystemExit(_paralleltest())

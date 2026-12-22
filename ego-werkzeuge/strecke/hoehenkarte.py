@@ -260,3 +260,88 @@ def luecken_fuellen(karte: Hoehenkarte, schritte: int = 6) -> int:
         H[neu] = summe[neu] / zahl[neu]
         gefuellt += int(neu.sum())
     return gefuellt
+
+
+# ------------------------------------------------------------------ C3 Gelände an die Strecke anpassen (20.12.2026)
+#: Assistent ``gelaende`` (docs/mapeditor/assistenten_plan.md §5): Breite des Bereichs mit Streckenhöhe und des Übergangs
+ANLEHNEN_INNEN_M = 20.0
+ANLEHNEN_UEBERGANG_M = 60.0
+
+
+def anlehnen(karte: Hoehenkarte, punkte, hoehen, halbbreite, innen_m: float = ANLEHNEN_INNEN_M,
+             uebergang_m: float = ANLEHNEN_UEBERGANG_M, ueber_alle: bool = True) -> np.ndarray:
+    """Sollhöhen nahe der Strecke an die Streckenhöhe anlehnen (aus ``dtm_an_strecke`` des Monaco-Imports).
+
+    Bis ``innen_m`` neben dem Fahrbahnrand gilt die Höhe der Strecke, bis ``innen_m + uebergang_m`` geht sie glatt in die
+    vorhandene Karte über. ``ueber_alle``: Streckenhöhe als inverse Distanz über alle Stationen im Umkreis (zwischen
+    übereinanderliegenden Ästen entsteht ein Hang statt einer Stufe), sonst die Höhe der nächsten Station. Punkte ohne
+    Sollhöhe bekommen nur im inneren Bereich eine. Rückgabe: neue Höhen (nz × nx), die Karte bleibt unverändert."""
+    p = np.asarray(punkte, np.float64).reshape(-1, 2)
+    h = np.asarray(hoehen, np.float64).reshape(-1)
+    hb = np.asarray(halbbreite, np.float64).reshape(-1)
+    X, Z = karte.gitter()
+    alt = karte.H.ravel()
+    neu = alt.copy()
+    reichweite = innen_m + uebergang_m + float(hb.max(initial=0.0))
+    lo, hi = p.min(0) - reichweite, p.max(0) + reichweite
+    P = np.column_stack([X.ravel(), Z.ravel()])
+    kandidat = np.nonzero((P[:, 0] >= lo[0]) & (P[:, 0] <= hi[0]) & (P[:, 1] >= lo[1]) & (P[:, 1] <= hi[1]))[0]
+    for a in range(0, len(kandidat), 2048):
+        k = kandidat[a:a + 2048]
+        d = np.sqrt(((P[k, None, :] - p[None, :, :]) ** 2).sum(-1))
+        nah = d.argmin(1)
+        rand = d[np.arange(len(k)), nah] - hb[nah]
+        if ueber_alle:
+            w = np.where(d < reichweite + 40.0, 1.0 / np.maximum(d, 2.0) ** 3, 0.0)
+            hs = (w * h[None, :]).sum(1) / np.maximum(w.sum(1), 1e-12)
+        else:
+            hs = h[nah]
+        t = _glatt((rand - innen_m) / max(uebergang_m, 1e-6))
+        vorhanden = np.isfinite(alt[k])
+        ziel = np.where(vorhanden, hs * (1.0 - t) + np.nan_to_num(alt[k]) * t, np.where(rand <= innen_m, hs, np.nan))
+        im_bereich = rand < innen_m + uebergang_m
+        neu[k] = np.where(im_bereich, ziel, alt[k])
+    return neu.reshape(karte.H.shape)
+
+
+def assistent(lage, einstellungen, umgebung):
+    """Vorschlag des Assistenten ``gelaende`` für ``strecke.assistenten``: (Einträge, Vorschau, Kennwerte, Warnungen)."""
+    eintrag = ((umgebung or {}).get("gelaende") or {}).get("hoehenkarte")
+    warnungen = []
+    if not eintrag:
+        warnungen.append("No height map: the ground already follows the track. Import the game terrain or paint "
+                         "terrain first.")
+        return [], {}, {"punkte": 0}, warnungen
+    karte = dekodieren(eintrag)
+    st = lage.st
+    schritt = max(1, int(round(4.0 / lage.ds)))
+    punkte = st.pos[::schritt][:, [0, 2]]
+    hoehen = st.pos[::schritt][:, 1]
+    halbbreite = np.maximum(st.wl, st.wr)[::schritt]
+    neu = anlehnen(karte, punkte, hoehen, halbbreite,
+                   innen_m=float(einstellungen.get("innen_m", ANLEHNEN_INNEN_M)),
+                   uebergang_m=float(einstellungen.get("uebergang_m", ANLEHNEN_UEBERGANG_M)),
+                   ueber_alle=bool(einstellungen.get("stufen_entfernen", True)))
+    alt = karte.H
+    beide = np.isfinite(neu) & np.isfinite(alt)
+    delta = np.where(beide, neu - alt, np.where(np.isfinite(neu) & ~np.isfinite(alt), 0.0, np.nan))
+    geaendert = np.isfinite(delta) & ((np.abs(np.nan_to_num(delta)) > 0.25) | (np.isfinite(neu) & ~np.isfinite(alt)))
+    X, Z = karte.gitter()
+    ii = np.nonzero(geaendert.ravel())[0]
+    if len(ii) > 8000:
+        ii = ii[np.linspace(0, len(ii) - 1, 8000).astype(int)]
+    zellen = {"raster_m": karte.raster,
+              "punkte": [[round(float(X.ravel()[i]), 1), round(float(Z.ravel()[i]), 1),
+                          round(float(delta.ravel()[i]), 2)] for i in ii]}
+    d = np.nan_to_num(delta[geaendert])
+    werte = {"punkte": int(geaendert.sum()), "hub_max_m": round(float(d.max(initial=0.0)), 1),
+             "senk_max_m": round(float(-d.min(initial=0.0)), 1)}
+    if not werte["punkte"]:
+        warnungen.append("The terrain already fits the track.")
+        return [], {}, werte, warnungen
+    quelle_alt = karte.quelle or ""
+    ergebnis = Hoehenkarte(neu, karte.x0, karte.z0, karte.raster,
+                           (quelle_alt + " + " if quelle_alt else "") + "assistant: fit to track")
+    eintraege = [{"key": "gelaende", "aktiv": True, "status": "neu", "werte": werte,
+                  "daten": {"hoehenkarte": kodieren(ergebnis, float(eintrag.get("einheit_m", EINHEIT_M)))}}]
+    return eintraege, {"zellen": zellen}, werte, warnungen

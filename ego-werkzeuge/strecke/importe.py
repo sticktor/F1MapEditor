@@ -127,7 +127,7 @@ def import_transform(meta):
 
 
 def _definition(name: str, beschreibung: str, xz, hoehe, bl, br, quelle: dict, breite=None,
-                hoehen_glaettung_m=None, fahrbahn=None, einpassen=False, rand_m=0.0) -> dict:
+                hoehen_glaettung_m=None, fahrbahn=None, einpassen=False, rand_m=0.0, querneigung=None) -> dict:
     """Rohdefinition aus Punkten (N×2 Draufsicht), Höhen und Halbbreiten; zentriert auf die Bounding-Box.
 
     ``rand_m``: so weit ragt das Generatornetz (Auslauf, Barrieren, Boxengasse) über die Fahrbahn hinaus; zählt beim
@@ -191,6 +191,8 @@ def _definition(name: str, beschreibung: str, xz, hoehe, bl, br, quelle: dict, b
         if bl is not None:
             p["breite_links"] = round(float(bl[i]), 3)
             p["breite_rechts"] = round(float(br[i]), 3)
+        if querneigung is not None:
+            p["querneigung_grad"] = round(float(querneigung[i]), 2)
         punkte.append(p)
     ml = {"art": "kontrollpunkte", "punkte": punkte, "approximation_m": APPROXIMATION_M}
     if hoehen_glaettung_m is not None:
@@ -411,7 +413,8 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
     Mod-ERP) oder ein Mod-Paket ``.zip`` (die ERP wird dann in einen temporären Ordner entpackt – langsam).
     Alles nur lesend. Seit 4.11.2026 (``strecke/spielimport.py``): ``breiten_begrenzen`` hält die Halbbreite innen unter
     0,85 × Radius, ``rennlogik`` übernimmt Boxengasse, DRS-/Straight-Mode-Zonen und Startaufstellung, ``seitenraum``
-    Randsteine, Grünstreifen, Auslauf und Barrierenabstand aus der Fahrphysik."""
+    Randsteine, Grünstreifen, Auslauf und Barrierenabstand aus der Fahrphysik. Seit 22.12.2026 kommt auch die Querneigung
+    immer aus der Fahrphysik (``spielimport.querneigung``)."""
     from ego import erp as egoerp
     from . import spielgenerator
     erp_pfad = os.fspath(erp_pfad)
@@ -466,6 +469,10 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
                 hinweise.append("The track crosses itself on a bridge: the higher part is built as a bridge "
                                 "(deck, abutments, embankments).")
             xz, hoehe, links, rechts = _ausduennen(xz, punktabstand_m, hoehe, links, rechts)
+            # Querneigung aus der Fahrphysik (22.12.2026): ohne sie liegt jeder Querschnitt waagerecht, in Kehren am Hang
+            # entsteht innen eine Kuppe, an der KI-Autos stehen bleiben (Austria T3)
+            physik = spielimport._physik_laden(a)
+            neigung = spielimport.querneigung(physik, xz, hoehe, links, rechts) if physik is not None else None
             teile_text = (", Boxengasse, Zonen, Startaufstellung" if rennlogik else "") + (
                 " und Seitenbereichen aus der Fahrphysik" if seitenraum else "")
 
@@ -476,7 +483,7 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
                     % (code, teile_text), xz, hoehe, links, rechts,
                     {"art": "spielstrecke", "datei": os.path.basename(erp_pfad), "code": code},
                     hoehen_glaettung_m=0, fahrbahn=roh.get("fahrbahn") or {"uebergang_m": 0}, einpassen=einpassen,
-                    rand_m=rand_m)
+                    rand_m=rand_m, querneigung=neigung)
                 meta = d["editor_import"]
                 meta["warnungen"].extend(hinweise)
                 laenge = float(meta["laenge_m"])
@@ -486,6 +493,15 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
                     for gruppe, werte in teile.items():
                         d.setdefault(gruppe, {}).update(werte)
                     meta["rennlogik"] = sorted(teile)
+                    box = teile.get("boxengasse")
+                    if neigung is not None and box:
+                        punkte_d = d["mittellinie"]["punkte"]
+                        q = np.array([[p["x"], p["z"]] for p in punkte_d], float)
+                        s_p = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+                        for p, w in zip(punkte_d, spielimport.querneigung_an_box(
+                                neigung, s_p, laenge, float((d.get("start_ziel") or {}).get("s", 0.0)),
+                                float(box["einfahrt_vor_start_m"]), float(box["ausfahrt_nach_start_m"]))):
+                            p["querneigung_grad"] = float(w)
                 if seitenraum:
                     abschnitte, info = spielimport.seitenraum(a, st, laenge, halbbreite)
                     if info.get("hinweis"):

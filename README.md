@@ -20,6 +20,7 @@ If you wanna help fund further development or just say thank you: https://www.pa
 - Compute the racing line, braking points, corners, sectors, DRS and Straight Mode zones
 - Edit the cross-section per range: kerbs, grass, run-off, barriers and the edge angle beside the road
 - Place the pit lane, grid and environment objects from the game's own catalogue, add hills and mountains
+- Let assistants suggest run-off, kerbs, pit lane, DRS zones, grandstands and scenery, with a preview before you apply them
 - Import your own 3D models from Blender (glTF) as scenery: see [Own 3D models from Blender](Mapeditor/docs/own_models_blender.md)
 - Generate ground, racing line and surroundings textures from the track itself
 - Take the asphalt and tyre marks of an F1 25 circuit for the road: see [Track surface and tyre marks](Mapeditor/docs/fahrbahn/README.md)

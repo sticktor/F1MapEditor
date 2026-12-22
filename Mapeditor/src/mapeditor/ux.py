@@ -158,7 +158,7 @@ GLYPHS = {
     "zoom_in": "", "zoom_out": "", "runde": "", "pruefen": "", "bauen": "",
     "spieltest": "", "abbrechen": "", "neu": "", "oeffnen": "", "vorlage": "",
     "vorschlag": "", "hilfe": "", "speichern": "",
-    "umgebung": "", "streuen": "", "bild": "", "kamera": "", "hoehe": "",
+    "umgebung": "", "streuen": "", "bild": "", "kamera": "", "hoehe": "", "assist": "\uE82F",
 }
 
 

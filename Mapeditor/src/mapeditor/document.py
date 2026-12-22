@@ -126,6 +126,22 @@ class Document(QObject):
             return True
         return False
 
+    def edit_all(self, text, operation, env_noetig=False):
+        """Ein Undo-Schritt über Definition, Manifest und Umgebung (Assistenten, 20.12.2026): ``operation(raw, manifest,
+        umgebung)``. ``env_noetig``: die Umgebung entsteht dabei, falls es noch keine gibt (wie ``edit_env``)."""
+        if self.project.readonly or (env_noetig and not self.env_editable):
+            return False
+        before = copy.deepcopy((self.project.raw, self.project.manifest, self.project.umgebung))
+        raw, manifest, env = copy.deepcopy(before)
+        if env is None and env_noetig:
+            env = umgebung.neu(True)
+        operation(raw, manifest, env)
+        after = (raw, manifest, env)
+        if before != after:
+            self.undo.push(Change(self, text, before, after))
+            return True
+        return False
+
     def edit_bild(self, text, operation):
         """Eine Änderung der Bildvorlage als ein Undo-Schritt: ``operation(vorlage)`` ändert das Wörterbuch
         ``manifest["bildvorlage"]`` (muss bestehen)."""

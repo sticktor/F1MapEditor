@@ -238,7 +238,7 @@ class TemplateDialog(QDialog):
         if spiel:
             self._match_base(entry)
         if kind == "spiel":
-            texte = [tr("Imports centre line, heights and widths, optionally also pit lane, zones, starting grid, side "
+            texte = [tr("Imports centre line, heights, banking and widths, optionally also pit lane, zones, starting grid, side "
                         "areas and scenery. If the track does not fit into the game world, it is rotated first.")]
             if self._base_from_track and self.base.key() == traeger.game_key((entry or {}).get("code", "")):
                 texte.append(tr("Base package: {track} itself, so track and surroundings come from the same place "

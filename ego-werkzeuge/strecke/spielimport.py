@@ -85,6 +85,16 @@ KULISSE_OHNE = ("flagge",)
 KULISSE_RAND_M = 5.0
 
 
+#: Querneigung beim Import: darunter gilt die Fahrbahn als waagerecht, darüber wird gekappt (Zandvoort: 18–19°)
+QUERNEIGUNG_AB_GRAD = 0.3
+QUERNEIGUNG_MAX_GRAD = 20.0
+#: … neben der Boxengasse knapp unter ``querprofil.BOX_MAX_QUERNEIGUNG_GRAD`` (sonst kürzt der Bau die übernommene Gasse:
+#: Brasilien 1.134 → 443 m), davor und dahinter steigt die Grenze je Meter an, damit keine Stufe entsteht
+QUERNEIGUNG_BOX_GRAD = 3.9
+QUERNEIGUNG_BOX_RAND_M = 26.0
+QUERNEIGUNG_BOX_ANSTIEG = 0.2
+
+
 class SpielimportFehler(ValueError):
     pass
 
@@ -353,6 +363,58 @@ def _physik_laden(archiv):
     return _Physik(np.asarray(v, float), np.asarray(tri), codes)
 
 
+def _fahrbahnhoehe(physik, x, z, y, toleranz=3.0) -> float:
+    """Höhe der Fahrphysik an (x, z), die ``y`` am nächsten liegt; NaN ohne Boden in ``toleranz`` m."""
+    kand = physik.raster.get((int(math.floor(x / physik.zelle)), int(math.floor(z / physik.zelle))))
+    if kand is None:
+        return math.nan
+    p = physik.p[kand]
+    a, b, c = p[:, 0], p[:, 1], p[:, 2]
+    det = (b[:, 0] - a[:, 0]) * (c[:, 2] - a[:, 2]) - (c[:, 0] - a[:, 0]) * (b[:, 2] - a[:, 2])
+    det = np.where(np.abs(det) < 1e-9, np.nan, det)
+    l1 = ((x - a[:, 0]) * (c[:, 2] - a[:, 2]) - (c[:, 0] - a[:, 0]) * (z - a[:, 2])) / det
+    l2 = ((b[:, 0] - a[:, 0]) * (z - a[:, 2]) - (x - a[:, 0]) * (b[:, 2] - a[:, 2])) / det
+    l0 = 1.0 - l1 - l2
+    innen = (l0 >= -1e-6) & (l1 >= -1e-6) & (l2 >= -1e-6)
+    if not innen.any():
+        return math.nan
+    h = (l0 * a[:, 1] + l1 * b[:, 1] + l2 * c[:, 1])[innen]
+    j = int(np.argmin(np.abs(h - y)))
+    return float(h[j]) if abs(h[j] - y) < toleranz else math.nan
+
+
+def querneigung(physik, xz, hoehe, links, rechts) -> np.ndarray:
+    """Querneigung (Grad, positiv = linke Seite höher) der Fahrbahn an jedem Punkt der geschlossenen Mittellinie:
+    Ausgleichsgerade durch die Höhen der Fahrphysik quer zur Fahrbahn.
+
+    Ohne sie ist der Querschnitt überall waagerecht. In einer Kehre am Hang steigt die Innenseite dann wie eine
+    Wendeltreppe: Austria T3 hatte auf der Fahrlinie eine Kuppe von 12 cm auf 4 m (Original höchstens 2,3 cm), Autos blieben
+    dort im Rennen stehen (``ergebnisse/assistenten_spieltest.md``, 22.12.2026)."""
+    xz, hoehe = np.asarray(xz, float), np.asarray(hoehe, float)
+    t = np.roll(xz, -1, axis=0) - np.roll(xz, 1, axis=0)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9)
+    nl = np.column_stack([t[:, 1], -t[:, 0]])                 # nach links, wie ``Mittellinie.nl``
+    grad = np.zeros(len(xz))
+    for i, (p, n, y) in enumerate(zip(xz, nl, hoehe)):
+        d = np.linspace(-0.9 * float(rechts[i]), 0.9 * float(links[i]), 9)
+        h = np.array([_fahrbahnhoehe(physik, p[0] + q * n[0], p[1] + q * n[1], y) for q in d])
+        ok = np.isfinite(h)
+        if ok.sum() >= 5:
+            grad[i] = math.degrees(math.atan(np.polyfit(d[ok], h[ok], 1)[0]))
+    grad = np.clip(grad, -QUERNEIGUNG_MAX_GRAD, QUERNEIGUNG_MAX_GRAD)
+    return np.where(np.abs(grad) < QUERNEIGUNG_AB_GRAD, 0.0, np.round(grad, 2))
+
+
+def querneigung_an_box(grad, s, laenge, ziel_s, vor, nach) -> np.ndarray:
+    """Querneigung der Punkte bei ``s`` (m) neben der Boxengasse (``vor``/``nach`` um die Ziellinie ``ziel_s``) begrenzt."""
+    grad = np.asarray(grad, float)
+    d = np.mod(np.asarray(s, float) - ziel_s + vor + QUERNEIGUNG_BOX_RAND_M, laenge)      # ab Beginn des Bereichs
+    lang = vor + nach + 2 * QUERNEIGUNG_BOX_RAND_M
+    weg = np.where(d <= lang, 0.0, np.minimum(d - lang, laenge - d))
+    grenze = QUERNEIGUNG_BOX_GRAD + QUERNEIGUNG_BOX_ANSTIEG * weg
+    return np.round(np.clip(grad, -grenze, grenze), 2)
+
+
 def _profil_seite(physik, mitte, rechts_n, y, w) -> dict:
     """Querschnitt einer Seite ab dem Fahrbahnrand: Randstein, Grünstreifen, Auslauf, Barrierenabstand."""
     rand = mitte + rechts_n * w
@@ -520,6 +582,8 @@ def seitenraum(archiv, st, laenge_m: float, halbbreite) -> Tuple[List[dict], dic
                 continue                                # einzelne Ausreißer
             abschnitte.append({"von_s": round(a0 * schritt_m, 1), "bis_s": round(min(a1 * schritt_m, L), 1),
                                "seite": seite, "randstein_breite": kerb})
+    for ab in abschnitte:
+        ab["quelle"] = "import"                         # Assistenten dürfen sie ersetzen (assistenten.QUELLE_IMPORT)
     info = {"abschnitte": len(abschnitte), "stationen": n,
             "randstein_anteil": round(float(np.mean([w["randstein"] > 0 for s in proben.values() for w in s])), 3)}
     return abschnitte, info

@@ -765,8 +765,21 @@ def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
         vorher = np.mod(a - rl.s_ml, L) <= 300.0
         v_min = float(rl.v[bereich].min()) if bereich.any() else float(periodisch_interp([a], rl.s_ml, rl.v, L)[0])
         v_vor = float(rl.v[vorher].max()) if vorher.any() else v_min
+        # Bremsbedarf nur dieser Kurve: höchstes Tempo seit dem langsamsten Punkt der Kurve davor minus eigenes
+        # Mindesttempo (für das Zusammenlegen; ``abbau_kmh`` zählt in Kurvenfolgen die Gerade vor der ersten mit)
+        s_min = float(rl.s_ml[np.flatnonzero(bereich)[np.argmin(rl.v[bereich])]]) if bereich.any() else float(a)
+        davor = kurven[i - 1] if len(kurven) > 1 else None
+        if davor is not None:
+            da, de = davor['i_anfang']*ml.ds, davor['i_ende']*ml.ds
+            vb = np.mod(rl.s_ml - da, L) <= (de - da) % L
+            s_davor = float(rl.s_ml[np.flatnonzero(vb)[np.argmin(rl.v[vb])]]) if vb.any() else float(de)
+            seit = np.mod(rl.s_ml - s_davor, L) <= (s_min - s_davor) % L
+            v_seit = float(rl.v[seit].max()) if seit.any() else v_vor
+        else:
+            v_seit = v_vor
         kurven_tempo.append({'start_gate': gate_id(a), 'end_gate': gate_id(e), 'v_min_kmh': round(v_min*3.6, 1),
-                             'abbau_kmh': round(max(0.0, v_vor - v_min)*3.6, 1)})
+                             'abbau_kmh': round(max(0.0, v_vor - v_min)*3.6, 1),
+                             'bremsbedarf_kmh': round(max(0.0, v_seit - v_min)*3.6, 1)})
         # Bremspunkt aus dem berechneten Profil vor dem Kurvenanfang.
         dist = np.mod(a-rl.s_ml, L)
         kand = np.flatnonzero((dist<250) & (rl.a_laengs < -0.5))

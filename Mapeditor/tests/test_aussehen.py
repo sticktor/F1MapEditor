@@ -29,7 +29,8 @@ def window(app, example_preview):
 def test_aussehen_als_eigenschaftskategorie_mit_undo(window):
     w = window
     i = w.category.findData("aussehen")
-    assert i == 2 and w.category.itemText(i) == "Aussehen und Name"       # gleich nach „Ausgewähltes Objekt“
+    # gleich nach „Ausgewähltes Objekt“ und (seit 20.12.2026) „Assistenten“
+    assert i == 3 and w.category.itemText(i) == "Aussehen und Name" and w.category.itemData(1) == "assistenten"
     w.category.setCurrentIndex(i)
     panel = w.look_panel
     assert not panel.isHidden() and not w.properties.isVisible() and "Strg+Z" in w.scope_hint.text()

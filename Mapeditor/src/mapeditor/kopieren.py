@@ -237,6 +237,43 @@ def stationen_verschieben(raw, versatz, laenge=None):
         sz["s"] = neu(sz["s"])
 
 
+#: Werte in Metern ab der Ziellinie: (Gruppe, Liste, Felder)
+ZIELMETER = (("drs", "zonen", ("erkennung_m", "aktivierung_m", "ende_m")),
+             ("x_mode", "zonen", ("von_m", "bis_m")),
+             ("kurven", "einzeln", ("von_m", "bis_m")))
+
+
+def hat_zielmeter(raw) -> bool:
+    """Gibt es Werte, die ab der Ziellinie zählen (eigene Zonen, Kurven einzeln, feste Sektorgrenzen)?"""
+    return (any((raw.get(g) or {}).get(liste) for g, liste, _f in ZIELMETER)
+            or bool((raw.get("sektoren") or {}).get("grenzen_m")))
+
+
+def zielmeter_verschieben(raw, versatz, laenge):
+    """Die Ziellinie rückt um ``versatz`` Meter in Fahrtrichtung: alle Werte ab Ziel so umrechnen, dass Zonen, Kurven-
+    einstellungen und Sektorgrenzen an ihrem Ort bleiben (22.12.2026; vorher wanderten sie mit). Boxengasse und
+    Startaufstellung gehören zur Ziellinie und ziehen mit ihr um. Rückgabe: Zahl umgerechneter Einträge."""
+    laenge = float(laenge)
+    if not laenge > 0 or abs(((float(versatz) + laenge / 2) % laenge) - laenge / 2) < 0.05:
+        return 0
+
+    def neu(s):
+        return round((float(s) - float(versatz)) % laenge, 1) % laenge
+    n = 0
+    for gruppe, liste, felder in ZIELMETER:
+        for eintrag in (raw.get(gruppe) or {}).get(liste) or []:
+            n += 1
+            for k in felder:
+                if eintrag.get(k) is not None:
+                    eintrag[k] = neu(eintrag[k])
+    grenzen = (raw.get("sektoren") or {}).get("grenzen_m")
+    if grenzen and len(grenzen) == 2:
+        a, b = sorted(min(max(neu(g), 1.0), laenge - 1.0) for g in grenzen)
+        raw["sektoren"]["grenzen_m"] = [a, b if b > a else min(b + 1.0, laenge - 0.5)]
+        n += 1
+    return n
+
+
 def oeffnen_plan(punkte, auswahl):
     """„Runde hier öffnen“: neue Punktfolge einer geschlossenen Runde mit der Lücke am Ende.
 

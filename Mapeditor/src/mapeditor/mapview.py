@@ -171,6 +171,9 @@ class MapView(QGraphicsView):
         # Prüfmeldungen als Marker (UX M4, Paket 8): [{"x", "z", "level", "issue", "anzahl"}] in Kartenkoordinaten
         self.show_issues = True
         self.issue_marks = []
+        # Assistenten (20.12.2026): Vorschau des gerade gezeigten Vorschlags {"aid", "vorschau", "aus": abgewählte Schlüssel}
+        self.show_assistant = True
+        self.assistant_preview = None
         self._issue_hits = []          # (Mittelpunkt in der Ansicht, Meldung) des letzten Bildes
         self.highlight = None          # „start“ / „grid“ / „sektoren“: gewählter Eigenschaftsbereich
         self.focus_curve = None        # Kurve aus der Auswertung (Infoschild am Scheitel)
@@ -614,6 +617,8 @@ class MapView(QGraphicsView):
         to_view = self._to_view()
         width, height = self.viewport().width(), self.viewport().height()
         self._draw_env(painter, to_view, width, height)
+        if self.show_assistant and self.assistant_preview:
+            self._draw_assistant(painter, to_view)
         if self.kamera_3d is not None:      # Sichtkegel der 3D-Ansicht (wie die Minikarte im Warcraft-3-Editor)
             kx, kz, grad = self.kamera_3d
             spitze = QPointF(*to_view(kx, kz))
@@ -776,6 +781,70 @@ class MapView(QGraphicsView):
             painter.setBrush(Qt.NoBrush)
             for x, z in self.overlap_marks:
                 painter.drawEllipse(QPointF(*to_view(x, z)), 9, 9)
+        painter.restore()
+
+    def _draw_assistant(self, painter, to_view):
+        """Ebene „Assistant preview“: Bänder, Linien, Grundrisse, Objekte, Marken und Höhenänderungen des Vorschlags;
+        abgewählte Einträge grau und blass."""
+        v = self.assistant_preview.get("vorschau") or {}
+        aus = self.assistant_preview.get("aus") or set()
+        scale = abs(self.transform().m11())
+        painter.save()
+
+        def farbe(eintrag, alpha):
+            c = QColor("#8D9BA9" if eintrag.get("key") in aus else eintrag.get("farbe") or "#FFD166")
+            c.setAlpha(alpha if eintrag.get("key") not in aus else max(25, alpha // 3))
+            return c
+
+        def polygon(punkte):
+            return QPolygonF([QPointF(*to_view(x, z)) for x, z in punkte])
+
+        zellen = v.get("zellen") or {}
+        if zellen.get("punkte"):
+            seite = max(2.0, float(zellen.get("raster_m", 8.0)) * scale)
+            painter.setPen(Qt.NoPen)
+            for x, z, d in zellen["punkte"]:
+                c = QColor("#E5484D") if d > 0 else QColor("#4C8DFF")
+                c.setAlpha(int(min(200, 40 + abs(d) * 18)))
+                painter.setBrush(c)
+                px, py = to_view(x, z)
+                painter.drawRect(QRectF(px - seite / 2, py - seite / 2, seite, seite))
+        for p in v.get("sicht") or []:                   # Sicht der Kandidaten (C2): nur die guten deutlich
+            wert = float(p[2])
+            if wert < 0.25:
+                continue
+            c = QColor("#FF9F43")
+            c.setAlpha(int(25 + 150 * wert * wert))
+            painter.setPen(QPen(c, 3))
+            painter.drawPoint(QPointF(*to_view(p[0], p[1])))
+        for b in v.get("baender") or []:
+            painter.setPen(QPen(farbe(b, 230), 1.2))
+            painter.setBrush(farbe(b, 95))
+            painter.drawPolygon(polygon(list(b["innen"]) + list(b["aussen"])[::-1]))
+        for p in v.get("polygone") or []:
+            painter.setPen(QPen(farbe(p, 240), 2))
+            painter.setBrush(farbe(p, 90))
+            painter.drawPolygon(polygon(p["punkte"]))
+        for l in v.get("linien") or []:
+            pen = QPen(farbe(l, 230), float(l.get("breite_px", 4)))
+            pen.setCapStyle(Qt.RoundCap)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPolyline(polygon(l["punkte"]))
+        objekte = v.get("objekte") or []
+        if objekte:
+            pinsel = {}
+            for o in objekte:
+                r = max(2.0, float(o.get("r", 3.0)) * scale)
+                schluessel = (o.get("farbe"), o.get("key") in aus)
+                if schluessel not in pinsel:
+                    pinsel[schluessel] = (QPen(farbe(o, 220), 1), farbe(o, 110))
+                painter.setPen(pinsel[schluessel][0])
+                painter.setBrush(pinsel[schluessel][1])
+                painter.drawEllipse(QPointF(*to_view(o["x"], o["z"])), r, r)
+        for m in v.get("marken") or []:
+            px, py = to_view(m["x"], m["z"])
+            self._chip(painter, px + 6, py - 12, str(m.get("text", "")), farbe(m, 255).name())
         painter.restore()
 
     #: Symbol und Farbe je Stufe (wie die Prüfliste, ``meldungen_ui.FARBEN``)

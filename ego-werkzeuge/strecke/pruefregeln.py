@@ -229,7 +229,8 @@ _R = [
           "More AI gates than any original track (max. 571, Madrid)", QUELLEN["schritt2"],
           "Abfrage aller 28 Spielstrecken 16.10.2026; Editor-Bau mit 598 Gates stürzte beim Laden ab"),
     Regel("KI_KURVEN_ZUSAMMENGELEGT", "KI-06", HINWEIS, "generator",
-          "More main corners than the base package has braking lines (15) – the build merges the closest corners",
+          "More main corners than the base package has braking lines (15) – the build merges the corners that need the "
+          "least extra braking",
           QUELLEN["schritt2"], "Alle 28 Originale: Bremslinien ≥ Kurven; Editor-Strecke mit 16 Kurven stürzte ab, "
           "testedit5_kurven15 (zusammengelegt) läuft (25.10.2026)"),
     Regel("WULST_AUF_IDEALLINIE", "WU-01", WARNUNG, "generator",
@@ -1524,8 +1525,8 @@ def geometrie_kennwerte(pos_xz, sigma_m=6.0, ds=1.0):
     return 1.0 / max(abs(k[i]), 1e-9), float(dk[j]), float(s[i]), float(s[j])
 
 
-#: Startplätze nur auf gerader, nicht überhöhter Fahrbahn (Issue #5)
-GRID_MAX_QUERNEIGUNG_GRAD = 2.0
+#: Startplätze nur auf gerader, nicht überhöhter Fahrbahn (Issue #5); Startaufstellungen der Originale: bis 2,1° (Hungaroring)
+GRID_MAX_QUERNEIGUNG_GRAD = 2.5
 GRID_MIN_RADIUS_M = 200.0
 
 
@@ -1804,8 +1805,8 @@ def _generator_pruefen(erg, d, v, m):
     n_kurven = len(sp["AISplineData"].get("corner_start_lines") or [])
     if n_kurven > TRAEGER_BREMSLINIEN:
         m.append(meldung("KI_KURVEN_ZUSAMMENGELEGT", "%d corners, the base package has %d braking lines: the build merges "
-                                                     "%d corner pairs with the shortest straight between them (like "
-                                                     "chicanes in the originals)"
+                                                     "%d neighbouring corners that need the least extra braking "
+                                                     "(like in the originals)"
                          % (n_kurven, TRAEGER_BREMSLINIEN, n_kurven - TRAEGER_BREMSLINIEN),
                          ist=n_kurven, soll=TRAEGER_BREMSLINIEN))
     spanne = ki_tempospanne(logik)

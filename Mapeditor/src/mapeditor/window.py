@@ -39,7 +39,7 @@ from .boxenverlauf import PitGapView
 LIMITER_MIN_LAENGE_M = 20.0
 from .views import CrossSection, MapView, ProfileView, SpeedView
 from .paths import writable_path
-from . import ansicht, arbeitsbereiche, neigung, querschnitt, umgebung
+from . import ansicht, arbeitsbereiche, assistenten, neigung, querschnitt, umgebung
 from .neigung import BankPanel
 from .bildvorlage import Nachzeichner, NachzeichnenPanel
 from .livemap import LiveMap
@@ -763,6 +763,10 @@ class MainWindow(QMainWindow):
         self.env_issues = []
         self.env_job = self.env_preview_job = self.env_check_job = None
         self.model_job, self.model_select_after = None, None
+        # Assistenten B/C (20.12.2026): laufender Arbeitsprozess, Vorschläge je Assistent (Ergebnis, Stand), wartender Lauf
+        self.assistant_job, self.assistant_job_id = None, None
+        self.assistant_results = {}
+        self._assistant_wartend = None
         # Kameras des Trägers (spiel_kameras.lage_aus_traeger, einmal je Träger im Arbeitsprozess geladen)
         self.camera_lage, self.camera_lage_path, self.camera_job, self.camera_error = None, None, None, None
         self.camera_groups = []
@@ -782,6 +786,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1100, 720)
         self._build_ui()
         self.document.changed.connect(self._changed)
+        self.document.changed.connect(self._assistant_refresh)
         self.document.selection_changed.connect(self._selection_changed)
         self.document.env_selection_changed.connect(self._env_selection_changed)
         self.document.undo.cleanChanged.connect(self._title)
@@ -976,6 +981,11 @@ class MainWindow(QMainWindow):
             group.addAction(action)
             self.mode_actions[mode] = action
             toolbar.addAction(action)
+        # Assistenten (20.12.2026, docs/mapeditor/assistenten_plan.md): Knopf öffnet rechts die Seite „Assistants“
+        self.assist_action = tool(tr("Assist"), "assist", self.open_assistants,
+                                  tr("Assistants: suggest run-off, kerbs, pit lane, DRS, grandstands, trees and terrain "
+                                     "from the track; preview, then apply"), "Ctrl+Shift+G")
+        self.assist_action.setShortcut(QKeySequence("Ctrl+Shift+G"))
         self._trenner_runde = toolbar.addSeparator()
         # Leiste: nur „Close lap“, solange die Runde offen ist; Öffnen/Schließen immer im Menü Edit (UX E4, 2.12.2026:
         # „Open lap“ stand sonst dauerhaft neben Undo und trennt eine fertige Runde auf)
@@ -1056,7 +1066,7 @@ class MainWindow(QMainWindow):
         left_layout.addWidget(self.display_section)
         from PySide6.QtWidgets import QCheckBox
         for key in ("raster", "raender", "richtung", "spielbereich", "zonen", "kameras", "ideallinie", "rennbetrieb",
-                    "kurvennummern", "umgebung", "eingabepunkte", "fahrlinie_auto"):
+                    "kurvennummern", "umgebung", "assistent", "eingabepunkte", "fahrlinie_auto"):
             checkbox = QCheckBox(tr(ansicht.LABELS[key]))
             checkbox.setChecked(self.view_state.get(key, key != "kameras"))
             checkbox.setToolTip(tr(ansicht.TIPS[key]) + tr(" · All switches: View → Customise view (Ctrl+Shift+A)"))
@@ -1404,6 +1414,7 @@ class MainWindow(QMainWindow):
         self.category.setMaxVisibleItems(28)
         from .uebersicht_ui import GRUPPEN, Uebersicht
         self.category.addItem(tr("Selected object"), "object")
+        self.category.addItem(tr("Assistants"), "assistenten")       # 20.12.2026: Assistenten B/C
         for _ueberschrift, eintraege in GRUPPEN:          # UX P1 (2.12.2026): dieselben Gruppen wie die Übersicht
             self.category.insertSeparator(self.category.count())
             for key, title, _satz in eintraege:
@@ -1453,6 +1464,15 @@ class MainWindow(QMainWindow):
         self.look_panel = LookPanel(self.document)              # Kategorie „Look and identity“ (UX A7, 2.12.2026)
         self.look_panel.hide()
         right_layout.addWidget(self.look_panel)
+        from .assistenten_ui import AssistantsPanel
+        self.assistant_panel = AssistantsPanel()             # Kategorie „Assistants“ (20.12.2026)
+        self.assistant_panel.hide()
+        self.assistant_panel.preview_requested.connect(self._assistant_preview)
+        self.assistant_panel.apply_requested.connect(self._assistant_apply)
+        self.assistant_panel.discard_requested.connect(self._assistant_discard)
+        self.assistant_panel.remove_requested.connect(self._assistant_remove)
+        self.assistant_panel.selection_changed.connect(self._assistant_selection)
+        right_layout.addWidget(self.assistant_panel)
         # I8-4: Abstand der Boxengasse mit der Maus formen (boxengasse.verlauf)
         self.pit_gap = PitGapView()
         self.pit_gap.profile_changed.connect(self.apply_pit_gap)
@@ -2093,6 +2113,13 @@ class MainWindow(QMainWindow):
             text = tr("Segment start only applies to tracks made of segments (start point and direction of the first "
                       "segment). A track of control points starts at its points: move them on the map. The finish "
                       "line is set under Start / finish.")
+        assist = category == "assistenten" and hasattr(self, "assistant_panel")
+        if hasattr(self, "assistant_panel"):
+            self.assistant_panel.setVisible(assist)
+        if assist:
+            text = ""                                        # die Seite erklärt sich selbst (Einleitung oben)
+            self.assistant_panel.bereich(self.arbeitsbereich if hasattr(self, "arbeitsbereich") else "alles")
+            self._assistant_refresh()
         look = category == "aussehen" and hasattr(self, "look_panel")
         if hasattr(self, "look_panel"):
             self.look_panel.setVisible(look)
@@ -2166,12 +2193,36 @@ class MainWindow(QMainWindow):
         station = float(self.map.station or 0.0) % float(preview["length"])
         i = min(range(len(preview["s"])), key=lambda i: abs(preview["s"][i] - station))
         x, z = round(float(preview["pos"][i][0]), 1), round(float(preview["pos"][i][2]), 1)
-        self.document.edit(tr("Move finish line"),
-                           lambda raw, meta: raw.setdefault("start_ziel", {}).__setitem__("punkt", [x, z]))
+        laenge, versatz, anzahl = float(preview["length"]), float(preview["s"][i]), []
+
+        def operation(raw, meta):
+            anzahl.append(assistenten.ziel_verlegen(raw, meta, versatz, laenge))
+            raw.setdefault("start_ziel", {})["punkt"] = [x, z]
+        if self.document.edit(tr("Move finish line"), operation) and anzahl and anzahl[-1]:
+            self._ziel_gemeldet()
 
     def finish_clear(self):
-        """Festen Zielpunkt entfernen: wieder die Strecke ab Eingabeursprung (``start_ziel.s``)."""
-        self.document.edit(tr("Move finish line"), lambda raw, meta: (raw.get("start_ziel") or {}).pop("punkt", None))
+        """Festen Zielpunkt entfernen: wieder die Strecke ab Eingabeursprung (``start_ziel.s``); Werte ab Ziel bleiben an
+        ihrem Ort (dafür braucht es die aktuelle Vorschau mit der jetzigen Lage der Ziellinie)."""
+        from .kopieren import hat_zielmeter
+        raw, preview = self.document.project.raw, self.preview
+        aktuell = bool(preview and preview.get("s_start") is not None and self.preview_revision == self.document.revision)
+        if hat_zielmeter(raw) and not aktuell:
+            self.status_label.setText(tr("The finish line needs an up-to-date preview (Ctrl+Enter)."))
+            return
+        anzahl = []
+
+        def operation(raw, meta):
+            ziel = raw.get("start_ziel") or {}
+            if aktuell:
+                anzahl.append(assistenten.ziel_verlegen(raw, meta, float(ziel.get("s") or 0.0) - float(preview["s_start"]),
+                                                        float(preview["length"])))
+            ziel.pop("punkt", None)
+        if self.document.edit(tr("Move finish line"), operation) and anzahl and anzahl[-1]:
+            self._ziel_gemeldet()
+
+    def _ziel_gemeldet(self):
+        self.status_label.setText(tr("Finish line moved · your zones, corner settings and sector limits stay where they are"))
 
     def _object_buttons_layout(self, art):
         """Knöpfe der Objektliste anordnen (UX L6): Segmente 2 × 2 (+ Gerade, + Bogen / Teilen, Löschen),
@@ -2567,6 +2618,11 @@ class MainWindow(QMainWindow):
                         else:
                             raw["mittellinie"].pop("uebergaenge", None)
                 else:
+                    ziel = raw.get("start_ziel") or {}
+                    if category == "start_ziel" and "s" in changes and not ziel.get("punkt") and self.preview:
+                        # Werte ab Ziel bleiben an ihrem Ort (22.12.2026)
+                        assistenten.ziel_verlegen(raw, meta, float(changes["s"] or 0.0) - float(ziel.get("s") or 0.0),
+                                                  float(self.preview.get("length") or 0.0))
                     self.update_fields(raw.setdefault(category, {}), changes)
             if changes:
                 self.document.edit(tr("Change property"), operation)
@@ -3298,6 +3354,7 @@ class MainWindow(QMainWindow):
             action.setVisible(sichtbar)
         self._runde_erlaubt = "runde" in erlaubt
         self.close_action.setVisible(self._runde_erlaubt)
+        self.assist_action.setVisible(getattr(self, "arbeitsbereich", "alles") in ("strecke", "umgebung", "alles"))
         self._close_tool_zeigen()
 
     def _close_tool_zeigen(self):
@@ -3505,6 +3562,8 @@ class MainWindow(QMainWindow):
             if self.map.mode not in arbeitsbereiche.werkzeuge(name):
                 self.set_mode("auswahl", focus=False)
             self._werkzeuge_zeigen()
+            if hasattr(self, "assistant_panel"):
+                self.assistant_panel.bereich(name)
             if name == "umgebung" and self.category.currentData() == "object":
                 # „Selected object“ meint die Strecke und war hier leer (UX L12); Aussehen gehört hierher (UX A7)
                 self.category.setCurrentIndex(self.category.findData("aussehen"))
@@ -3932,6 +3991,10 @@ class MainWindow(QMainWindow):
         except (ValueError, TypeError) as error:
             self._set_analysis_note(tr("Racing line: error in the generator"))
             self.status_label.setText(tr("Racing-line run failed: {error}", error=error))
+            if self._assistant_wartend and hasattr(self, "assistant_panel"):
+                aid, self._assistant_wartend = self._assistant_wartend, None
+                self.assistant_panel.karte(aid).zeige_fehler(tr("The racing line could not be calculated; the "
+                                                                "assistant needs it."))
             return
         self.store_analysis(key, result)
 
@@ -3958,6 +4021,8 @@ class MainWindow(QMainWindow):
         self.speed.update()
         if self.category.currentData() == "kurven_einzeln":
             self._refresh_after_edit()                     # Kurvenliste aus der neuen Auswertung
+        if self._assistant_wartend and key == self.current_key():
+            QTimer.singleShot(0, self._assistant_weiter)   # Assistent wartete auf die Fahrlinie
         self._update_summary()
         self._refresh_objects()
         if self.analysis:
@@ -4070,7 +4135,7 @@ class MainWindow(QMainWindow):
                     "zonen": "show_zones", "kameras": "show_cameras", "ideallinie": "show_line", "rennbetrieb": "show_race",
                     "kurvennummern": "show_turns", "eingabepunkte": "show_points", "beschriftungen": "show_labels",
                     "massstab": "show_scale", "kartenhinweise": "show_hints", "umgebung": "show_env",
-                    "pruefmarken": "show_issues"}
+                    "pruefmarken": "show_issues", "assistent": "show_assistant"}
 
     def apply_feature(self, key, on, save=True):
         on = bool(on)
@@ -4915,6 +4980,163 @@ class MainWindow(QMainWindow):
         self.status_label.setText(tr("Upper part raised by up to {m} at {n} control points.",
                                      m=zahl(bericht["angehoben_m"], 1, "m"), n=bericht["punkte"]) if bericht["ok"] else
                                   tr("Upper part raised, but the crossing is still too low; raise it further by hand."))
+
+    # ------------------------------------------------------------------ Assistenten B/C (20.12.2026)
+    def open_assistants(self, aid=None):
+        """Knopf „Assist“: rechts die Seite „Assistants“ des aktiven Arbeitsbereichs (Track/Environment) zeigen."""
+        if self.arbeitsbereich in ("bauen", "3d"):
+            self.set_workspace("strecke")
+        if self.right_panel.isHidden():
+            self.apply_feature("eigenschaften", True)
+        self.category.setCurrentIndex(self.category.findData("assistenten"))
+        self.assistant_panel.bereich(self.arbeitsbereich)
+        if aid:
+            self.assistant_panel.oeffnen(aid)
+
+    def _assistant_key(self):
+        return (self.current_key(), self.document.env_revision)
+
+    def _assistant_preview(self, aid):
+        """Vorschlag im Arbeitsprozess rechnen (``adapter.calculate_assistant``); braucht die Vorschau und, außer beim
+        Gelände, eine aktuelle Fahrlinie (sonst wird sie angestoßen und der Lauf wartet)."""
+        card = self.assistant_panel.karte(aid)
+        project = self.document.project
+        if not project.closed or self.preview is None:
+            card.zeige_fehler(tr("Close the lap and wait for the preview first."))
+            return
+        if aid in assistenten.IN_UMGEBUNG and not self.document.env_editable:
+            card.zeige_fehler(tr("The environment file cannot be changed (read-only or faulty)."))
+            return
+        if aid != "gelaende" and self.analysis is None and self.analysis_key == self.current_key():
+            card.zeige_fehler(tr("The racing line could not be calculated; the assistant needs it."))
+            return
+        if aid != "gelaende" and (self.analysis is None or self.analysis_key != self.current_key()):
+            self._assistant_wartend = aid
+            card.zeige_rechnen(tr("Waiting for the racing line …"))
+            self.request_analysis(force=True)
+            return
+        try:
+            root = toolkit_path(project.manifest.get("werkzeugkasten"))
+        except ValueError as error:
+            card.zeige_fehler(meldung(str(error)))
+            return
+        if self.assistant_job is not None:
+            old, self.assistant_job = self.assistant_job, None
+            old.done.disconnect()
+            old.cancel()
+            if self.assistant_job_id and self.assistant_job_id != aid:
+                self.assistant_panel.karte(self.assistant_job_id).leeren()
+        raw, env = assistenten.ohne_eigene(project.raw, project.manifest, project.umgebung, aid)
+        analyse = None
+        if aid != "gelaende" and self.analysis:
+            analyse = {"linie": self.analysis.get("linie"), "kurven": self.analysis.get("kurven")}
+        payload = {"task": "assistent", "assistent": aid, "raw": generator_raw(raw, project.manifest),
+                   "einstellungen": card.einstellungen(), "analyse": analyse, "umgebung": env,
+                   "basis": str(project.basis), "toolkit": str(root), "shift": project.manifest.get("versatz", [0, 0, 0])}
+        key = self._assistant_key()
+        self.assistant_job, self.assistant_job_id = ProcessJob(self), aid
+        self.assistant_job.done.connect(lambda code, text, aid=aid, key=key: self._assistant_done(aid, key, code, text))
+        self.assistant_job.start(worker_command(), payload)
+        card.zeige_rechnen(tr("Calculating suggestion …"))
+
+    def _assistant_weiter(self):
+        """Nach der Fahrlinie: wartenden Assistenten-Lauf starten."""
+        aid, self._assistant_wartend = self._assistant_wartend, None
+        if aid and hasattr(self, "assistant_panel"):
+            self._assistant_preview(aid)
+
+    def _assistant_done(self, aid, key, code, text):
+        job, self.assistant_job = self.assistant_job, None
+        self.assistant_job_id = None
+        if job:
+            job.deleteLater()
+        if code == -2:
+            return
+        card = self.assistant_panel.karte(aid)
+        try:
+            result = json.loads(text)
+            if code != 0 or "error" in result:
+                raise ValueError(result.get("error", text))
+        except (ValueError, TypeError) as error:
+            card.zeige_fehler(tr("Assistant failed: {error}", error=meldung(str(error))[:300]))
+            return
+        self.assistant_results[aid] = (result, key)
+        card.zeige_ergebnis(result, [meldung(w) for w in result.get("warnungen") or []] + assistenten.hinweise(aid, result))
+        if key != self._assistant_key():
+            card.zeige_veraltet()
+        self._assistant_map(aid)
+
+    def _assistant_map(self, aid=None):
+        """Vorschau des gewählten Assistenten in die Karte (Ebene „Assistant preview“); abgewählte Einträge blass."""
+        if aid is None or aid not in self.assistant_results:
+            self.map.assistant_preview = None
+        else:
+            result, _key = self.assistant_results[aid]
+            self.map.assistant_preview = {"aid": aid, "vorschau": result.get("vorschau") or {},
+                                          "aus": self.assistant_panel.karte(aid).abgewaehlt()}
+        self.map.viewport().update()
+
+    def _assistant_selection(self, aid):
+        if (self.map.assistant_preview or {}).get("aid") == aid:
+            self._assistant_map(aid)
+
+    def _assistant_discard(self, aid):
+        self.assistant_results.pop(aid, None)
+        self.assistant_panel.karte(aid).leeren()
+        if (self.map.assistant_preview or {}).get("aid") == aid:
+            self._assistant_map(None)
+
+    def _assistant_apply(self, aid):
+        """Gewählte Einträge als ein Rückgängig-Schritt schreiben (``assistenten.uebernehmen``)."""
+        card = self.assistant_panel.karte(aid)
+        result, key = self.assistant_results.get(aid, (None, None))
+        if result is None:
+            return
+        if key != self._assistant_key():
+            card.zeige_veraltet()
+            return
+        keys = card.gewaehlt()
+        if not keys:
+            return
+        einstellungen = card.einstellungen()
+        zahl_ = {}
+
+        def operation(raw, meta, env):
+            zahl_.update(assistenten.uebernehmen(raw, meta, env, aid, result, keys, einstellungen))
+        titel = tr(assistenten.KARTEN[aid]["titel"])
+        if not self.document.edit_all(tr("Assistant: {titel}", titel=titel), operation,
+                                      env_noetig=aid in assistenten.IN_UMGEBUNG):
+            card.zeige_fehler(tr("Nothing changed."))
+            return
+        self.assistant_results.pop(aid, None)
+        card.leeren()
+        if (self.map.assistant_preview or {}).get("aid") == aid:
+            self._assistant_map(None)
+        self._assistant_refresh()
+        self.status_label.setText(tr("{titel}: applied {n} changes · Ctrl+Z undoes it", titel=titel, n=len(keys)))
+
+    def _assistant_remove(self, aid):
+        titel = tr(assistenten.KARTEN[aid]["titel"])
+        self.document.edit_all(tr("Remove assistant entries: {titel}", titel=titel),
+                               lambda raw, meta, env: assistenten.entfernen(raw, meta, env, aid),
+                               env_noetig=aid in assistenten.IN_UMGEBUNG)
+        self._assistant_refresh()
+
+    def _assistant_refresh(self):
+        """Stand der sichtbaren Karten („Last applied … · up to date / outdated“) und veraltete Vorschauen."""
+        if not hasattr(self, "assistant_panel") or self.assistant_panel.isHidden():
+            return
+        project = self.document.project
+        key = self._assistant_key()
+        for aid in self.assistant_panel.sichtbare():
+            card = self.assistant_panel.karte(aid)
+            alt = assistenten.veraltet(project.raw, project.manifest, project.umgebung, aid)
+            card.setze_stand(assistenten.stand_text(project.raw, project.manifest, project.umgebung, aid), bool(alt),
+                             assistenten.eigene(project.raw, project.manifest, project.umgebung, aid)["unveraendert"])
+            if aid in self.assistant_results and self.assistant_results[aid][1] != key:
+                card.zeige_veraltet()
+                if (self.map.assistant_preview or {}).get("aid") == aid:
+                    self._assistant_map(None)
 
     def _pit_lane_on(self):
         """BO-00 (UX E11): Boxengasse mit Standardwerten einschalten (ein Rückgängig-Schritt) und zeigen."""
@@ -5884,6 +6106,8 @@ class MainWindow(QMainWindow):
                              (getattr(self, "cross_page", None), "cross"), (getattr(self, "issue_panel", None), "checklist")):
             if page is not None and seite is page:
                 return anchor
+        if hasattr(self, "category") and self.category.currentData() == "assistenten":
+            return "assistants"                          # Seite „Assistants“ rechts (20.12.2026)
         # UX H6 (3.12.2026): erst wo der Fokus ist (unterer Reiter), dann Arbeitsbereich, dann Kategorie rechts
         bereich = {"3d": "3d", "umgebung": "env", "bauen": "checklist"}.get(self.arbeitsbereich)
         if bereich:

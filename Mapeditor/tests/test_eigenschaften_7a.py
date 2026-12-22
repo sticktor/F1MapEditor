@@ -56,7 +56,7 @@ def test_uebersicht_statt_leerer_spalte(beispiel):
 def test_klappliste_in_denselben_gruppen_mit_punkten(beispiel):
     w = beispiel
     schluessel = [w.category.itemData(i) for i in range(w.category.count())]
-    erwartet = ["object"] + [k for _u, eintraege in uebersicht_ui.GRUPPEN for k, _t, _s in eintraege]
+    erwartet = ["object", "assistenten"] + [k for _u, eintraege in uebersicht_ui.GRUPPEN for k, _t, _s in eintraege]
     assert [k for k in schluessel if k] == erwartet
     assert schluessel.count(None) == len(uebersicht_ui.GRUPPEN)          # ein Trenner vor jeder Gruppe
     eigene = uebersicht_ui.eigene_werte(w.document.project.raw, w.document.project.manifest)

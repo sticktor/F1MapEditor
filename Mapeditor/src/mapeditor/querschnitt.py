@@ -127,7 +127,7 @@ def apply_section(raw, von, bis, side, fields, road_half=None, merge=False):
         alt = next((ab for ab in side_sections(raw)
                     if _same_range(ab, von, bis) and ab.get("seite", "beide") == side), None)
         if alt is not None:
-            entry.update({k: v for k, v in alt.items() if k not in entry})
+            entry.update({k: v for k, v in alt.items() if k not in entry and k != "quelle"})   # von Hand: Herkunft weg
             for k, v in fields.items():
                 if v is None:
                     entry.pop(k, None)

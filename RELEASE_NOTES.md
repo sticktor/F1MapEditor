@@ -1,5 +1,26 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.3.0
+
+- **Assistants:** eight helpers suggest what a track needs, based on its layout and racing line (*Assist* in the toolbar, Ctrl+Shift+G). Choose the settings, look at the *Preview* on the map, untick what you don't want and press *Apply*. Each apply is one undo step, and everything it writes is normal project data you can change by hand. Tested in the game
+  - **Run-off and barriers by speed:** gravel, asphalt, barrier distance and TecPro or tyre walls for each corner, as Modern GP, Classic gravel or Street circuit
+  - **Kerbs by racing line:** negative, double and sausage kerbs, with lenient, medium or strict track limits
+  - **Place the pit lane:** finds and rates straights where pit lane, garages and starting grid fit, and moves the finish line there if you like
+  - **DRS and overtaking spots:** rates every braking zone and puts DRS zones before the best ones
+  - **Dress the track:** grandstands, buildings, tents and trees in one go, as Street circuit, Parkland, Desert or Coast, with an estimate of the package size
+  - **Grandstands at the best spots:** with a view of the start, braking zones and apexes
+  - **Fit terrain to track:** blends an imported or painted height map into the height of the track. In the game it mainly shapes the ground from about 30 m beside the track
+  - **Tree belt along the track:** with free sightlines
+- **Your own work stays:** running an assistant again only replaces entries it wrote itself and you did not change. Your own run-off and kerb values are only replaced when you tick them, and they return when you remove the assistant's entries
+- **Banking of the original tracks:** tracks loaded from your F1 25 now take over the banking of the road. Before, AI cars got stuck in Austria's turn 3. To get the banking into an existing project, load the track again. Tested in the game
+- **Better AI on tracks with many corners:** the AI could miss a hard braking zone when a track has more than 15 corners. On Singapore the whole field ran into the wall in turn 1. Now every hard braking zone has its own braking line. Tested in the game on Singapore and Jeddah; the tracks of Madrid, Monaco and Spa benefit too
+- **Fixed:** gravel beds looked like grass on Silverstone and the other base packages from your own game
+- **Fixed:** the *Desert* landscape turned the ground pale green on these base packages. The sand now has the colours of Bahrain
+- **Fixed:** the racing line could calculate forever when Windows ran low on memory. It now needs far less memory (1.5 GB instead of 19 GB on a PC with 24 threads)
+- **Fixed:** a pit lane beside a very tight corner could make the game crash while loading
+- **Fixed:** moving the finish line no longer shifts your DRS and Straight Mode zones, corner settings and sector limits to another part of the track
+- Build existing tracks again to get the gravel, desert and AI fixes
+
 ## New in 1.2.0
 
 Thanks to **fb41974-lang** for most of this release ([PR #11](https://github.com/sticktor/F1MapEditor/pull/11))!
@@ -161,7 +182,7 @@ Thanks to **fb41974-lang** for most of this release ([PR #11](https://github.com
 
 ## Download
 
-`Mapeditor-1.2.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.3.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
@@ -199,4 +220,4 @@ Use offline and at your own risk. Back up your save data and game database first
 
 ## Licence
 
-GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v0.7.1`.
+GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v1.3.0`.

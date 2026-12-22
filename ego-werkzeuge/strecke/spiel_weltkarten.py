@@ -27,6 +27,10 @@ BIOMES = "eaid://environment_package/core_assets/shared_textures/terrain/texture
 BIOM_WUESTE = {1: "core_desert_rock_a_01", 2: "core_desert_sand_a_02", 3: "core_desert_sand_a_02",
                4: "core_desert_conrete_a_02"}
 BIOME = ("standard", "wueste")
+#: Bahrains Sandmaterial: Von hier kommen die Werte, die zu den Wüstentexturen gehören. Ohne sie blieben die Grastönungen
+#: des Grundpakets stehen (Silverstone 0,93–1,29 statt 0,68): Der Sand war im Spiel blass-giftgrün (22.12.2026).
+WUESTE_MATERIAL = "bah_infield_sand_01.material"
+WUESTE_KONSTANTEN = ("tint", "macro_weight", "uscale", "vscale")
 #: Faktoren auf ``me_layerN_tint`` und die Außenfarben (Mechanik Spieltest W4)
 FARBTOENE = {"standard": (1.0, 1.0, 1.0), "trocken": (1.15, 1.05, 0.75), "saftig": (0.85, 1.1, 0.85),
              "herbst": (1.25, 0.85, 0.55)}
@@ -46,6 +50,12 @@ AUSSEN_FELS = np.array([136.0, 126.0, 104.0])
 AUSSEN_FARBEN = {"standard": (AUSSEN_GRAS, AUSSEN_TROCKEN, AUSSEN_WALD, AUSSEN_FELS),
                  "wueste": (np.array([176.0, 150.0, 106.0]), np.array([188.0, 162.0, 118.0]),
                             np.array([150.0, 124.0, 88.0]), np.array([138.0, 112.0, 88.0]))}
+#: Mischkarte unter Kies (RGBA 0–255). Das Kiesmaterial (``…_gravel_to_grass…``, ``por_gravel_a``) ist ein 4-Wege-Mischer:
+#: Kies ist die Grundlage, R, B und A legen Gras bzw. Geröll darüber. In allen Originalen (Silverstone, Spa, Suzuka, Bahrain,
+#: Barcelona, Melbourne, Portimão …) steht unter Kies fast nur G (105–183). Bisher R 255 und B gestreut (I8-8, aus der
+#: Reihenfolge der Lagen geschlossen): auf Silverstone sah das Kiesbett aus wie Rasen. Im Spiel verglichen 22.12.2026
+#: (``ergebnisse/assistenten_themen_test.md``).
+KIES_BLEND = (0, 160, 0, 0)
 NEUTRALE_NORMALE = "eaid://environment_package/core_assets/shared_textures/default/textures/blank_normal_a_01_n.tif"
 
 
@@ -114,6 +124,13 @@ def grasmaterialien(a):
             if m.shader.endswith(GRAS_SHADER):
                 erg.append((r, m))
     return erg
+
+
+def kieslagen(m):
+    """Nummern der Lagen (1–4) eines Bodenmaterials, deren Albedo Kies zeigt (``core_gavel_a_02``, ``core_gravel_c_01``)."""
+    t = m.texturen()
+    return [i for i in range(1, 5) if any(w in t.get("me_layer%d_albedoMap" % i, "").rsplit("/", 1)[-1].lower()
+                                          for w in ("gavel", "gravel"))]
 
 
 def _rauschen(saat, zellen, staerke=1.0):
@@ -196,11 +213,7 @@ def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True, pro
     erde = np.maximum(erde, flecken)
     g2, g3, g4 = n2, 1.0 - n2, n3
     blend = np.stack([erde, g2 * (1 - erde), g3 * (1 - erde), g4 * (1 - erde)], axis=2)
-    # Kiesbett (I8-8, Issue #8 „Kies grünstichig, Gras scheint durch“): por_gravel_a ist ein 4-Wege-Mischmaterial auf
-    # dieser Karte – R Kies (core_gavel_a_01), G Gras, B Kiesgeröll, A Gras. Unter Kies stand R = 0 und Gras voll.
-    # Jetzt R voll, B leicht gestreut (Geröll), kein Gras.
-    blend[kies] = np.stack([np.ones(int(kies.sum())), np.zeros(int(kies.sum())), 0.35 * n3[kies],
-                            np.zeros(int(kies.sum()))], axis=1)
+    blend[kies] = np.array(KIES_BLEND) / 255.0
     blend = (np.clip(blend, 0, 1) * 255).astype(np.uint8)
     # Makrokarte: Overlay um Grau 128 (W1: färbt auch den Asphalt). Werte wie der bisherige Bau mit konstanter Welt-UV
     # (bericht.json → geometrie.vorlagen.uv_welt_makrofarbe): Fahrbahn 128/128/127, Kies 141, Mauer 132, Gras 128/128/98;
@@ -482,8 +495,23 @@ def aussenkarten(a, arbeit, tag, farben=None):
     return erg
 
 
+def wueste_konstanten(q):
+    """{Textur-Basisname: {Konstante: Wert}} der Wüstenlagen aus Bahrains Sandmaterial im Archiv ``q``."""
+    r = next(x for x in q if x.resource_type == "GfxMaterialRes" and x.identifier.endswith("/" + WUESTE_MATERIAL))
+    m = grafik.Material.aus_bytes(r.data())
+    t, k, erg = m.texturen(), m.konstanten(), {}
+    for i in range(1, 5):
+        basis = t.get("me_layer%d_albedoMap" % i, "").rsplit("/", 1)[-1].replace("_dh.tif", "")
+        erg[basis] = {n: k["me_layer%d_%s" % (i, n)] for n in WUESTE_KONSTANTEN if "me_layer%d_%s" % (i, n) in k}
+    fehlt = sorted(set(BIOM_WUESTE.values()) - set(erg))
+    if fehlt:
+        raise RuntimeError("Desert biome: layers missing in Bahrain's sand material: %s" % fehlt)
+    return erg
+
+
 def biom_wueste(a, code, spielordner=None):
-    """Schichttexturen der Grasmaterialien gegen Bahrains Wüste (Spieltest W5). Rückgabe: (Bericht, Mip-Dateien)."""
+    """Schichttexturen der Grasmaterialien gegen Bahrains Wüste (Spieltest W5), dazu Tönung, Makrogewicht und Maßstab der
+    Lagen aus Bahrains Sandmaterial. Kieslagen bleiben Kies. Rückgabe: (Bericht, Mip-Dateien)."""
     spiel = umgebung.spielordner_finden(spielordner)
     if spiel is None:
         raise umgebung.UmgebungFehler("Biom Wüste braucht den Spielordner (nur lesend)")
@@ -496,15 +524,22 @@ def biom_wueste(a, code, spielordner=None):
         idx = grafik.RessourcenIndex()
         idx.hinzufuegen(q)
         neu, mips, fehlt = umgebung.ressourcen_kopieren(a, idx, start, code, spiel, praefix="wt_")
+        werte = wueste_konstanten(q)
     for r, m in grasmaterialien(a):
         t = m.texturen()
-        paare = {}
+        paare, konstanten = {}, {}
+        kies = kieslagen(m)
+        vorhanden = m.konstanten()
         for i, basis in BIOM_WUESTE.items():
+            if i in kies:
+                continue
+            konstanten.update({"me_layer%d_%s" % (i, n): w for n, w in werte[basis].items()
+                               if "me_layer%d_%s" % (i, n) in vorhanden})
             for art, endung in (("albedoMap", "dh"), ("normalMap", "n"), ("surfaceMap", "s")):
                 alt = t.get("me_layer%d_%s" % (i, art))
                 if alt:
                     paare[alt] = BIOMES + "%s_%s.tif" % (basis, endung)
-        r.set_fragment_data(0, grafik.material_aendern(r.data(), texturen=paare))
+        r.set_fragment_data(0, grafik.material_aendern(r.data(), texturen=paare, konstanten=konstanten))
         tausch.update(paare)
         geaendert.append(r.identifier.rsplit("/", 1)[-1])
     fehlend = [k for k in set(tausch.values()) if a.find(k) is None]
@@ -513,14 +548,20 @@ def biom_wueste(a, code, spielordner=None):
     return {"grasmaterialien": len(geaendert), "ressourcen_neu": len(neu), "mipmaps": len(mips), "offen": fehlt}, list(mips)
 
 
+def farbton_wirksam(biom, farbton):
+    """„saftig“ gilt dem Gras: Auf der Wüste färbte es den Sand grün (Thema Desert im Editor, Spieltest 22.12.2026)."""
+    return "standard" if biom == "wueste" and farbton == "saftig" else farbton
+
+
 def farbton_setzen(a, farbton):
-    """Multipliziert ``me_layerN_tint`` aller Grasmaterialien mit dem Faktor des Farbtons."""
+    """Multipliziert ``me_layerN_tint`` aller Grasmaterialien mit dem Faktor des Farbtons; Kieslagen bleiben neutral."""
     f = np.array(FARBTOENE[farbton])
     n = 0
     for r, m in grasmaterialien(a):
         k = {}
+        kies = {"me_layer%d_tint" % i for i in kieslagen(m)}
         for name, wert in m.konstanten().items():
-            if name.startswith("me_layer") and name.endswith("_tint"):
+            if name.startswith("me_layer") and name.endswith("_tint") and name not in kies:
                 k[name] = tuple(float(v) for v in np.array(wert) * f)
         r.set_fragment_data(0, grafik.material_aendern(r.data(), konstanten=k))
         n += 1
@@ -538,6 +579,7 @@ def weltkarten_einsetzen(a, code, npz, ideallinie, biom="standard", farbton="sta
         raise ValueError("Colour tone %r unknown" % farbton)
     from . import traegerprofil
     profil = traegerprofil.erkennen(a)
+    farbton = farbton_wirksam(biom, farbton)
     bericht = {"biom": biom, "farbton": farbton, "traeger": profil.name}
     try:
         bericht["innen"] = innenkarten(a, arbeit, npz, flecken_bis_m=40.0, bewuchs=biom != "wueste", profil=profil,

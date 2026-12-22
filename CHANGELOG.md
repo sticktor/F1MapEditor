@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.3.0
+
+- New: **Assistants** (*Assist* in the toolbar, Ctrl+Shift+G, or *Properties → Assistants*) suggest equipment from
+  the track; *Preview* draws the suggestion into the map (layer *Assistant preview*) with a tick list, *Apply* writes
+  normal project data as one undo step. Track: **run-off and barriers by speed** (Modern GP, classic gravel, street
+  circuit), **kerbs by racing line** (negative, double and sausage kerbs by track-limit strictness), **place the pit
+  lane** (rated straights, optionally moving the finish line) and **DRS and overtaking spots**. Environment: **dress
+  the track** by theme (street circuit, parkland, desert, coast) with grandstands, buildings, tents and trees and an
+  estimate of the package size, **grandstands at the best spots** (view of start, braking zones and apexes, hidden by
+  the terrain), **fit terrain to track** (height map) and **tree belt along the track** with free sightlines. Running
+  an assistant again replaces only its own unchanged entries; the card shows when the track changed afterwards. On
+  tracks loaded from the game the assistants replace the imported run-off and kerb values; your own values only when
+  you tick them, and the old values return when you remove the assistant's entries
+- Moving the finish line (button, property or assistant) no longer moves your own DRS and Straight Mode zones, corner
+  settings and sector limits to another part of the track
+- Fixed: a pit lane beside a very tight corner could make the game crash while loading (ZO-06)
+- Fixed: the racing line could calculate forever when Windows ran low on memory. The calculation now needs far less
+  memory (1.5 GB instead of 19 GB on a PC with 24 threads), carries on when a helper process fails, and changing the
+  layout no longer leaves helper processes behind. Short tracks are calculated faster
+- Tracks loaded from the game now take over the **banking** of the original road. Before, every cross-section was level: on
+  a hillside hairpin (Austria T3) this left a crest on the racing line where AI cars got stuck in the race. Load the
+  track again to get the banking into an existing project
+- Fixed: gravel beds looked like grass on Silverstone and the other base packages from your own game (the physics was gravel
+  all along). They now show gravel
+- Fixed: the *Desert* landscape (*Look and identity*, also set by the assistant *Dress the track*) turned the ground pale
+  green on the base packages from your own game. The sand now has the colours of Bahrain, gravel beds stay gravel, and the
+  colour tone *Lush* no longer tints sand
+- Fixed: on tracks with more corners than the base package has braking lines (15), the AI could miss a hard braking zone,
+  because neighbouring corners were merged by distance only. On Singapore the whole field ran into the wall in turn 1.
+  Now corners that need no extra braking are merged first, and every hard braking zone keeps its own braking line. Tested
+  in the game on Singapore and Jeddah
+- The check for banking on the starting grid (SA-01) now warns from 2.5° instead of 2.0° (Budapest has 2.1°)
+
 ## 1.2.0
 
 - New (PR #11 by fb41974-lang, thank you!): **grandstand crowds** – grandstands of the game tracks placed from the

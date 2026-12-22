@@ -402,7 +402,11 @@ def issue_from_message(message):
 
 
 class ProcessJob(QObject):
-    """Abbrechbarer Einzelprozess mit unverfälschter Textausgabe, ohne Prozentfiktion."""
+    """Abbrechbarer Einzelprozess mit unverfälschter Textausgabe, ohne Prozentfiktion.
+
+    Eigene Prozesse (Vorschau-Arbeiter, Werkzeug-CLI) laufen mit allen Kindern in einer Windows-Prozessgruppe: Ein
+    Abbruch beendet auch die Arbeitsprozesse von ``ego/parallel.py``, am Ende bleibt keiner übrig (22.12.2026,
+    docs/fahrlinie_haenger.md). Fremde Programme (Swofty, das von ihm gestartete Spiel) bleiben außerhalb."""
     output = Signal(str)
     done = Signal(int, str)
 
@@ -421,6 +425,12 @@ class ProcessJob(QObject):
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._error)
+        self.process.readyReadStandardError.connect(self._stderr)
+        self.process.started.connect(self._attach_group)
+        self.eigener = False
+        self.group = None
+        self.stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self.diagnose = ""
         self.buffer = bytearray()
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self.cancelled = False
@@ -430,10 +440,29 @@ class ProcessJob(QObject):
         self.buffer.clear()
         self.decoder.reset()
         self.cancelled = self.completed = False
+        self.eigener = str(command[0]) == sys.executable
+        if list(command) == worker_command():
+            # Antwort ist JSON auf stdout: Hinweise und Warnungen auf stderr dürfen sie nicht unlesbar machen
+            self.process.setProcessChannelMode(QProcess.SeparateChannels)
         self.process.start(str(command[0]), list(map(str, command[1:])))
         if payload is not None:
             self.process.write(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8"))
         self.process.closeWriteChannel()
+
+    def _attach_group(self):
+        if not self.eigener:
+            return
+        try:
+            self.group = ProcessGroup()
+            self.group.attach(self.process.processId())
+        except OSError as error:
+            self.output.emit(f"Windows-Prozessgruppe nicht verfügbar: {error}\n")
+
+    def _stderr(self, final=False):
+        text = self.stderr_decoder.decode(bytes(self.process.readAllStandardError()), final=final)
+        if text:
+            self.diagnose = (self.diagnose + text)[-4000:]
+            self.output.emit(text)
 
     def _read(self):
         data = bytes(self.process.readAllStandardOutput())
@@ -443,13 +472,18 @@ class ProcessJob(QObject):
             self.output.emit(decoded)
 
     def _finished(self, code, status):
+        if self.group:
+            self.group.close()                  # beendet auch übrig gebliebene Kindprozesse
         self._read()
+        self._stderr(final=True)
         if not self.completed:
             self.completed = True
             tail = self.decoder.decode(b"", final=True)
             if tail:
                 self.output.emit(tail)
-            self.done.emit(-2 if self.cancelled else code, self.buffer.decode("utf-8", errors="replace"))
+            # ohne Antwort (Absturz des Arbeiters) hilft nur die Diagnose weiter
+            self.done.emit(-2 if self.cancelled else code,
+                           self.buffer.decode("utf-8", errors="replace") or self.diagnose)
 
     def _error(self, error):
         if error == QProcess.FailedToStart and not self.completed:
@@ -462,8 +496,14 @@ class ProcessJob(QObject):
         QTimer.singleShot(800, self._kill_if_running)
 
     def _kill_if_running(self):
-        if self.process.state() != QProcess.NotRunning:
-            self.process.kill()
+        if self.process.state() == QProcess.NotRunning:
+            return
+        try:
+            if self.group:
+                self.group.kill()
+        except OSError as error:
+            self.output.emit(f"Windows-Prozessgruppe: {error}\n")
+        self.process.kill()
 
 
 class BuildJob(ProcessJob):
@@ -474,7 +514,6 @@ class BuildJob(ProcessJob):
         super().__init__(parent)
         self.abort_file, self.work = writable_path(abort_file), writable_path(work)
         self.process.setProcessChannelMode(QProcess.SeparateChannels)
-        self.process.readyReadStandardError.connect(self._stderr)
         self.kill_timer = QTimer(self)
         self.kill_timer.setSingleShot(True)
         self.kill_timer.setInterval(cancel_timeout_ms)
@@ -483,16 +522,6 @@ class BuildJob(ProcessJob):
         self.terminal = None
         self.protocol_error = None
         self.killed = False
-        self.stderr_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        self.group = None
-        self.process.started.connect(self._attach_group)
-
-    def _attach_group(self):
-        try:
-            self.group = ProcessGroup()
-            self.group.attach(self.process.processId())
-        except OSError as error:
-            self.output.emit(f"Windows-Prozessgruppe nicht verfügbar: {error}\n")
 
     def start(self, command, payload=None):
         self.abort_file.unlink(missing_ok=True)
@@ -522,23 +551,15 @@ class BuildJob(ProcessJob):
             line, self.lines = self.lines.split("\n", 1)
             self._line(line)
 
-    def _stderr(self):
-        text = self.stderr_decoder.decode(bytes(self.process.readAllStandardError()))
-        if text:
-            self.output.emit(text)
-
     def _finished(self, code, status):
         self.kill_timer.stop()
         if self.group:
             self.group.close()
         self._read()
-        self._stderr()
+        self._stderr(final=True)
         self.lines += self.decoder.decode(b"", final=True)
         self._line(self.lines)
         self.lines = ""
-        tail = self.stderr_decoder.decode(b"", final=True)
-        if tail:
-            self.output.emit(tail)
         if self.killed:
             temp = self.work / "_paket_tmp"
             # Nur den bekannten temporären Paketordner dieses Baus entfernen.
@@ -1610,6 +1631,25 @@ def calculate_env_check(request):
     return {"issues": [issue_from_message(m) for m in meldungen]}
 
 
+def calculate_assistant(request):
+    """Arbeitsprozess: Vorschlag eines Assistenten (B/C, 20.12.2026) über ``strecke.assistenten.rechnen``.
+
+    ``assistent``: Kennung, ``raw``: Definition ohne die unveränderten Einträge des Assistenten, ``analyse``: ``linie``
+    und ``kurven`` des Fahrlinienlaufs (sonst rechnet der Werkzeugkasten die Fahrlinie), ``umgebung``: Umgebungsdaten.
+    Assistenten mit Objekten laden den Katalog wie ``umgebung_katalog`` (zwischengespeichert)."""
+    root = toolkit_path(request.get("toolkit"))
+    sys.dont_write_bytecode = True
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from strecke import assistenten
+    katalog = None
+    if request["assistent"] in ("kulisse", "tribuenen", "wald"):
+        katalog = calculate_env_catalog({"toolkit": str(root), "spielordner": request.get("spielordner")})
+    return assistenten.rechnen(request["raw"], request["assistent"], request.get("einstellungen") or {},
+                               analyse=request.get("analyse"), umgebung=request.get("umgebung"), katalog=katalog,
+                               basis=request.get("basis", "."), versatz=request.get("shift", [0, 0, 0]))
+
+
 def umgebung_katalog(neu=False, spielordner=None, toolkit=None):
     """Katalog der Umgebungsmodelle (blockierend; die Oberfläche startet dieselbe Anfrage als ``ProcessJob``)."""
     return run_task({"task": "umgebung_katalog", "neu": neu, "spielordner": spielordner, "toolkit": toolkit})
@@ -1651,6 +1691,7 @@ def worker_main():
                   calculate_model_change(request) if task == "modell_aendern" else
                   calculate_game_tracks(request) if task == "spielstrecken" else
                   calculate_camera_layout(request) if task == "kameras_lage" else
+                  calculate_assistant(request) if task == "assistent" else
                   calculate_template(request) if task else calculate_preview(request))
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8"))
         return 0

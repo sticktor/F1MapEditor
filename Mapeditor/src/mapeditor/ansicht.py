@@ -32,6 +32,8 @@ FEATURES = [
     ("umgebung", N_("Map layers"), N_("Environment"),
      N_(("Trees, bushes, buildings … as circles at catalogue size (colour per category); edit with the “Environment” "
          "tool (U)")), True),
+    ("assistent", N_("Map layers"), N_("Assistant preview"),
+     N_("Changes an assistant suggests (Assist), before you apply them; unticked entries grey"), True),
     ("eingabepunkte", N_("Map layers"), N_("Input points"), N_("Control points or segment ends as handles"), True),
     ("hoehenfarben", N_("Map layers"), N_("Height as colour"),
      N_("Track coloured by height (blue = lowest, yellow = highest point of the lap) or by gradient – the height "

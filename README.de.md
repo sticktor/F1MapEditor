@@ -18,6 +18,7 @@ English version: [README.md](README.md)
 - Ideallinie, Bremspunkte, Kurven, Sektoren, DRS- und Straight-Mode-Zonen berechnen
 - Querschnitt je Bereich einstellen: Randsteine, Gras, Auslauf, Barrieren und Randwinkel
 - Boxengasse und Startaufstellung setzen, Objekte aus dem Katalog des Spiels platzieren, Hügel und Berge anlegen
+- Assistenten schlagen Auslauf, Randsteine, Boxengasse, DRS-Zonen, Tribünen und Kulisse vor, mit Vorschau vor dem Übernehmen
 - Eigene 3D-Modelle aus Blender (glTF) als Kulisse importieren: siehe [Eigene 3D-Modelle aus Blender](Mapeditor/docs/own_models_blender.de.md) (ausführlich auf Englisch: [own_models_blender.md](Mapeditor/docs/own_models_blender.md))
 - Boden, Ideallinie und Umland aus der Strecke selbst erzeugen
 - Asphalt und Reifenspuren einer F1-25-Strecke für die Fahrbahn übernehmen: siehe [Track surface and tyre marks](Mapeditor/docs/fahrbahn/README.md) (englisch)

@@ -16,7 +16,8 @@ hidden = [
     "uuid", "zlib", "zipfile", "hashlib", "struct", "traceback", "html", "importlib",
     "dataclasses", "contextlib", "collections", "datetime", "argparse", "shutil", "subprocess",
     "csv", "tempfile", "unicodedata", "xml.etree.ElementTree",  # strecke/importe.py (Schritt F)
-    "multiprocessing", "concurrent.futures", "concurrent.futures.process", "concurrent.futures.thread",  # ego/parallel.py
+    "multiprocessing", "multiprocessing.connection", "multiprocessing.reduction", "multiprocessing.spawn",
+    "multiprocessing.popen_spawn_win32", "concurrent.futures", "concurrent.futures.process", "concurrent.futures.thread",  # ego/parallel.py
 ]
 excludes = [
     "tkinter", "pytest", "setuptools", "pip", "unittest", "pydoc_data",
