@@ -47,6 +47,18 @@ def test_punkte_um_die_mitte_hoehen_und_breiten_bleiben():
     assert (h["x"], h["z"], h["hoehe_m"], h["radius_m"]) == (50, 450, 20, 80)
 
 
+def test_streckenmeter_in_kurven_sektoren_boxen_und_kameras():
+    raw = copy.deepcopy(quadrat().raw)
+    raw.update(kurven={"einzeln": [{"von_m": 40, "bis_m": 60, "name": "T1"}]}, sektoren={"grenzen_m": [120, 260]},
+               kameras={"objekte": {"a_cam": {"s": 50, "quer": 20}}})
+    raw["fahrbahn"]["asphalt_rot"] = [300, 350]
+    raw["boxengasse"]["verlauf"] = [[0, 0], [50, 8], [100, 0]]
+    skalieren.anwenden(raw, None, [(0, 0, 0), (100, 0, 100)], 2.0)
+    assert raw["kurven"]["einzeln"] == [{"von_m": 80, "bis_m": 120, "name": "T1"}] and raw["sektoren"]["grenzen_m"] == [240, 520]
+    assert raw["fahrbahn"]["asphalt_rot"] == [600, 700] and raw["boxengasse"]["verlauf"] == [[0, 0], [100, 8], [200, 0]]
+    assert raw["kameras"]["objekte"]["a_cam"] == {"s": 100, "quer": 20}                                 # Abstand zur Strecke bleibt
+
+
 def test_segmente_laengen_radien_steigung():
     raw = {"mittellinie": {"art": "segmente", "start": {"x": 0, "z": 0, "richtung_grad": 0, "hoehe": 5},
                            "segmente": [{"typ": "gerade", "laenge": 200, "steigung_prozent": 2, "uebergang": {"ende": 30}},

@@ -58,7 +58,7 @@ def berechnen(defn, *, werbung=False):
     poller_liste = _poller.berechnen(ml, qp, kurven, defn.param)      # I8-12: Eckpoller je Kurve (kurven.einzeln)
     # I8-6: mit ideallinie.randstein_nutzen rechnet die Ideallinie mit um den Randsteinanteil breiteren Rändern
     rl = rennlinie.ideallinie_berechnen(
-        rennlinie.mit_randstein(ml, qp, defn.param['ideallinie'].get('randstein_nutzen', 0.0)), defn.param)
+        rennlinie.linienraum(ml, qp, defn.param['ideallinie']), defn.param)
     # Querprofil (Randsteine, Kiesbetten) bleibt bei den erkannten Kurven; nur die Logik bekommt die geteilten (Issue 5)
     kurven = mittellinie.kurven_teilen(ml, kurven, pk.get('teilen_ab_grad'))
     daten = logik.logik_berechnen(ml,qp,rl,defn.param,kurven,kreuzungen=kreuzungen)
@@ -85,7 +85,7 @@ def berechnen(defn, *, werbung=False):
                'anzahl_drs': len(daten['drs']), 'anzahl_startplaetze': len(daten['startplaetze']),
                'anzahl_boxen': len(daten['boxenplaetze'])}
     if not defn.param['drs'].get('zonen') and len(daten['drs'])<defn.param['drs']['anzahl']:
-        bericht['warnungen'].append('Nur %d geeignete DRS-Gerade(n) statt %d gefunden' %
+        bericht['warnungen'].append('Only %d suitable DRS straights found instead of %d' %
                                     (len(daten['drs']),defn.param['drs']['anzahl']))
     daten['pruefung'] = bericht
     return {'definition': defn, 'mittellinie': ml, 'querprofil': qp, 'ideallinie': rl,

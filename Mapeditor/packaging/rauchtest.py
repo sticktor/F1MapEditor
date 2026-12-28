@@ -8,6 +8,7 @@
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -23,6 +24,39 @@ def umgebung():
     for k in ("PYTHONPATH", "MAPEDITOR_WERKZEUGKASTEN", "PYTHONHOME", "VIRTUAL_ENV"):
         env.pop(k, None)
     return env
+
+
+def arbeiter(anfrage, timeout=300):
+    """Anfrage an den Arbeiterprozess der EXE, wie der Editor sie stellt; Antwort als dict."""
+    r = subprocess.run([str(EXE), "--vorschau-arbeiter"], capture_output=True, env=umgebung(), timeout=timeout,
+                       input=json.dumps(dict(anfrage, toolkit=str(ZIEL / "werkzeugkasten"))).encode("utf-8"))
+    antwort = json.loads(r.stdout.decode("utf-8"))
+    assert r.returncode == 0 and "error" not in antwort, (r.returncode, antwort.get("error"), r.stderr[-800:])
+    return antwort
+
+
+def ac_import(work):
+    """Künstliche Assetto-Corsa-Strecke als ZIP über alle drei Stufen einlesen (Issue #12, 23.12.2026): deckt die Module ab,
+    die PyInstaller nicht von selbst findet (mmap, heapq, Bildformate für die Texturen der Kulisse)."""
+    sys.path.insert(0, str(ZIEL.parents[1] / "tests"))
+    import ac_strecke
+    ordner = work / "ac"
+    shutil.rmtree(ordner, ignore_errors=True)
+    strecke = Path(ac_strecke.schreiben(ordner / "quelle" / "testring"))
+    archiv = shutil.make_archive(str(ordner / "testring"), "zip", strecke.parent, strecke.name)
+    liste = arbeiter({"task": "ac_layouts", "path": archiv, "arbeitsordner": str(ordner / "entpackt")})
+    layout = liste["layouts"][0]
+    d = arbeiter({"task": "import", "kind": "ac", "path": liste["pfad"], "code": layout["layout"], "fit": False, "spacing": None,
+                  "rennlogik": True, "seitenraum": True, "kulisse": True, "gelaende": True, "ordner": None,
+                  "modellziel": str(ordner / "projekt"), "groesse": 1.0})
+    umgebung_neu = d["umgebung"]
+    kacheln = [o for o in umgebung_neu["objekte"] if o.get("boden") == "absolut"]
+    assert d["raw"]["seitenraum"]["abschnitte"] and kacheln and umgebung_neu["gelaende"]["hoehenkarte"], sorted(d["raw"])
+    assert (ordner / "projekt" / "modelle" / "modelle.json").is_file(), "eigene Modelle fehlen"
+    ergebnis = "%s, %d Seitenabschnitte, %d Objekte, davon %d Kacheln" % (
+        layout["name"], len(d["raw"]["seitenraum"]["abschnitte"]), len(umgebung_neu["objekte"]), len(kacheln))
+    shutil.rmtree(ordner, ignore_errors=True)
+    return ergebnis
 
 
 def main():
@@ -98,6 +132,7 @@ def main():
     ergebnis = json.loads(zeile[-1]) if zeile else {}
     assert r.returncode == 0 and ergebnis.get("ok"), (r.returncode, ergebnis, r.stderr.decode("utf-8", "replace")[-800:])
     print("[9] 3D-Ansicht in der EXE:", json.dumps({k: ergebnis.get(k) for k in ("netz_s", "farben", "szene")}))
+    print("[10] Assetto-Corsa-Import in der EXE:", ac_import(work))
     print("Rauchtest bestanden")
 
 

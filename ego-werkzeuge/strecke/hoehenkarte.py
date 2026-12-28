@@ -10,6 +10,9 @@ Punkt (i, j) liegt bei x = x0 + j·raster, z = z0 + i·raster. Wert ``LEER`` (�
 erzeugte Grundfläche). Die Höhen gelten im Höhenbezug der Strecke (Mittellinie ``y``); der Bau addiert wie bei der
 Strecke den Spielweltversatz.
 
+Wahlweise ``abstand_strecke_m``/``uebergang_strecke_m`` (23.12.2026): so nah reicht die Karte an die Strecke heran. Fehlen
+sie, gelten 10 m + 40 m; der Import aus Assetto Corsa setzt kleinere Werte, weil Strecke und Gelände aus einer Quelle kommen.
+
 Wirkung im Bau (``anwenden``, wie ``spiel_geometrie.huegel_anwenden``): Die Grundfläche geht zur Sollhöhe über, an
 der Strecke (bis ``abstand_strecke``, dann ``uebergang_strecke``) und am Lochrand (Anschluss an das Außengelände) bleibt
 die erzeugte Höhe. Die 3D-Ansicht des Editors rechnet genauso (``Mapeditor/src/mapeditor/ansicht3d.boden``).
@@ -52,6 +55,8 @@ class Hoehenkarte:
         if not self.raster > 0:
             raise HoehenkarteFehler("Height map: raster_m must be positive")
         self.quelle = quelle
+        #: (Abstand, Übergang) der Wirkung an der Strecke (m)
+        self.naehe: Tuple[float, float] = (ABSTAND_STRECKE_M, UEBERGANG_STRECKE_M)
 
     @property
     def nz(self) -> int:
@@ -109,6 +114,8 @@ def kodieren(karte: Hoehenkarte, einheit_m: float = EINHEIT_M) -> dict:
          "nz": karte.nz, "einheit_m": einheit_m, "daten": daten}
     if karte.quelle:
         d["quelle"] = karte.quelle
+    if tuple(karte.naehe) != (ABSTAND_STRECKE_M, UEBERGANG_STRECKE_M):
+        d["abstand_strecke_m"], d["uebergang_strecke_m"] = (round(float(w), 2) for w in karte.naehe)
     return d
 
 
@@ -121,6 +128,8 @@ def dekodieren(d) -> Hoehenkarte:
         x0, z0 = float(d["x0"]), float(d["z0"])
         raster = float(d.get("raster_m", RASTER_M))
         einheit = float(d.get("einheit_m", EINHEIT_M))
+        naehe = (min(max(float(d.get("abstand_strecke_m", ABSTAND_STRECKE_M)), 0.0), 200.0),
+                 min(max(float(d.get("uebergang_strecke_m", UEBERGANG_STRECKE_M)), 1.0), 500.0))
         roh = zlib.decompress(base64.b64decode(d["daten"]))
     except (KeyError, TypeError, ValueError, zlib.error) as e:
         raise HoehenkarteFehler("gelaende.hoehenkarte cannot be read: %s" % e)
@@ -128,7 +137,9 @@ def dekodieren(d) -> Hoehenkarte:
         raise HoehenkarteFehler("gelaende.hoehenkarte: %d × %d points do not match the data" % (nx, nz))
     q = np.frombuffer(roh, "<i2").reshape(nz, nx)
     H = np.where(q == LEER, np.nan, q.astype(np.float64) * einheit)
-    return Hoehenkarte(H, x0, z0, raster, str(d.get("quelle") or ""))
+    karte = Hoehenkarte(H, x0, z0, raster, str(d.get("quelle") or ""))
+    karte.naehe = naehe
+    return karte
 
 
 def aus_umgebung(daten) -> Optional[Hoehenkarte]:
@@ -159,7 +170,7 @@ def anwenden(gp: np.ndarray, abstand_strecke: np.ndarray, loch: dict, karte: Hoe
     x0, z0, kante = float(loch['x0']), float(loch['z0']), float(loch['kante'])
     rand = np.minimum.reduce([gp[:, 0] - x0, x0 + kante - gp[:, 0], gp[:, 2] - z0, z0 + kante - gp[:, 2]])
     soll = karte.abtasten(gp[:, 0] - v[0], gp[:, 2] - v[2]) + v[1]
-    w = gewicht(abstand_strecke, rand)
+    w = gewicht(abstand_strecke, rand, ab_strecke=karte.naehe[0], uebergang_strecke=karte.naehe[1])
     ok = np.isfinite(soll) & (w > 0)
     alt = gp[ok, 1].copy()
     gp[ok, 1] = alt + (soll[ok] - alt) * w[ok]
@@ -262,6 +273,38 @@ def luecken_fuellen(karte: Hoehenkarte, schritte: int = 6) -> int:
     return gefuellt
 
 
+def fortsetzen(karte: Hoehenkarte, hoehe_0: float = 0.0, weite_m: float = 300.0) -> int:
+    """Punkte ohne Sollhöhe außerhalb des vorhandenen Geländes füllen (23.12.2026, Import aus Assetto Corsa): am Rand gilt die
+    Höhe des nächsten Punkts, bis ``weite_m`` läuft sie weich auf ``hoehe_0`` aus. Sonst stünde dort eine Kante, weil das
+    Originalgelände kleiner als das Streckenfeld sein kann. Rückgabe: Zahl gefüllter Punkte."""
+    H = karte.H
+    bekannt = np.isfinite(H)
+    if bekannt.all() or not bekannt.any():
+        return 0
+    wert, da = np.where(bekannt, H, 0.0), bekannt.copy()
+    abstand = np.where(bekannt, 0.0, np.inf)
+    for schritt in range(1, max(H.shape) + 1):
+        if da.all():
+            break
+        summe, zahl = np.zeros_like(wert), np.zeros_like(wert)
+        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            a = np.pad(np.where(da, wert, 0.0), 1)[1 + di:1 + di + H.shape[0], 1 + dj:1 + dj + H.shape[1]]
+            b = np.pad(da.astype(float), 1)[1 + di:1 + di + H.shape[0], 1 + dj:1 + dj + H.shape[1]]
+            summe += a
+            zahl += b
+        neu = ~da & (zahl > 0)
+        wert[neu] = summe[neu] / zahl[neu]
+        abstand[neu] = schritt * karte.raster
+        da |= neu
+    t = 1.0 - _glatt(abstand / max(weite_m, 1e-6))
+    fuellung = hoehe_0 + (wert - hoehe_0) * t
+    for _ in range(4):                                       # Streifen des schrittweisen Füllens glätten, Bekanntes bleibt
+        p = np.pad(np.where(bekannt, H, fuellung), 1, mode="edge")
+        fuellung = (p[1:-1, 1:-1] + p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 5.0
+    H[~bekannt] = fuellung[~bekannt]
+    return int((~bekannt).sum())
+
+
 # ------------------------------------------------------------------ C3 Gelände an die Strecke anpassen (20.12.2026)
 #: Assistent ``gelaende`` (docs/mapeditor/assistenten_plan.md §5): Breite des Bereichs mit Streckenhöhe und des Übergangs
 ANLEHNEN_INNEN_M = 20.0
@@ -342,6 +385,7 @@ def assistent(lage, einstellungen, umgebung):
     quelle_alt = karte.quelle or ""
     ergebnis = Hoehenkarte(neu, karte.x0, karte.z0, karte.raster,
                            (quelle_alt + " + " if quelle_alt else "") + "assistant: fit to track")
+    ergebnis.naehe = karte.naehe
     eintraege = [{"key": "gelaende", "aktiv": True, "status": "neu", "werte": werte,
                   "daten": {"hoehenkarte": kodieren(ergebnis, float(eintrag.get("einheit_m", EINHEIT_M)))}}]
     return eintraege, {"zellen": zellen}, werte, warnungen

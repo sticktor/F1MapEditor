@@ -15,6 +15,7 @@ import math
 
 import numpy as np
 
+from . import neigungsrampe
 from .definition import OBERFLAECHE  # noqa: F401  (für Nutzer des Moduls bequem)
 
 # Gauß-Legendre mit 3 Punkten auf [0, 1]
@@ -531,6 +532,8 @@ class Mittellinie:
         for ab in fb.get("abschnitte", []) or []:
             von, bis = float(ab["von_s"]) % L, float(ab["bis_s"]) % L
             maske = (s_e >= von) & (s_e <= bis) if von <= bis else (s_e >= von) | (s_e <= bis)
+            if float(ab["bis_s"]) - float(ab["von_s"]) >= L - 1e-6:
+                maske = np.ones(n, bool)       # ganze Runde (25.12.2026): bis = Rundenlänge ergab 0 und galt nur an Station 0
             bl, br, qn = (np.nan, np.nan, np.nan)
             if ab.get("breite") is not None:
                 bl = br = float(ab["breite"]) / 2.0
@@ -584,6 +587,10 @@ class Mittellinie:
         self.kappa = self.ref.kappa
         P_k = P["kurven"]
         self.kappa_glatt = periodisch_mittel(self.kappa, int(round(P_k["glaettung_m"] / self.ds)))
+        # Querneigung am Rand schneller Kurven: Übergang so lang und weich, dass kein Rad abhebt (27.12.2026)
+        self.bank, self.neigungsrampen = neigungsrampe.sanft(self.bank, self.kappa_glatt, np.maximum(self.wl, self.wr), self.ds)
+        if self.neigungsrampen:
+            self.ref = self.stationen(self.s)
 
     # ---------------------------------------------------------------- Auswertung
     def stationen(self, sq):

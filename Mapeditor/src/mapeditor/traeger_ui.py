@@ -8,9 +8,16 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame, QHBoxLay
                                QPushButton, QVBoxLayout, QWidget)
 
 from . import traeger
-from .i18n import tr
+from .i18n import N_, tr
 from . import ux
 from .ux import fit_height, help_key, zahl
+
+
+#: Import und Grundpaket sind dieselbe Spielstrecke (Vorlagen- und Baudialog)
+KEEP_LABEL = N_("Keep the original track and rebuild only what I change")
+KEEP_TIP = N_("The base package already contains this track exactly as in the game: terrain, buildings, trees, crowds, lighting, race "
+              "logic and AI driving data. The build leaves all of that as it is and replaces only the sections you change. Scenery and "
+              "terrain are therefore not copied into the project.")
 
 
 class BaseChoice(QWidget):
@@ -20,8 +27,9 @@ class BaseChoice(QWidget):
     Jeder Eintrag hat einen eigenen Tooltip; geplante Spielstrecken stehen ausgegraut in der Liste."""
     changed = Signal(str)
 
-    def __init__(self, toolkit=None, key=None, parent=None, with_file=False):
+    def __init__(self, toolkit=None, key=None, parent=None, with_file=False, own_track=None):
         super().__init__(parent)
+        self.toolkit = toolkit
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
@@ -49,6 +57,7 @@ class BaseChoice(QWidget):
         self.info.setWordWrap(True)
         layout.addWidget(self.combo)
         layout.addWidget(self.info)
+        self.set_own_track(own_track)
         self.set_key(key or traeger.default_base(None, toolkit))
         self.combo.currentIndexChanged.connect(self._changed)
 
@@ -74,6 +83,23 @@ class BaseChoice(QWidget):
         if not entry["enabled"]:
             self.combo.model().item(index).setEnabled(False)
 
+    def set_own_track(self, track):
+        """Importierte Spielstrecke: Ein Grundpaket, das nur für sie selbst taugt (Monaco), steht nur dann in der Liste."""
+        chosen = self.combo.currentData()
+        self.combo.blockSignals(True)
+        for index in reversed(range(self.combo.count())):
+            if traeger.self_only(self.combo.itemData(index)):
+                self.combo.removeItem(index)
+        for entry in traeger.base_choices(self.toolkit, track):
+            if traeger.self_only(entry["key"]):
+                self._add(entry)                              # ans Ende, dann hinter die übrigen Spielstrecken
+                last = self.combo.count() - 1
+                item = self.combo.model().takeRow(last)
+                self.combo.model().insertRow(1 + len(traeger.GAME_CARRIERS), item)
+        self.combo.blockSignals(False)
+        if chosen is not None:
+            self.set_key(chosen)
+
     def key(self):
         return self.combo.currentData() or traeger.PORTIMAO_KEY
 
@@ -96,6 +122,12 @@ class BaseChoice(QWidget):
         self._note = text or ""
         self._show_info()
 
+    def set_kept(self, kept):
+        """Das Original des Grundpakets bleibt erhalten: Der Erklärtext nennt dann nur, woher es kommt (kein „Your track replaces …“)."""
+        if bool(kept) != getattr(self, "_kept", False):
+            self._kept = bool(kept)
+            self._show_info()
+
     def _show_info(self):
         tip = traeger.base_tip(self.key())
         self.combo.setToolTip(tr("Base package of the track: the world your track is built into. It decides surfaces, "
@@ -103,6 +135,9 @@ class BaseChoice(QWidget):
                                  "lane, logic and your objects are always your own.") + "\n\n" + tip)
         note = getattr(self, "_note", "")
         unterschiede = traeger.base_differences(self.key())       # UX E9: Folgen schon beim Anlegen sichtbar
+        if getattr(self, "_kept", False):
+            tip = tr("Extracted once from your own F1 25 game folder (read only). No download, about 620 MB, takes about a minute.")
+            unterschiede = ""
         self.info.setText(tip + ("\n" + unterschiede if unterschiede else "") + ("\n" + note if note else ""))
 
     def _changed(self):
@@ -187,8 +222,8 @@ class CarrierDialog(QDialog):
         game_row = QHBoxLayout()
         self.game_track = QComboBox()
         self.game_track.setAccessibleName(tr("Game track"))
-        for track, label in traeger.GAME_CARRIERS.items():
-            self.game_track.addItem(label, track)
+        for track in traeger.GAME_CARRIERS:
+            self.game_track.addItem(traeger.track_name(track), track)
             self.game_track.setItemData(self.game_track.count() - 1, traeger.base_tip(traeger.game_key(track)),
                                         Qt.ToolTipRole)
         self.game_track.setCurrentIndex(max(0, self.game_track.findData(traeger.DEFAULT_GAME_CARRIER)))

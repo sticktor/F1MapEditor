@@ -651,7 +651,9 @@ class EnvironmentPanel(QScrollArea):
                                        "whose geometry starts above their origin, e.g. big screens, are lowered onto "
                                        "the ground. Model origin: the origin of the model stands on the ground (as in older "
                                        "projects).")) + " " + tr(
-            "Foundation: the build levels the ground under the object to its highest point (objects on slopes)."))
+            "Foundation: the build levels the ground under the object to its highest point (objects on slopes).") + " " + tr(
+            "Fixed height: the value under Height is the height itself, measured like the heights of the track; the ground "
+            "below does not matter (imported scenery, floating objects)."))
         self.ground_box.activated.connect(lambda _i: self._send("boden", self.ground_box.currentData()))
         self.scale_box = _spin(umgebung.SKALA_MIN, umgebung.SKALA_MAX, 1, 0.1, 2)
         self.scale_box.setToolTip(tr('Size factor of the selected objects (1 = original size).'))

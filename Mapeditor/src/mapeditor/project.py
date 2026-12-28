@@ -6,7 +6,9 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
+import time
 from .i18n import tr
 from .paths import writable_path
 
@@ -46,8 +48,35 @@ OLD_GRID_COUNT = 22
 KI_RANDSTEIN_NEU = 0.5
 
 
+#: Entwurfsordner (Modelle eines Imports vor dem ersten Speichern) werden nach so vielen Tagen aufgeräumt
+ENTWURF_TAGE = 3
+
+
+def entwurf_wurzel():
+    return Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "Mapeditor" / "entwuerfe"
+
+
+def entwurf_anlegen():
+    """Neuer Ordner für die Dateien eines ungespeicherten Entwurfs; räumt dabei vergessene Entwürfe weg."""
+    wurzel = entwurf_wurzel()
+    wurzel.mkdir(parents=True, exist_ok=True)
+    for alt in wurzel.iterdir():
+        try:
+            if alt.is_dir() and time.time() - alt.stat().st_mtime > ENTWURF_TAGE * 86400:
+                shutil.rmtree(alt, ignore_errors=True)
+        except OSError:
+            pass
+    return Path(tempfile.mkdtemp(prefix="entwurf_", dir=wurzel))
+
+
+def entwurf_loeschen(ordner):
+    """Entwurfsordner entfernen (nur unterhalb von ``entwurf_wurzel``)."""
+    if ordner and entwurf_wurzel().resolve() in Path(ordner).resolve().parents:
+        shutil.rmtree(ordner, ignore_errors=True)
+
+
 class Project:
-    def __init__(self, raw=None, manifest=None, folder=None, source=None):
+    def __init__(self, raw=None, manifest=None, folder=None, source=None, entwurf=None):
         self.raw = copy.deepcopy(raw if raw is not None else {
             "name": tr("New track"), "mittellinie": {"art": "kontrollpunkte", "punkte": [],
                                                      "hoehe_monoton": True},   # formtreue Höhe (I8-7)
@@ -58,6 +87,9 @@ class Project:
             "thema": "dunkel", "versatz": [0, 0, 0]})
         self.folder = Path(folder) if folder else None
         self.source = Path(source) if source else None
+        #: Ordner eines ungespeicherten Entwurfs mit schon vorhandenen Dateien (``modelle/`` eines Imports); Speichern
+        #: übernimmt sie ins Projekt
+        self.entwurf = Path(entwurf) if entwurf else None
         self.readonly = self.manifest.get("schema", 1) != 1
         self.playtests = []
         if self.folder and (self.folder / "spieltests.json").exists():
@@ -134,7 +166,43 @@ class Project:
 
     @property
     def basis(self):
-        return self.folder or (self.source.parent if self.source else Path.cwd())
+        return self.folder or self.entwurf or (self.source.parent if self.source else Path.cwd())
+
+    @property
+    def modellbasis(self):
+        """Ordner, in dem ``modelle/`` der eigenen 3D-Modelle liegt (Projekt- oder Entwurfsordner), sonst None."""
+        return self.folder or self.entwurf
+
+    def beilagen(self):
+        """Dateien neben der Definition, die zum Projekt gehören (relativ zu ``basis``): eigene Modelle, Flagge, Ladebilder.
+        „Speichern unter“ nimmt sie mit (bis 22.12.2026 blieben sie im alten Ordner)."""
+        basis = Path(self.basis)
+        if not (self.folder or self.entwurf or self.source):
+            return []
+        modelle = basis / "modelle"
+        namen = [p.relative_to(basis) for p in sorted(modelle.glob("*")) if p.is_file()] if (
+            modelle / "modelle.json").is_file() else []
+        bauen = self.manifest.get("bauen") if isinstance(self.manifest.get("bauen"), dict) else {}
+        bilder = self.manifest.get("loading_images") if isinstance(self.manifest.get("loading_images"), dict) else {}
+        for wert in [bauen.get("flagge"), *bilder.values()]:
+            rel = Path(str(wert)) if wert else None
+            if rel is not None and not rel.is_absolute() and ".." not in rel.parts and (basis / rel).is_file():
+                namen.append(rel)
+        return list(dict.fromkeys(namen))
+
+    def _beilagen_uebernehmen(self, ziel):
+        basis = Path(self.basis).resolve()
+        if basis == Path(ziel).resolve():
+            return
+        geschuetzt = {"projekt.json", "definition.json", "spieltests.json", "umgebung.json"}
+        for rel in self.beilagen():
+            if len(rel.parts) == 1 and rel.name.lower() in geschuetzt:
+                continue
+            neu = writable_path(Path(ziel) / rel)
+            neu.parent.mkdir(parents=True, exist_ok=True)
+            tmp = neu.with_name(neu.name + ".tmp")
+            shutil.copyfile(basis / rel, tmp)
+            os.replace(tmp, neu)
 
     @property
     def closed(self):
@@ -199,6 +267,7 @@ class Project:
             bild_datei = None
         old = {p: p.read_bytes() if p.exists() else None
                for p in (definition, manifest_path, target / "spieltests.json", umgebung_datei, bild_datei) if p}
+        self._beilagen_uebernehmen(target)
         try:
             if bild_datei is not None and old.get(bild_datei) != self.bildvorlage_daten:
                 atomic_write(bild_datei, self.bildvorlage_daten)
@@ -221,6 +290,9 @@ class Project:
                     atomic_write(path, content)
             raise
         self.folder, self.source = target, definition
+        if self.entwurf is not None:
+            entwurf_loeschen(self.entwurf)
+            self.entwurf = None
 
     def save_playtests(self):
         if self.readonly or not self.folder:

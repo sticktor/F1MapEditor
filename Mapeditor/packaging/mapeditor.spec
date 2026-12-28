@@ -16,6 +16,8 @@ hidden = [
     "uuid", "zlib", "zipfile", "hashlib", "struct", "traceback", "html", "importlib",
     "dataclasses", "contextlib", "collections", "datetime", "argparse", "shutil", "subprocess",
     "csv", "tempfile", "unicodedata", "xml.etree.ElementTree",  # strecke/importe.py (Schritt F)
+    "mmap", "heapq",                                             # ego/kn5.py, strecke/ac_import.py (Issue #12)
+    "PIL.DdsImagePlugin", "PIL.JpegImagePlugin", "PIL.PngImagePlugin", "PIL.TgaImagePlugin", "PIL.BmpImagePlugin",
     "multiprocessing", "multiprocessing.connection", "multiprocessing.reduction", "multiprocessing.spawn",
     "multiprocessing.popen_spawn_win32", "concurrent.futures", "concurrent.futures.process", "concurrent.futures.thread",  # ego/parallel.py
 ]
@@ -44,7 +46,7 @@ a = Analysis(
                              os.path.join(SPECPATH, "..", "..", "RELEASE_NOTES.md")) if os.path.exists(p)), "mapeditor")],
     hiddenimports=hidden + ["mapeditor", "mapeditor.adapter", "mapeditor.window", "mapeditor.project",
                             # 3D-Ansicht: erst beim Öffnen importiert, PyInstaller sieht das nicht von selbst
-                            "mapeditor.ansicht3d", "mapeditor.ansicht3d_ui",
+                            "mapeditor.ansicht3d", "mapeditor.ansicht3d_ui", "mapeditor.warten",
                             "mapeditor.aktualisierung", "mapeditor.aktualisierung_ui", "ssl", "urllib.request", "PySide6.QtQml", "PySide6.QtQuick",
                             "PySide6.QtQuickWidgets", "PySide6.QtQuick3D", "PySide6.QtOpenGL"],
     hookspath=[],

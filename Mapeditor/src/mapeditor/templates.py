@@ -13,8 +13,9 @@ from PySide6.QtWidgets import (
 )
 
 from .i18n import N_, tr
+from .ux import zahl
 from . import traeger
-from .traeger_ui import BaseChoice
+from .traeger_ui import KEEP_LABEL, KEEP_TIP, BaseChoice
 
 BASE_LABEL = N_("Base package")
 
@@ -48,7 +49,24 @@ KINDS = (
     ("tum", N_("TUM race track (CSV file)"), N_("TUM CSV (*.csv);;All files (*)")),
     ("gpx", N_("GPS track (GPX, circuit)"), N_("GPX (*.gpx);;All files (*)")),
     ("spiel", N_("Game track from F1 25 (read-only)"), N_("ERP or mod package (*.erp *.zip);;All files (*)")),
+    ("ac", N_("Assetto Corsa track (folder or archive)"),
+     N_("Assetto Corsa track (*.zip *.7z *.rar *.kn5 *.ai);;All files (*)")),
 )
+#: Beschriftung der Übernahme je Quelle: Spielstrecke, Assetto Corsa (Issue #12)
+TAKE_TEXTS = {
+    "spiel": (N_("Import pit lane, DRS and Straight Mode zones and starting grid"),
+              N_("Import scenery (trees, buildings, tents … as environment objects)"),
+              N_("Only models from the environment catalogue, without flags and without objects on the new track. Terrain, "
+                 "textures and lighting of the original are not imported."),
+              N_("The ground around the track follows the original terrain of the game track (read only from your F1 25; the "
+                 "project only stores a grid of heights). Edit it later with the Terrain brush.")),
+    "ac": (N_("Import pit lane, DRS zones, sectors and starting grid"),
+           N_("Import scenery (buildings and objects as own models, trees as trees of F1 25)"),
+           N_("Objects with their textures become own models of the project (folder modelle), in tiles of up to 45,000 "
+              "triangles. Kerbs, barriers and pit buildings are left out: the build sets its own."),
+           N_("The ground around the track follows the terrain of the model; the project only stores a grid of heights. "
+              "Edit it later with the Terrain brush.")),
+}
 
 
 def guess_code(path):
@@ -64,11 +82,14 @@ class TemplateDialog(QDialog):
     ``adapter.spielstrecken``); sie läuft erst, wenn die Quelle „Spielstrecke“ gewählt wird. ``values()`` liefert die
     Eingaben für den Adapter."""
 
-    def __init__(self, parent=None, game_tracks=None, toolkit=None, base=None, bevorzugt_spiel=False):
+    def __init__(self, parent=None, game_tracks=None, toolkit=None, base=None, bevorzugt_spiel=False, ac_layouts=None):
         super().__init__(parent)
         self.setWindowTitle(tr("New from template"))
         self.setMinimumWidth(600)
         self._game_tracks_source = game_tracks
+        #: Funktion ``pfad -> {"pfad", "layouts"}`` (``adapter.ac_layouts``); liest den Ordner bzw. entpackt das Archiv
+        self._ac_source = ac_layouts
+        self._ac_path = self._ac_error = self._ac_folder = None
         self._game_tracks = None
         self.game_tracks_error = None
         layout = QVBoxLayout(self)
@@ -93,9 +114,16 @@ class TemplateDialog(QDialog):
         self.path.setAccessibleName(tr("Path of the template file"))
         self.browse_button = QPushButton(tr("Browse …"))
         row.addWidget(self.path, 1)
+        self.folder_button = QPushButton(tr("Folder …"))
+        self.folder_button.setToolTip(tr("Track folder of Assetto Corsa (content/tracks/<name>) or an unpacked download"))
+        row.addWidget(self.folder_button)
         row.addWidget(self.browse_button)
         self.path_label = QLabel(tr("File"))
         form.addRow(self.path_label, row)
+        self.layout_choice = QComboBox()
+        self.layout_choice.setAccessibleName(tr("Layout"))
+        self.layout_label = QLabel(tr("Layout"))
+        form.addRow(self.layout_label, self.layout_choice)
         self.code = QLineEdit()
         self.code.setAccessibleName(tr("Track code of the game track"))
         self.code.setPlaceholderText(tr("e.g. monza, silverstone, spa_francorchamps"))
@@ -110,6 +138,18 @@ class TemplateDialog(QDialog):
                                    "approximation (6 m) evens out gaps."))
         self.spacing_label = QLabel(tr("Point spacing"))
         form.addRow(self.spacing_label, self.spacing)
+        # Assetto Corsa: viele freie Strecken (Kart, Bergstraßen) sind für Formel-1-Autos zu schmal
+        self.size = QDoubleSpinBox()
+        self.size.setRange(50, 300)
+        self.size.setSingleStep(5)
+        self.size.setDecimals(0)
+        self.size.setValue(100)
+        self.size.setSuffix(" %")
+        self.size.setAccessibleName(tr("Size"))
+        self.size.setToolTip(tr("Enlarges road, widths, heights, terrain and scenery together. Formula 1 tracks are at least 12 m "
+                                "wide; a kart track 9 m wide needs about 135 %."))
+        self.size_label = QLabel(tr("Size"))
+        form.addRow(self.size_label, self.size)
         # Übernahme aus der Spielstrecke (Ausbaustufen 4–6, docs/mapeditor/spielstrecken_laden.md)
         self.take_logic = QCheckBox(tr("Import pit lane, DRS and Straight Mode zones and starting grid"))
         self.take_logic.setChecked(True)
@@ -137,6 +177,12 @@ class TemplateDialog(QDialog):
         self.base.changed.connect(self._base_chosen)
         _fit_to_text(self)
         form.addRow(tr(BASE_LABEL), self.base)
+        # Grundpaket = dieselbe Spielstrecke: Der Bau behält das Original und ersetzt nur Änderungen (docs/original_1zu1.md)
+        self.keep = QCheckBox(tr(KEEP_LABEL))
+        self.keep.setChecked(True)
+        self.keep.setToolTip(tr(KEEP_TIP))
+        self.keep.toggled.connect(self._kind_changed)
+        form.addRow("", self.keep)
         layout.addLayout(form)
         self.hint = QLabel()
         self.hint.setWordWrap(True)
@@ -150,6 +196,9 @@ class TemplateDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
         self.browse_button.clicked.connect(self.browse)
+        self.folder_button.clicked.connect(self.browse_folder)
+        self.layout_choice.currentIndexChanged.connect(self._kind_changed)
+        self.path.editingFinished.connect(self._read_ac_layouts)
         self.kind.currentIndexChanged.connect(self._kind_changed)
         self.track.currentIndexChanged.connect(self._kind_changed)
         self.path.textChanged.connect(self._path_changed)
@@ -180,9 +229,7 @@ class TemplateDialog(QDialog):
         self.track.blockSignals(True)
         self.track.clear()
         for entry in self._game_tracks:
-            name = entry["name"] + (" · " + tr("with bridge") if entry.get("bruecke") else
-                                     " · " + tr("layout only") if entry.get("code") in traeger.UNSUITABLE_GAME_CARRIERS
-                                     else "")
+            name = entry["name"] + (" · " + tr("with bridge") if entry.get("bruecke") else "")
             self.track.addItem(name, entry)
         self.track.addItem(tr("Other file (mod ERP or mod package) …"), None)
         self.track.blockSignals(False)
@@ -199,19 +246,19 @@ class TemplateDialog(QDialog):
         self._hilfe.show()
 
     def _match_base(self, entry):
-        """Grundpaket = die gewählte Spielstrecke, wenn sie als Grundpaket wählbar ist (Name für die Infozeile).
-        Monaco ist es nicht: dann das im Spiel erprobte Ersatz-Grundpaket (``traeger.ERSATZ_GRUNDPAKET``)."""
+        """Grundpaket = die gewählte Spielstrecke, wenn sie als Grundpaket wählbar ist (Name für die Infozeile). Monaco steht nur
+        zur Wahl, solange Monaco selbst gewählt ist; geht das nicht, das erprobte Ersatz-Grundpaket (``ERSATZ_GRUNDPAKET``)."""
+        self.base.set_own_track((entry or {}).get("code"))
         if self._base_touched or not entry or not entry.get("code"):
             return
-        ersatz = traeger.ERSATZ_GRUNDPAKET.get(entry["code"])
-        if ersatz and self.base.can_choose(traeger.game_key(ersatz)):
-            self.base.set_key(traeger.game_key(ersatz))
-            self._base_from_track = None
-            return
         key = traeger.game_key(entry["code"])
+        ersatz = traeger.game_key(traeger.ERSATZ_GRUNDPAKET.get(entry["code"], ""))
         if self.base.can_choose(key):
             self.base.set_key(key)
-            self._base_from_track = traeger.GAME_CARRIERS.get(entry["code"], entry.get("name"))
+            self._base_from_track = traeger.track_name(entry["code"])
+        elif self.base.can_choose(ersatz):
+            self.base.set_key(ersatz)
+            self._base_from_track = None
 
     def selected_game_track(self):
         """Gewählter Eintrag der Spielstreckenliste oder None („Andere Datei“ bzw. andere Quelle)."""
@@ -219,25 +266,66 @@ class TemplateDialog(QDialog):
             return None
         return self.track.currentData()
 
+    def can_keep(self):
+        """Ist das gewählte Grundpaket die gewählte Spielstrecke selbst?"""
+        entry = self.selected_game_track()
+        return bool(entry and entry.get("code")) and self.base.key() == traeger.game_key(entry["code"])
+
+    def keeps_original(self):
+        return self.can_keep() and self.keep.isChecked()
+
     def _kind_changed(self):
         kind = self.kind.currentData()
         spiel = kind == "spiel"
         if spiel:
             self._load_game_tracks()
+        ac = kind == "ac"
         entry = self.selected_game_track()
         own_file = not spiel or entry is None
-        for widget in (self.track, self.track_label, self.take_logic, self.take_sides, self.take_scenery,
-                       self.take_terrain):
+        if spiel:
+            self._match_base(entry)
+        self.keep.setVisible(self.can_keep())
+        nur_selbst = traeger.self_only(self.base.key())          # Monaco: ohne Original gibt es dort nichts zu bauen
+        self.keep.setEnabled(not nur_selbst)
+        if nur_selbst:
+            self.keep.setChecked(True)
+        keep = self.keeps_original()                 # dann kommt alles aus dem Grundpaket, es gibt nichts zu übernehmen
+        self.base.set_kept(keep)
+        for widget in (self.track, self.track_label):
             widget.setVisible(spiel)
+        for widget in (self.take_logic, self.take_sides, self.take_scenery, self.take_terrain):
+            widget.setVisible((spiel or ac) and not keep)
+        self.fit.setVisible(not keep)
+        if spiel or ac:
+            logic, scenery, scenery_tip, terrain_tip = TAKE_TEXTS[kind]
+            self.take_logic.setText(tr(logic))
+            self.take_scenery.setText(tr(scenery))
+            self.take_scenery.setToolTip(tr(scenery_tip))
+            self.take_terrain.setToolTip(tr(terrain_tip))
+        for widget in (self.folder_button, self.layout_choice, self.layout_label, self.size, self.size_label):
+            widget.setVisible(ac)
+        self.path_label.setText(tr("Track") if ac else tr("File"))
         for widget in (self.path, self.path_label, self.browse_button):
             widget.setVisible(own_file)
         for widget in (self.code, self.code_label):
             widget.setVisible(spiel and entry is None)
-        self.spacing.setVisible(kind != "gpx")
-        self.spacing_label.setVisible(kind != "gpx")
-        if spiel:
-            self._match_base(entry)
-        if kind == "spiel":
+        self.spacing.setVisible(kind != "gpx" and not keep)
+        self.spacing_label.setVisible(kind != "gpx" and not keep)
+        if keep:
+            track = traeger.base_label(self.base.key())
+            texte = [tr("Base package: {track} itself. Everything you don't change stays exactly as in the game: terrain, buildings, "
+                        "trees, crowds, lighting, race logic and AI.", track=track)]
+            if nur_selbst:
+                texte.append(tr("The build replaces only what you change. {track} always keeps its original: it has no free area for a "
+                                "completely rebuilt track.", track=track))
+            else:
+                texte.append(tr("The build replaces only what you change. You can also move the start/finish line, change the pit lane or "
+                                "reverse the driving direction: buildings, crowds and terrain stay."))
+            inhalt = "<br>".join(html.escape(t) for t in texte)
+            if nur_selbst:
+                inhalt += ' <a href="hilfe:monaco">%s</a>' % html.escape(tr("Learn more"))
+            self.hint.setText(inhalt)
+        elif kind == "spiel":
             texte = [tr("Imports centre line, heights, banking and widths, optionally also pit lane, zones, starting grid, side "
                         "areas and scenery. If the track does not fit into the game world, it is rotated first.")]
             if self._base_from_track and self.base.key() == traeger.game_key((entry or {}).get("code", "")):
@@ -248,9 +336,8 @@ class TemplateDialog(QDialog):
                                 "embankments). The check makes sure it lies high enough above the lower part."))
             monaco = entry is not None and entry.get("code") in traeger.UNSUITABLE_GAME_CARRIERS
             if monaco:                          # Verlauf ja, Welt nein: sagen warum und wohin gebaut wird
-                texte.append(tr("Monaco's own world can't be the base package (no free area: the town climbs the "
-                                "slope right up to the barriers). The layout is built into {base}; a flat world "
-                                "such as Silverstone suits it best (tested in the game).",
+                texte.append(tr("Only the layout is taken over and built into {base}; a flat world such as Silverstone suits it best "
+                                "(tested in the game). To keep the town, choose Monaco itself as the base package.",
                                 base=traeger.base_label(self.base.key())))
             if entry is None:
                 texte.append(tr("Game folder "
@@ -262,6 +349,8 @@ class TemplateDialog(QDialog):
             if monaco:
                 inhalt += ' <a href="hilfe:monaco">%s</a>' % html.escape(tr("Learn more"))
             self.hint.setText(inhalt)
+        elif ac:
+            self.hint.setText(self._ac_hint())
         else:
             self.hint.setText(html.escape({
                 "tum": tr(("TUM database (LGPL-3.0): centreline and widths, without heights. Axes: z = −y, right/left "
@@ -270,6 +359,66 @@ class TemplateDialog(QDialog):
             }[kind]))
         if hasattr(self, "_passen"):
             self._passen()                       # UX L19: neue Texte (Quelle, Grundpaket der Strecke) ganz zeigen
+
+    # ------------------------------------------------------------------ Assetto Corsa (Issue #12)
+    def _ac_hint(self):
+        """Was der Import liest, was beim gewählten Layout zu beachten ist, und der Hinweis auf die Rechte."""
+        texte = [tr("Reads the AI line and the model of a track for Assetto Corsa: layout, heights, real road edges, banking, "
+                    "kerbs, run-off, barriers, terrain and scenery. The files are only read.")]
+        entry = self.selected_ac_layout()
+        if self._ac_error:
+            texte.append(self._ac_error)
+        elif entry is not None and not entry.get("ki_linie"):
+            texte.append(tr("This layout has no AI line (ai/fast_lane.ai): the route is read from the road surface. Please "
+                            "check it afterwards."))
+        elif entry is not None and not entry.get("modelle"):
+            texte.append(tr("This layout has no model (.kn5): only the route, heights and widths of the AI line are imported."))
+        texte.append(tr("Tracks belong to their authors; please check whether the author allows converting the track."))
+        return "<br>".join(html.escape(t) for t in texte)
+
+    def selected_ac_layout(self):
+        """Gewähltes Layout (Eintrag aus ``adapter.ac_layouts``) oder None."""
+        return self.layout_choice.currentData() if self.kind.currentData() == "ac" else None
+
+    def _read_ac_layouts(self):
+        """Layouts zum eingegebenen Pfad einmal lesen; Archive werden dabei entpackt (Wartefenster im Editor)."""
+        path = self.path.text().strip()
+        if self.kind.currentData() != "ac" or not path or path == self._ac_path or self._ac_source is None:
+            return
+        self._ac_path, self._ac_error, self._ac_folder = path, None, None
+        layouts = []
+        try:
+            answer = self._ac_source(path)
+            layouts, self._ac_folder = answer["layouts"], answer["pfad"]
+        except (ValueError, OSError, RuntimeError) as error:
+            self._ac_error = str(error)
+            self._ac_path = None                                  # derselbe Pfad darf noch einmal versucht werden
+        self.layout_choice.blockSignals(True)
+        self.layout_choice.clear()
+        for entry in layouts:
+            text = entry["name"]
+            if entry.get("laenge_m"):
+                text += " · " + tr("{km} km", km=zahl(entry["laenge_m"] / 1000.0, 2))
+            if not entry.get("ki_linie"):
+                text += " · " + tr("no AI line")
+            self.layout_choice.addItem(text, entry)
+        self.layout_choice.blockSignals(False)
+        self.layout_choice.setEnabled(len(layouts) > 1)
+        self._kind_changed()
+
+    def browse_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose the track folder of Assetto Corsa"), self.path.text().strip())
+        if folder:
+            self.path.setText(folder)
+            self._read_ac_layouts()
+
+    def accept(self):
+        """Vor dem Import: Layouts lesen, falls der Pfad nur eingetippt wurde; ohne lesbare Strecke offen bleiben."""
+        if self.kind.currentData() == "ac" and self._ac_source is not None:
+            self._read_ac_layouts()
+            if self.path.text().strip() and self.selected_ac_layout() is None:
+                return
+        super().accept()
 
     def _path_changed(self, text):
         if self.kind.currentData() == "spiel" and text and not self.code.text().strip():
@@ -282,17 +431,26 @@ class TemplateDialog(QDialog):
             if self.kind.currentData() == "spiel":
                 self.code.clear()
             self.path.setText(filename)
+            self._read_ac_layouts()
 
     def values(self):
         entry = self.selected_game_track()
-        spiel = self.kind.currentData() == "spiel"
+        kind = self.kind.currentData()
+        keep = self.keeps_original()
+        teile = kind in ("spiel", "ac")
         path = entry["datei"] if entry else self.path.text().strip()
         code = entry["code"] if entry else (self.code.text().strip() or None)
-        return {"kind": self.kind.currentData(), "path": path, "code": code, "fit": self.fit.isChecked(),
-                "spacing": self.spacing.value() or None,
-                "rennlogik": spiel and self.take_logic.isChecked(), "seitenraum": spiel and self.take_sides.isChecked(),
-                "kulisse": spiel and self.take_scenery.isChecked(), "gelaende": spiel and self.take_terrain.isChecked(),
-                "grundpaket": self.base.key()}
+        ordner = None
+        if kind == "ac":
+            layout = self.selected_ac_layout() or {}
+            path, code, ordner = self._ac_folder or path, layout.get("layout"), layout.get("ordner")
+        return {"kind": kind, "path": path, "code": code, "ordner": ordner, "fit": self.fit.isChecked() and not keep,
+                "groesse": self.size.value() / 100.0 if kind == "ac" else 1.0,
+                "spacing": None if keep else self.spacing.value() or None,
+                "rennlogik": keep or teile and self.take_logic.isChecked(), "seitenraum": keep or teile and self.take_sides.isChecked(),
+                "kulisse": teile and self.take_scenery.isChecked() and not keep,
+                "gelaende": teile and self.take_terrain.isChecked() and not keep,
+                "original": keep, "grundpaket": self.base.key()}
 
 
 class SuggestionDialog(QDialog):

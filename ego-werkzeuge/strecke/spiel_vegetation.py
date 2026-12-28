@@ -21,7 +21,7 @@ import numpy as np
 from ego import grafik, pkg, trn
 
 #: Ebenen mit Billboard-Baumgruppen (Spielstrecken, Portimão-Mod 1.0.0/1.0.2)
-EBENEN = re.compile(r"-(speedtrees[-_]distant|trees_distant)\.layer$", re.I)
+EBENEN = re.compile(r"[-_](speedtrees[-_]distan(?:t|ce)|trees_distant)\.layer$", re.I)      # Losail „los_…“, Bahrain „…_distance“
 TOLERANZ_M = 1.5
 #: Toleranz gegen das grobe Außengelände (Suzuka: 99 % der Umland-Bäume liegen im Original innerhalb ±8,6 m)
 UMLAND_TOLERANZ_M = 10.0
@@ -218,3 +218,75 @@ def billboards_anpassen(archiv, toleranz_m: float = TOLERANZ_M, abstand_m: float
                   "%d Modelle" % (erg["entfernt"], erg["im_eigenen_boden"], erg["entfernt_umland"],
                                   erg["dreiecke"] - erg["im_eigenen_boden"], erg["modelle"]))
     return erg
+
+
+#: Freier Raum um eine Landmarke, größter Höhenunterschied des Bodens darunter und Eintauchtiefe (Originale: 0,0–0,6 m), Meter
+LANDMARKE_RAND_M, LANDMARKE_GEFAELLE_M, LANDMARKE_TIEFE_M = 5.0, 6.0, 0.3
+
+
+def landmarken_anpassen(archiv, code: str, im_feld, evgt_uids=(), boden: Optional[Boden] = None, gelaende_kennung: Optional[str] = None,
+                        protokoll: Optional[Callable[[str], None]] = None) -> Dict[str, object]:
+    """Animierte Landmarken des Grundpakets im Baufeld (Riesenrad in Silverstone, Bahrain, Suzuka und Zandvoort; 25.12.2026).
+
+    Sie stehen in Ebenen, die der Bau behalten muss (Intro-Flagge). Ist ringsum nur Gras, kommt die Landmarke auf den neuen Boden,
+    sonst entfällt sie; ebenso Teile, deren Unterbau der Bau entfernt hat (Zandvoort: sich drehende Turmspitze in 43 m Höhe).
+    Rückgabe {behalten: [(Name, neue Höhe)], entfernt: [Name]}."""
+    from . import spiel_welt
+    erg: Dict[str, list] = {"behalten": [], "entfernt": []}
+    idx = gelaende = None
+    for kurz, r in spiel_welt.layer_ressourcen(archiv, code).items():
+        if "animation" not in kurz:                          # animations, animations-objects, env-objects-animations
+            continue
+        paket = pkg.lesen(r.fragments[0].read())
+        treffer = [i for i in paket.instanzen() if spiel_welt.ist_landmarke(i) and i.position is not None and im_feld(i.position)
+                   and i.uniqueid not in evgt_uids]
+        if not treffer:
+            continue
+        if idx is None:
+            idx = grafik._als_index(archiv)
+            boden = boden or Boden.aus_archiv(archiv)
+            gelaende = Boden.netz(archiv, gelaende_kennung) if gelaende_kennung else None
+        weg = set()
+        for i in treffer:
+            name = str(i.modell).split("?")[0].rsplit("/", 1)[-1]
+            hoehe = None
+            res = next((x for x in archiv if x.resource_type == "GfxModelRes" and x.identifier.split("?")[0] == grafik.basis_kennung(str(i.modell))), None)
+            if res is not None:
+                m = grafik.GfxModell.aus_bytes(res.data())
+                breite = max(abs(v) for v in (m.aabb_min[0], m.aabb_max[0], m.aabb_min[2], m.aabb_max[2]))
+                hoehe = _standhoehe(boden, gelaende, i.position, breite) if m.aabb_min[1] < 5.0 else None
+            if hoehe is None:
+                weg.add(i.uniqueid)
+                erg["entfernt"].append(name)
+                continue
+            matrix = [float(v) for v in i.matrix]
+            matrix[13] = hoehe - float(m.aabb_min[1]) - LANDMARKE_TIEFE_M
+            pkg.instanz_matrix_setzen(paket, i, matrix)
+            erg["behalten"].append((name, round(matrix[13], 2)))
+        if weg:
+            spiel_welt.instanzen_filtern(paket, lambda i: i.uniqueid not in weg)
+        paket.pruefen()
+        r.set_fragment_data(0, pkg.schreiben(paket))
+    if protokoll and (erg["behalten"] or erg["entfernt"]):
+        protokoll("Landmarken des Grundpakets: %d auf den neuen Boden gestellt, %d entfernt (an der Strecke oder ohne Unterbau)" % (
+            len(erg["behalten"]), len(erg["entfernt"])))
+    return erg
+
+
+def _standhoehe(boden: Boden, gelaende: Optional[Boden], ort, breite: float) -> Optional[float]:
+    """Tiefster Boden unter einer Landmarke; None, wenn sie auf oder an der Strecke stünde, am Hang oder über dem Nichts."""
+    w = np.arange(24) / 24.0 * 2 * np.pi
+    radien = np.arange(0.0, breite + LANDMARKE_RAND_M + 0.1, 3.0)
+    p = np.array([(ort[0] + r * np.cos(x), ort[2] + r * np.sin(x)) for r in radien for x in w])
+    r = np.repeat(radien, len(w))
+    h, code = boden.abfragen(p)
+    if gelaende is not None:
+        luecke = np.flatnonzero(~np.isfinite(h))
+        if len(luecke):
+            h[luecke], code[luecke] = gelaende.abfragen(p[luecke])
+    if np.any((code.astype(str) != "") & ~np.isin(code.astype(str), BODEN_CODES)):
+        return None
+    unten = h[r <= 0.6 * breite]
+    if not np.isfinite(unten).all() or unten.max() - unten.min() > LANDMARKE_GEFAELLE_M:
+        return None
+    return float(unten.min())

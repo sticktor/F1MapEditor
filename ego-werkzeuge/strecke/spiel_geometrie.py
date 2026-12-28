@@ -92,7 +92,9 @@ BAUTEILE = ('mauer', 'gebaeude')
 GRUND = ('por_grass_infield_a_01.material', 'GRS+')
 
 #: Texturperioden der Vorlagen (Meter je UV-Einheit), aus dem Portimão-Original vermessen.
-PERIODE_FLAECHE = 32.0      # Asphalt, Boxengasse, Gras, Kies (u und v ≈ 32 m)
+PERIODE_FLAECHE = 32.0      # Asphalt, Boxengasse, Gras (u und v ≈ 32 m)
+PERIODE_KIES = (32.0, 32.0) # Kies quer und längs; auf Spielstrecken gemessen (``traegerprofil.texturmass``)
+PERIODE_GRAS = 32.0         # Gras und Grundfläche; kleiner bei Materialien ohne eigene Kachelung (``traegerprofil.KACHEL_GRAS_M``)
 PERIODE_RANDSTEIN = 3.4     # Rot/Weiß-Muster längs (u)
 RANDSTEIN_V = (0.535, 1.0)  # belegter V-Bereich des Randstein-Atlas (quer)
 PERIODE_WULST = 7.35        # Wulstrandstein: u längs 0,136 je Meter (Portimão-Original, 15 Stücke vermessen)
@@ -113,7 +115,8 @@ PROFIL = None
 
 #: Texturmaße, die ein Trägerprofil ersetzen darf (``Profil.uv``), mit den Portimão-Werten
 UV_STANDARD = {'PERIODE_RANDSTEIN': PERIODE_RANDSTEIN, 'RANDSTEIN_V': RANDSTEIN_V, 'PERIODE_WULST': PERIODE_WULST,
-               'WULST_V': WULST_V, 'PERIODE_LINIE': PERIODE_LINIE}
+               'WULST_V': WULST_V, 'PERIODE_LINIE': PERIODE_LINIE, 'PERIODE_KIES': PERIODE_KIES,
+               'PERIODE_GRAS': PERIODE_GRAS}
 
 
 def profil_setzen(profil):
@@ -520,6 +523,8 @@ def _welt_uv(vorlagen: dict, material: str, p: np.ndarray) -> np.ndarray:
     """Welt-UV (Strom 4.zw) je Vertex: konstant (Vorlagentexel, Standard) oder bei ``vorlagen['_welt_uv_loch']``
     echt projiziert ``((x − x0) / Kante, (z − z0) / Kante)`` über ``welt_uv_bereich`` (Loch ∪ Strecke), wie Portimãos Original
     (docs/welt_texturen.md, Abschnitt 2.1). Echt nur zusammen mit eigenen Weltkarten sinnvoll (sonst Geister)."""
+    if vorlagen.get('_weltbild') is not None:                     # Original behalten: Karten der Spielstrecke, auch gedreht
+        return vorlagen['_weltbild'].uv(p[:, (0, 2)])
     loch = vorlagen.get('_welt_uv_loch')
     if loch is None:
         return np.tile(vorlagen['uv_welt'][material], (len(p), 1))
@@ -573,6 +578,10 @@ def _asphalt_bereich(stationen, laenge, bereich):
     return (stationen >= von) | (stationen < bis)
 
 
+#: Roter Asphalt auf Grundpaketen mit nur einem Farbton: Anteile am Grundton (Portimão: 0,61/0,30/0,25 zu 0,71 und dunklerer Teer)
+ROT_JE_GRUNDTON = (0.75, 0.26, 0.20)
+
+
 def _rotes_asphaltmaterial(archiv, terrain):
     asphalt = _mat_index(terrain, KLASSEN['asphalt'][0])
     rot = _mat_index(terrain, KUNSTRASEN_MATERIAL)
@@ -585,10 +594,17 @@ def _rotes_asphaltmaterial(archiv, terrain):
         raise GeometrieFehler('The base package material for red asphalt uses a different shader')
     # The generated track does not use this Portimao slot unless it has artificial grass.
     # Preserve the original terrain table and all texture references of the selected asphalt.
+    material = g.Material.aus_bytes(quelle.data())
+    werte = {p.name: p.wert for p in material.parameter if p.art == 1}
     tint = dict(me_baseMapTint=(0.61, 0.30, 0.25),
                 me_roughTarmacTint=(0.50, 0.25, 0.21),
                 me_smoothTarmacTint=(0.46, 0.22, 0.18),
                 me_dustColour=(0.87, 0.54, 0.46))
+    if 'me_roughTarmacTint' not in werte:
+        # lt_ribbon (Bahrain, Imola, Madrid, Melbourne, Suzuka) hat nur den Grundton: Rot im selben Verhältnis zum Grundton des
+        # Asphalts, die Tönung des Teers eingerechnet (23.12.2026)
+        ton = sum(float(v) for v in werte.get('me_baseMapTint', (1.0, 1.0, 1.0))) / 3.0
+        tint = dict(me_baseMapTint=tuple(ton * f for f in ROT_JE_GRUNDTON))
     ziel.set_fragment_data(0, g.material_aendern(quelle.data(), konstanten=tint))
 
 
@@ -596,8 +612,9 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
     """TerrainNetz je Generatorklasse (Spielkoordinaten), Material und Attribute nach Vorlage."""
     tri, o, uvg = netz['dreiecke'], netz['oberflaeche'], netz['uv']
     k = {n: i for i, n in enumerate(netz['namen'])}
-    su = _strecken_uv(netz, pos)
+    su = netz.get('strecken_uv') or _strecken_uv(netz, pos)       # Teilnetz (original_gelaende): Werte der ganzen Runde
     s, quer, W, L = su['s'], su['quer'], su['breite'], su['laenge']
+    runde = su.get('fortschritt', s / L)                          # Rundenfortschritt je Vertex auf der TrackInfo-Karte
     boden = ~np.isin(o, [k[n] for n in BAUTEILE if n in k])
     nrm_boden = _verschweisste_normalen(pos, tri[boden])
     p_flaeche = _periode(L, PERIODE_FLAECHE)
@@ -632,7 +649,8 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
     fahrbahn = tri[(o == k['asphalt']) | (o == k['linie'])]
 
     def asphalt_zusatz(ids, welt):
-        return np.c_[uv0_asph[ids], s[ids] / L, 1.0 - uvg[ids, 0]]
+        quer_karte = 1.0 - uvg[ids, 0] if su.get('gespiegelt') is None else np.where(su['gespiegelt'][ids], uvg[ids, 0], 1.0 - uvg[ids, 0])
+        return np.c_[uv0_asph[ids], runde[ids], quer_karte]
 
     asphalt_rot = netz.get('asphalt_rot')
     if asphalt_rot is not None:
@@ -680,7 +698,7 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
     if 'kunstrasen' in k and np.any(o == k['kunstrasen']):
         uv0_k = np.c_[quer / KUNSTRASEN_UV_M, -s / KUNSTRASEN_UV_M]
         anfuegen('kunstrasen', tri[o == k['kunstrasen']], uv0_k,
-                 lambda ids, welt: np.c_[uv0_k[ids], s[ids] / L, np.full(len(ids), 0.5)], nrm_boden)
+                 lambda ids, welt: np.c_[uv0_k[ids], runde[ids], np.full(len(ids), 0.5)], nrm_boden)
     # Wulstrandsteine: u längs (7,35 m), v quer über das Profil im Atlasbereich des Originals; Zusatz wie Randstein
     if 'wulst' in k and np.any(o == k['wulst']):
         uv0_w = np.c_[s / PERIODE_WULST, WULST_V[0] + (WULST_V[1] - WULST_V[0]) * np.clip(uvg[:, 0], 0, 1)]
@@ -707,8 +725,8 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
             anfuegen('linie', lt[~start], uv0_rand, zus_linie, nrm_boden)
         info['linie']['startlinie_dreiecke'] = int(start.sum())
     # Gras: u längs, v quer (je 32 m); Kies: u quer, v längs
-    anfuegen('gras', tri[o == k['gras']], np.c_[s / p_flaeche, quer / PERIODE_FLAECHE], None, nrm_boden)
-    anfuegen('kies', tri[o == k['kies']], np.c_[quer / PERIODE_FLAECHE, s / p_flaeche], None, nrm_boden)
+    anfuegen('gras', tri[o == k['gras']], np.c_[s / _periode(L, PERIODE_GRAS), quer / PERIODE_GRAS], None, nrm_boden)
+    anfuegen('kies', tri[o == k['kies']], np.c_[quer / PERIODE_KIES[0], s / _periode(L, PERIODE_KIES[1])], None, nrm_boden)
     # Mauern: Beton, 4-m-Kachel; Normalen des Generators (harte Kanten zwischen den Flächen)
     sichtbar = ~np.asarray(netz.get('unsichtbar', np.zeros(len(o), bool)), bool)   # I8-15: Modellreihe statt Mauer
     anfuegen('mauer', tri[(o == k['mauer']) & sichtbar], uvg * netz['tl'] / PERIODE_MAUER, None, netz['normalen'])
@@ -718,6 +736,14 @@ def render_netze(netz: dict, pos: np.ndarray, t: g.Terrain, vorlagen: dict) -> T
                        periode_linie_m=p_linie, stationen_ohne_fahrbahnrand=su['stationen_ohne_rand'],
                        fahrbahnbreite_m=[float(np.nanmin(W)), float(np.nanmax(W))])
     return netze, info
+
+
+def _grundnetz(t: g.Terrain, vorlagen: dict, p: np.ndarray, dreiecke: np.ndarray) -> gt.TerrainNetz:
+    """Netz im Material der Grundfläche."""
+    welt, uv0 = _welt_uv(vorlagen, GRUND[0], p), p[:, (0, 2)] / PERIODE_GRAS
+    return gt.TerrainNetz(
+        _mat_index(t, GRUND[0]), p, dreiecke, uv0, farben=np.tile(vorlagen['farben'][GRUND[0]], (len(p), 1)).astype(np.float64),
+        uv_welt=welt, uv_zusatz=np.c_[uv0, welt], normale_w=np.zeros(len(p)))
 
 
 def vorschau_netze(vertices, normalen, uv, dreiecke, oberflaeche, namen, param: Optional[dict] = None) -> List[dict]:
@@ -758,20 +784,27 @@ def _abdeckung(T: np.ndarray, x0: float, z0: float, schritt: float, n: int) -> n
     i1 = np.clip(np.floor((xs.max(1) - x0) / schritt + 1e-9), -1, n).astype(np.int64)
     j0 = np.clip(np.ceil((zs.min(1) - z0) / schritt - 1e-9), 0, n).astype(np.int64)
     j1 = np.clip(np.floor((zs.max(1) - z0) / schritt + 1e-9), -1, n).astype(np.int64)
-    ni, nj = i1 - i0 + 1, j1 - j0 + 1
-    for di in range(int(max(ni.max(initial=0), 0))):
-        for dj in range(int(max(nj.max(initial=0), 0))):
-            m = np.flatnonzero((di < ni) & (dj < nj))
-            if not len(m):
-                continue
-            ii, jj = i0[m] + di, j0[m] + dj
-            px, pz = x0 + ii * schritt, z0 + jj * schritt
-            l1 = ((px - a[m, 0]) * (c[m, 2] - a[m, 2]) - (c[m, 0] - a[m, 0]) * (pz - a[m, 2])) / det[m]
-            l2 = ((b[m, 0] - a[m, 0]) * (pz - a[m, 2]) - (px - a[m, 0]) * (b[m, 2] - a[m, 2])) / det[m]
-            l0 = 1 - l1 - l2
-            innen = (l0 >= -1e-7) & (l1 >= -1e-7) & (l2 >= -1e-7)
-            y = l0 * a[m, 1] + l1 * b[m, 1] + l2 * c[m, 1]
-            np.maximum.at(h, (jj * (n + 1) + ii)[innen], y[innen])
+    ni, nj = np.maximum(i1 - i0 + 1, 0), np.maximum(j1 - j0 + 1, 0)
+
+    def setzen(m, ii, jj):
+        px, pz = x0 + ii * schritt, z0 + jj * schritt
+        l1 = ((px - a[m, 0]) * (c[m, 2] - a[m, 2]) - (c[m, 0] - a[m, 0]) * (pz - a[m, 2])) / det[m]
+        l2 = ((b[m, 0] - a[m, 0]) * (pz - a[m, 2]) - (px - a[m, 0]) * (b[m, 2] - a[m, 2])) / det[m]
+        l0 = 1 - l1 - l2
+        innen = (l0 >= -1e-7) & (l1 >= -1e-7) & (l2 >= -1e-7)
+        y = l0 * a[m, 1] + l1 * b[m, 1] + l2 * c[m, 1]
+        np.maximum.at(h, (jj * (n + 1) + ii)[innen], y[innen])
+    # kleine Dreiecke gemeinsam je Versatz, große (Anschlussgelände bis 3,8 km²) einzeln über ihr Rechteck
+    da = (ni > 0) & (nj > 0)
+    klein = np.flatnonzero(da & (np.maximum(ni, nj) <= 24))
+    for di in range(int(ni[klein].max(initial=0))):
+        for dj in range(int(nj[klein].max(initial=0))):
+            m = klein[(di < ni[klein]) & (dj < nj[klein])]
+            if len(m):
+                setzen(m, i0[m] + di, j0[m] + dj)
+    for k in np.flatnonzero(da & (np.maximum(ni, nj) > 24)):
+        jj, ii = np.meshgrid(np.arange(j0[k], j1[k] + 1), np.arange(i0[k], i1[k] + 1), indexing='ij')
+        setzen(np.full(ii.size, k), ii.ravel(), jj.ravel())
     return h.reshape(n + 1, n + 1)  # [j (z), i (x)]
 
 
@@ -871,7 +904,7 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
                         H[j, spalte] = q[d.argmin(), 1]; rand_treffer += 1
     if np.any(bedeckt[0, :] | bedeckt[-1, :] | bedeckt[:, 0] | bedeckt[:, -1]):
         raise GeometrieFehler('Track reaches the edge of the outer terrain hole')
-    umland_treffer = 0
+    umland_treffer = boeschung = 0
     umland = loch.get('umland')
     if umland is not None and len(umland):
         # Spielträger (1.12.2026): Wo Anschluss- oder erhaltenes Originalgelände über dem Feld liegt (Österreich: Hügel
@@ -886,6 +919,9 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
         fest |= u
         umland_treffer = int(u.sum())
     H[bedeckt] = hv[bedeckt] - abstand_unter_strecke
+    if umland_treffer:                          # Einschnitt oder Damm neben der Strecke statt einer Wand (25.12.2026)
+        from . import spiel_umland
+        boeschung = spiel_umland.boeschung(H, bedeckt, innen, zelle)
     fest |= bedeckt
     frei = ~fest
     H[frei] = np.mean(H[fest])
@@ -944,7 +980,7 @@ def grundflaeche(T_boden: np.ndarray, T_mauer_oben: np.ndarray, loch: dict, *, z
     neigung = _neigung_grad(pos, alle[~voll])
     return dict(positionen=pos, render=alle[~voll], physik=alle[~beruehrt], zelle=zelle, anzahl=n,
                 laplace_iterationen=iterationen, absenk_runden=absenk_runden,
-                rand_vertices_uebernommen=rand_treffer, umland_punkte=umland_treffer, proben=len(proben),
+                rand_vertices_uebernommen=rand_treffer, umland_punkte=umland_treffer, boeschung_punkte=boeschung, proben=len(proben),
                 min_abstand_unter_strecke=float(-verletzung.max() + mindestabstand),
                 dreiecke_gesamt=len(alle), dreiecke_voll_ueberdeckt=int(voll.sum()),
                 dreiecke_strecke_beruehrt=int(beruehrt.sum()), neigung_grad_max=neigung[0],
@@ -1349,17 +1385,24 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
     if grund is not None:
         gp = grund['positionen']
         ids, lokal = _teilnetz(grund['render'])
-        welt = _welt_uv(vorlagen, GRUND[0], gp[ids])
-        uv0 = gp[ids][:, (0, 2)] / PERIODE_FLAECHE
-        netze.append(gt.TerrainNetz(
-            _mat_index(t, GRUND[0]), gp[ids], lokal, uv0,
-            farben=np.tile(vorlagen['farben'][GRUND[0]], (len(ids), 1)).astype(np.float64),
-            uv_welt=welt, uv_zusatz=np.c_[uv0, welt], normale_w=np.zeros(len(ids))))
+        netze.append(_grundnetz(t, vorlagen, gp[ids], lokal))
         info['grundflaeche'] = dict(material=GRUND[0], dreiecke=int(len(lokal)), vertices=int(len(ids)))
     draussen = gelaende_ausserhalb(archiv)
     if draussen:
         bericht['gelaende_ausserhalb'] = dict(netze=len(draussen), dreiecke=int(sum(len(n.dreiecke) for n in draussen)))
         netze = list(netze) + draussen
+    ausgeschnitten = None
+    if PROFIL is not None and PROFIL.name != 'portimao' and AUSSEN:
+        from . import spiel_umland
+        neu = spiel_umland.Oberflaeche.bauen(loch, np.concatenate([T_boden, T_mauer_oben]),
+                                             grund['positionen'][grund['render']] if grund is not None else None,
+                                             zellen=grund['anzahl'] if grund is not None and grund_art == 'raster' else None)
+        ausgeschnitten = spiel_umland.ausschneiden(archiv, AUSSEN, neu)
+        if grund is not None:
+            sp, sd = spiel_umland.kanten_boeschen(spiel_umland.dreiecke_im_feld(archiv, AUSSEN, neu), neu)
+            ausgeschnitten['boeschung_dreiecke'] = int(len(sd))
+            if len(sd):
+                netze = list(netze) + [_grundnetz(t, vorlagen, sp, sd)]
     kontrolle = gt.terrain_erzeugen(archiv, TERRAIN, netze)
     zusatz = zusatzgelaende_kuerzen(archiv)
     # --- Physik
@@ -1479,6 +1522,9 @@ def geometrie_einsetzen(archiv: erp.ErpFile, netz_npz: str, **optionen) -> dict:
                                        verfahren=grund_art)
     bericht['aussen'] = dict(kennung=AUSSEN, geaendert=False,
                              grund='Strecke liegt vollständig im 2048-m-Loch; Grundfläche schließt an den Innenrand an')
+    if ausgeschnitten and (ausgeschnitten['entfernt'] or ausgeschnitten.get('boeschung_dreiecke')):
+        bericht['aussen'] = dict(kennung=AUSSEN, geaendert=True, **{k_: v_ for k_, v_ in ausgeschnitten.items() if k_ != 'kennung'},
+                                 grund='Teile über der neuen Strecke und ihrem Boden herausgenommen, offene Kanten mit Böschung (spiel_umland)')
     bericht['geaenderte_ressourcen'] = sorted(set(kontrolle['ressourcen']) | {physik_res.identifier})
     if zusatz:
         bericht['zusatzgelaende'] = zusatz

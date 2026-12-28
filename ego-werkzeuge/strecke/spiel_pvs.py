@@ -100,31 +100,50 @@ def korridor_auto(linien: Sequence[np.ndarray], zellen_max: int = ZELLEN_MAX) ->
         k -= KORRIDOR_SCHRITT_M
 
 
+def gelaende_sichtbar(mengen, eintraege):
+    """Sichtbarkeitsmengen mit allen Geländefeldern der Liste; Rückgabe: Mengen, Zahl der dazugekommenen Felder.
+
+    Das Spiel nennt Gelände nach dem Rasterfeld. Was auf der Spielstrecke von nirgends zu sehen war (Las Vegas: 47 Felder,
+    Baku: 390), wäre auf der neuen Strecke ein Loch im Boden (25.12.2026, ``docs/formate/pvs.md``)."""
+    ids = [i for g in pvs.gelaendefelder(eintraege).values() for i in g.values()]
+    maske = sum(1 << i for i in ids)
+    aus, dazu = [], 0
+    for m in mengen:
+        wert = int.from_bytes(m, "little")
+        if wert & maske:                                     # nur Teilströme, die Gelände überhaupt führen
+            dazu = max(dazu, bin(maske & ~wert).count("1"))
+            wert |= maske
+        aus.append(wert.to_bytes(len(m), "little"))
+    return aus, dazu
+
+
 def pvs_fuer_strecke(archiv, logik: Optional[dict] = None, code: str = "portimao", korridor_m: float = 60.0,
                      flaeche=None, gruppe_b: str = "behalten", alle_absolut: bool = False,
                      mischen: bool = True) -> Dict:
     """Ersetzt im Archiv (``erp.ErpFile``, wird verändert) das PVS durch Zellen über der neuen Strecke.
 
     Linien: TrackSpace aus ``logik`` (platzierte Generatorlogik in Weltkoordinaten) oder aus dem Archiv.
-    Sichtbarkeit: alle im Träger-PVS belegten Bits in allen Zellen und Teilströmen („alles sichtbar“).
+    Sichtbarkeit: alle im Träger-PVS belegten Bits in allen Zellen und Teilströmen („alles sichtbar“), dazu alle Geländefelder
+    (``gelaende_sichtbar``).
     ``PVSObjIDRes`` und die Hüllkugeln bleiben unverändert (passen weiter zu den Bits)."""
     linien = linien_aus_logik(logik) if logik else linien_aus_archiv(archiv, code)
     xyz = zellen_berechnen(linien, korridor_m, flaeche)
     if mischen:                       # Original ist ungeordnet; feste Saat → reproduzierbar
         xyz = xyz[np.random.default_rng(9).permutation(len(xyz))]
-    res = archiv.find_all(r"\.volumedata\.pvsbin$")
-    if len(res) != 1 or len(archiv.find_all(r"\.header\.pvsbin$")) != 1:
+    res, kopf = archiv.find_all(r"\.volumedata\.pvsbin$"), archiv.find_all(r"\.header\.pvsbin$")
+    if len(res) != 1 or len(kopf) != 1:
         raise ValueError("Archive needs exactly one PVS pair")
     alt_daten = res[0].fragments[0].read()
     alt = pvs.vis_lesen(alt_daten)
-    neu = pvs.zellen_neu_aufbauen(alt, [tuple(v) for v in xyz.tolist()], gruppe_b=gruppe_b,
+    mengen, dazu = gelaende_sichtbar(pvs.belegte_bits(alt), pvs.obj_lesen(kopf[0].fragments[0].read()))
+    neu = pvs.zellen_neu_aufbauen(alt, [tuple(v) for v in xyz.tolist()], gruppe_b=gruppe_b, mengen=mengen,
                                   alle_absolut=alle_absolut)
     daten = pvs.vis_schreiben(neu)
     res[0].set_fragment_data(0, daten)
     return {"zellen_a": len(xyz), "zellen_b": neu.feld(56), "zellen_c": neu.feld(60, "<H"),
             "x": [int(xyz[:, 0].min()), int(xyz[:, 0].max())], "z": [int(xyz[:, 1].min()), int(xyz[:, 1].max())],
             "hoehe_cm": [int(xyz[:, 2].min()), int(xyz[:, 2].max())],
-            "vis_bytes_alt": len(alt_daten), "vis_bytes_neu": len(daten), "linien": linien}
+            "vis_bytes_alt": len(alt_daten), "vis_bytes_neu": len(daten), "gelaendefelder_dazu": dazu, "linien": linien}
 
 
 def abdeckung(vis: pvs.PvsVis, linien: Sequence[np.ndarray], raster: int = RASTER_M) -> Dict:

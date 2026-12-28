@@ -114,7 +114,7 @@ def definition_aus_vorlage(schreiber):
             'mittellinie': {'art': 'kontrollpunkte', 'punkte': punkte, 'hoehen_glaettung_m': 0},
             'fahrbahn': {'uebergang_m': 0},
             'boxengasse': {'aktiv': False},
-            'logik': {'trackspace_schritt_m': 9, 'gate_schritt_m': main.laenge/nmain,
+            'logik': {'trackspace_schritt_m': 9, 'gate_schritt_m': main.laenge/nmain, 'gate_verteilung': 'gleichmaessig',
                       'volume_schritt_m': main.laenge/st.ts_listen[0]['volumes']},
             'spiel_entwurf': {
                 'hauptname': main.name,

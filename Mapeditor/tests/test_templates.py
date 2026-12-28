@@ -364,6 +364,7 @@ def test_journey_game_track_from_list_with_race_logic_sides_and_scenery(editor, 
         codes = [dialog.track.itemData(i)["code"] if dialog.track.itemData(i) else None for i in range(dialog.track.count())]
         assert "monza" in codes and codes[-1] is None and "suzuka" in codes
         dialog.track.setCurrentIndex(codes.index("suzuka"))
+        dialog.keep.setChecked(False)              # Kopie mit Kulisse; das Original behalten: Reise darunter
         assert "Brücke" in dialog.hint.text() and not dialog.path.isVisible()
         dialog.track.setCurrentIndex(codes.index("monza"))
         assert "eigenen Gebrauch" not in dialog.hint.text() and dialog.take_scenery.isChecked()   # T14 entfernt
@@ -385,6 +386,36 @@ def test_journey_game_track_from_list_with_race_logic_sides_and_scenery(editor, 
     assert "gedreht" in text and "Kulissenobjekte" in text and "DRS" in text
     settle(w)
     assert not [i for i in w.preview["issues"] if i.get("schwere") == "fehler"]
+
+
+def test_journey_game_track_keeps_the_original(editor, monkeypatch):
+    """Dieselbe Strecke als Grundpaket (Vorschlag des Editors): Das Original bleibt, eine Änderung nennt nur ihren Abschnitt."""
+    w = editor()
+
+    def handler(dialog):
+        dialog.kind.setCurrentIndex(2)
+        codes = [dialog.track.itemData(i)["code"] if dialog.track.itemData(i) else None for i in range(dialog.track.count())]
+        dialog.track.setCurrentIndex(codes.index("austria"))
+        assert dialog.base.key() == "spiel:austria" and dialog.keeps_original() and dialog.take_scenery.isHidden()
+        ok(dialog)
+    errors = drive(handler)
+    menu_action(w, "Neu aus Vorlage …").trigger()
+    assert not errors, errors
+    project = w.document.project
+    assert w.kept_original() == "austria" and not project.umgebung and project.manifest["bauen"]["grundpaket"] == "spiel:austria"
+    assert "Originalstrecke bleibt erhalten" in w.status_label.text() and "gedreht" not in w.status_label.text()
+    settle(w)
+    assert w.preview["original"]["unveraendert"] and not w.preview["issues"] and "liefert die Originalstrecke" in w.issue_summary.text()
+
+    def schieben(raw, meta):
+        punkte = raw["mittellinie"]["punkte"]
+        for k in range(12):
+            punkte[340 + k]["x"] += 8.0 * (1 - abs(k - 5.5) / 6.5)
+    w.document.edit("Kurve", schieben)
+    settle(w)
+    o = w.preview["original"]
+    assert o["behalten"] and len(o["verlauf"]) == 1 and o["verlauf"][0]["bis"] - o["verlauf"][0]["von"] < 200, o
+    assert "Neu gebaut: Strecke" in w.issue_summary.text()
 
 
 def test_journey_suggestion_is_reproducible_and_valid(editor, tmp_path):

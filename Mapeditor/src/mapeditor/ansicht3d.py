@@ -133,9 +133,14 @@ def fern_schwelle(stufen, stufe, wert) -> float:
     return min(masken_schwelle(wert), stufen[i] + (stufen[j] - stufen[i]) * (s - i))
 
 
+#: Rechenstand des Generators: hochzählen, wenn er aus derselben Definition andere Netze oder Linien macht (sonst zeigt die 3D-Ansicht
+#: nach einem Update die alte Fahrlinie von der Platte). 2: gleichmäßiger Bogen in schnellen Kurven (25.12.2026)
+NETZ_STAND = 2
+
+
 def netz_datei(schluessel: str) -> Path:
     """Ablage des Netzes eines Fahrlinienlaufs (je Definitionsstand, ``check_key``)."""
-    return cache_ordner() / ("netz_" + hashlib.sha1(str(schluessel).encode()).hexdigest()[:16] + ".npz")
+    return cache_ordner() / ("netz_" + hashlib.sha1(("%d|%s" % (NETZ_STAND, schluessel)).encode()).hexdigest()[:16] + ".npz")
 
 
 # ------------------------------------------------------------------ Laden
@@ -486,7 +491,7 @@ def boden(szene: Szene, gelaende: dict | None = None, raster_m: float = BODEN_RA
         if loch is not None:
             lx, lz, lk = (float(w) for w in loch)
             rand = np.minimum.reduce([pts[:, 0] - lx, lx + lk - pts[:, 0], pts[:, 1] - lz, lz + lk - pts[:, 1]])
-        w = hoehenkarte.gewicht(d, rand)
+        w = hoehenkarte.gewicht(d, rand, karte.naehe)
         ok = np.isfinite(soll)
         h[ok] += w[ok] * (soll[ok] - h[ok])
     if loch is not None and lochrand is not None and len(lochrand):
@@ -594,6 +599,55 @@ def netz_laden(pfad) -> dict:
             "uv": d["uv"].astype(np.float32) if "uv" in d.files else None,
             "farbe": d["farbe"].astype(np.float32) if "farbe" in d.files else None,
             "idx": d["idx"].astype(np.uint32)}
+
+
+# ------------------------------------------------------------------ Original der Spielstrecke (docs/original_1zu1.md)
+#: Farben der Flächen und Gegenstände des Originals (sRGB); die Netze kommen aus ``strecke.original_ansicht.bereitstellen_3d``
+ORIGINAL_FARBEN = {"gras": "#5c7a3c", "wasser": "#3a6d92", "kies": "#b5a079", "fest": "#6e7278", "strecke": "#4b4f55",
+                   "randstein": "#b0463a", "haus": "#b2b4ba", "barriere": "#c4c8ce", "sonst": "#9a9ea6", "baum": "#4a7038",
+                   "stamm": "#5c4834", "umland": "#5f7a45", "umland_wasser": "#3a6d92"}
+
+
+def original_netze(pfad, versatz=(0.0, 0.0, 0.0)) -> tuple:
+    """({Art: Netz}, ``Bodenhoehe``) der Spielstrecke in Projektkoordinaten (Spiel − ``versatz``): Gelände mit weichen, Gegenstände
+    mit harten Kanten."""
+    v = np.asarray(versatz, np.float32)
+    netze = {}
+    with np.load(pfad, allow_pickle=False) as d:
+        for name in d.files:
+            if name.startswith("g_tri_") and len(d[name]):
+                pos, tri = d["g_pos_" + name[6:]].astype(np.float32) - v, d[name].astype(np.int64)
+                n = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+                n[n[:, 1] < 0] *= -1.0
+                nor = np.stack([np.bincount(tri.ravel(), np.repeat(n[:, k], 3), len(pos)) for k in range(3)], axis=1)
+                nor /= np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
+                netze[name[6:]] = {"pos": pos, "nor": nor.astype(np.float32), "uv": None, "farbe": None, "idx": tri.ravel().astype(np.uint32)}
+            elif name.startswith("o_") and len(d[name]):
+                T = d[name].astype(np.float32) - v
+                n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+                n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+                netze[name[2:]] = {"pos": T.reshape(-1, 3), "nor": np.repeat(n, 3, axis=0).astype(np.float32), "uv": None, "farbe": None,
+                                   "idx": np.arange(3 * len(T), dtype=np.uint32)}
+        H, (x0, z0, r) = d["hoehe"].astype(float) - float(v[1]), d["hoehe_ort"]
+    nz, nx = H.shape
+    X, Z = np.meshgrid(x0 - v[0] + r * np.arange(nx), z0 - v[2] + r * np.arange(nz))
+    return netze, Bodenhoehe({"pos": np.column_stack([X.ravel(), H.ravel(), Z.ravel()])}, float(r))
+
+
+def im_abschnitt(netz: dict | None, vierecke) -> dict | None:
+    """Nur die Dreiecke, deren Schwerpunkt in einem der Vierecke (n, 4, 2) der Draufsicht liegt; None ohne solche."""
+    q = np.asarray(vierecke, float).reshape(-1, 4, 2)
+    if netz is None or not len(q):
+        return None
+    tri = netz["idx"].reshape(-1, 3)
+    c = netz["pos"][tri].mean(axis=1)[:, (0, 2)].astype(float)
+    nah = np.flatnonzero(np.all((c >= q.min((0, 1))) & (c <= q.max((0, 1))), axis=1))
+    drin = np.zeros(len(tri), bool)
+    for v in q:
+        p = c[nah]
+        lage = np.stack([(b[0] - a[0]) * (p[:, 1] - a[1]) - (b[1] - a[1]) * (p[:, 0] - a[0]) for a, b in zip(v, np.roll(v, -1, axis=0))])
+        drin[nah[np.all(lage >= -1e-6, axis=0) | np.all(lage <= 1e-6, axis=0)]] = True
+    return dict(netz, idx=tri[drin].ravel()) if drin.any() else None
 
 
 def _stand(pfad) -> list:
@@ -722,7 +776,7 @@ def objekt_netze(objekte, index, hoehe, eigene=frozenset(), ausgelassen=frozense
         lo = np.asarray(e.get("aabb_min") or [-1.5, 0, -1.5], float)
         hi = np.asarray(e.get("aabb_max") or [1.5, 3, 1.5], float)
         k = float(o.get("skala", 1.0))
-        y = float(hoehe(o["x"], o["z"])) + float(o.get("hoehe_m", 0.0))
+        y = umgebung.objekt_hoehe(o, hoehe)
         rgb = KATEGORIE_RGB.get(kat, (0.55, 0.6, 0.66))
         if kat in PFLANZEN:
             rad = max(float(max(hi[0] - lo[0], hi[2] - lo[2])) / 2.0, 0.8) * k
@@ -768,7 +822,7 @@ def instanz_xml(objekte, hoehe) -> str:
     zeilen = ['<?xml version="1.0" encoding="UTF-8" ?>', "<InstanceTable>"]
     for o in objekte:
         k = float(o.get("skala", 1.0))
-        y = float(hoehe(o["x"], o["z"])) + float(o.get("hoehe_m", 0.0)) if hoehe is not None else float(o.get("hoehe_m", 0.0))
+        y = umgebung.objekt_hoehe(o, hoehe)
         zeilen.append('  <Instance position="%.3f %.3f %.3f" scale="%.4f %.4f %.4f" eulerRotation="0 %.3f 0"/>'
                       % (float(o["x"]), y, float(o["z"]), k, k, k, float(o.get("drehung_grad", 0.0))))
     zeilen.append("</InstanceTable>")

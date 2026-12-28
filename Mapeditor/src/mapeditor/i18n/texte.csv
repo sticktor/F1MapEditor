@@ -6,6 +6,7 @@ Base package not found: {pfad};Grundpaket nicht gefunden: {pfad};기본 패키�
 Build name already exists. Suggestion: {name}_neu;Bauname bereits vorhanden. Vorschlag: {name}_neu;빌드 이름이 이미 있습니다. 제안: {name}_neu;adapter.py
 Build name: 1–80 letters/digits, hyphen or underscore.;Bauname: 1–80 Buchstaben/Ziffern, Bindestrich oder Unterstrich.;빌드 이름: 글자/숫자, 하이픈 또는 밑줄 1–80자.;adapter.py
 Cancel timeout: process tree killed;Abbruch-Zeitlimit: Prozessbaum hart beendet;취소 시간 초과: 프로세스 트리를 강제 종료했습니다;adapter.py
+Cancelled.;Abgebrochen.;취소되었습니다.;adapter.py
 "Code of the Portimão mod (base package); a transfer replaces Portimão";"Code des Portimão-Mods (Grundpaket); eine Übertragung ersetzt Portimão";포르티망 모드(기본 패키지)의 코드. 전송하면 포르티망을 대체합니다;adapter.py
 "Code of the Sepang mod; a transfer replaces Sepang";"Code des Sepang-Mods; eine Übertragung ersetzt Sepang";세팡 모드의 코드. 전송하면 세팡을 대체합니다;adapter.py
 Event after the end of the build;Ereignis nach dem Bauende;빌드가 끝난 뒤의 이벤트;adapter.py
@@ -112,6 +113,7 @@ Left panel with layers and object list;Linke Leiste mit Ebenen und Objektliste;�
 Map layers;Kartenebenen;지도 레이어;ansicht.py
 Names of the DRS/Straight Mode zones and of the pit lane;Namen der DRS-/Straight-Mode-Zonen und der Boxengasse;DRS/스트레이트 모드 존과 피트 레인의 이름;ansicht.py
 Open last project on start;Letztes Projekt beim Start öffnen;시작할 때 마지막 프로젝트 열기;ansicht.py
+Original track;Originalstrecke;원본 트랙;ansicht.py
 Pit lane (orange), pit boxes, starting grid and sector boundaries from the racing-line run;Boxengasse (orange), Boxen, Startaufstellung und Sektorgrenzen aus dem Fahrlinienlauf;피트 레인(주황), 피트 박스, 스타팅 그리드, 섹터 경계 (레이싱 라인 계산 결과);ansicht.py
 Pit · grid slots · sectors;Box · Startplätze · Sektoren;피트 · 그리드 · 섹터;ansicht.py
 Play area ±1024 m;Spielbereich ±1024 m;플레이 영역 ±1024 m;ansicht.py
@@ -132,6 +134,7 @@ Start screen for an empty project;Startbildschirm bei leerem Projekt;빈 프로�
 State and usage hint at the top of the map;Zustand und Bedienhinweis oben in der Karte;지도 위쪽의 상태와 조작 안내;ansicht.py
 State, checksum and tool at the bottom;Zustand, Prüfsumme und Werkzeug unten;아래쪽의 상태, 체크섬, 도구;ansicht.py
 Status bar;Statuszeile;상태 표시줄;ansicht.py
+Surfaces, buildings, stands, barriers and trees of the game track in the base package, as long as the build keeps the original;Flächen, Gebäude, Tribünen, Barrieren und Bäume der Spielstrecke im Grundpaket, solange der Bau das Original behält;빌드가 원본을 유지하는 동안 기본 패키지에 있는 게임 트랙의 노면, 건물, 관중석, 방벽, 나무;ansicht.py
 "T1 … as in the game; click a number to show the corner";"T1 … wie im Spiel; Klick auf eine Nummer zeigt die Kurve";게임과 같은 T1 …. 번호를 클릭하면 그 코너를 보여 줍니다;ansicht.py
 Tabs;Reiter;탭;ansicht.py
 Tabs below the map;Reiter unter der Karte;지도 아래 탭;ansicht.py
@@ -170,6 +173,7 @@ Layers;Ebenen;레이어;ansicht3d_ui.py
 Left drag: orbit · right drag + W A S D: fly · middle drag: pan · wheel: zoom · double-click: fly there · Home: whole track · F: focus · Tab: edit;Links ziehen: kreisen · rechts ziehen + W A S D: fliegen · Mitte ziehen: verschieben · Rad: zoomen · Doppelklick: hinfliegen · Pos1: ganze Strecke · F: Auswahl · Tab: bearbeiten;왼쪽 끌기: 회전 · 오른쪽 끌기 + W A S D: 비행 · 가운데 끌기: 화면 이동 · 휠: 확대/축소 · 두 번 클릭: 그곳으로 이동 · Home: 트랙 전체 · F: 선택 항목 · Tab: 편집;ansicht3d_ui.py
 Loading real models …;Echte Modelle werden geladen …;실제 모델 불러오는 중 …;ansicht3d_ui.py
 Loading the model catalogue for the real models …;Modellkatalog für die echten Modelle wird geladen …;실제 모델용 모델 카탈로그를 불러오는 중 …;ansicht3d_ui.py
+Loading the original track …;Originalstrecke wird geladen …;원본 트랙을 불러오는 중 …;ansicht3d_ui.py
 Loading {anzahl} game models …;Lade {anzahl} Spielmodelle …;게임 모델 {anzahl}개 불러오는 중 …;ansicht3d_ui.py
 Mountains;Berge;산;ansicht3d_ui.py
 Name of the view;Name der Ansicht;보기 이름;ansicht3d_ui.py
@@ -200,8 +204,10 @@ Shows the track as in the game: real surfaces (asphalt or the chosen track surfa
 Space: play / pause · slider: position on the lap · drag with the mouse to move freely;Leertaste: abspielen / anhalten · Regler: Stelle auf der Runde · mit der Maus ziehen: frei bewegen;스페이스: 재생 / 일시 정지 · 슬라이더: 랩 위치 · 마우스로 끌면 자유롭게 이동;ansicht3d_ui.py
 Station {s} m · {kmh} km/h · lap time {zeit} of {runde};Station {s} m · {kmh} km/h · Rundenzeit {zeit} von {runde};위치 {s} m · {kmh} km/h · 랩 타임 {zeit} / {runde};ansicht3d_ui.py
 Sun;Sonne;태양;ansicht3d_ui.py
+Terrain, buildings, barriers and trees from the game (the first time about 10 seconds).;Gelände, Gebäude, Barrieren und Bäume aus dem Spiel (beim ersten Mal etwa 10 Sekunden).;게임의 지형, 건물, 방벽, 나무 (처음에는 약 10초).;ansicht3d_ui.py
 Textures, outer terrain and pit buildings from the base package (the first time about 15 seconds).;Texturen, Außengelände und Boxengebäude aus dem Grundpaket (beim ersten Mal etwa 15 Sekunden).;기본 패키지의 텍스처, 외곽 지형, 피트 건물(처음에는 약 15초).;ansicht3d_ui.py
 The 3D view shows the track as soon as its mesh is ready. This takes up to a minute the first time, later the last state appears right away.;Die 3D-Ansicht zeigt die Strecke, sobald ihr Netz fertig ist. Beim ersten Mal dauert das bis zu einer Minute, danach erscheint der letzte Stand sofort.;트랙 메시가 준비되면 3D 보기에 트랙이 표시됩니다. 처음에는 최대 1분이 걸리고, 이후에는 마지막 상태가 바로 나타납니다.;ansicht3d_ui.py
+The original track can't be shown in 3D: {error};Die Originalstrecke kann nicht in 3D gezeigt werden: {error};원본 트랙을 3D로 표시할 수 없습니다: {error};ansicht3d_ui.py
 Time of day (sun position);Tageszeit (Sonnenstand);시간대(태양 위치);ansicht3d_ui.py
 Track area;Streckenbereich;트랙 영역;ansicht3d_ui.py
 Trees and plants;Bäume und Pflanzen;나무와 식물;ansicht3d_ui.py
@@ -426,6 +432,7 @@ Small preview;Kleine Vorschau;작은 미리보기;aussehen_ui.py
 Stock crowd for each grandstand;Zuschauer der Spielstrecke je Tribüne;관중석마다 게임 관중;aussehen_ui.py
 surface: {wert};Fahrbahn: {wert};노면: {wert};aussehen_ui.py
 Test track;Teststrecke;테스트 트랙;aussehen_ui.py
+The base package {track} always keeps its own tyre marks. The track surface can be changed.;Das Grundpaket {track} behält immer seine eigenen Reifenspuren. Die Fahrbahnoberfläche lässt sich ändern.;기본 패키지 {track}은(는) 항상 자체 타이어 마크를 유지합니다. 트랙 표면은 바꿀 수 있습니다.;aussehen_ui.py
 Track name;Streckenname;트랙 이름;aussehen_ui.py
 Track surface;Fahrbahnoberfläche;트랙 표면;aussehen_ui.py
 Tyre marks;Reifenspuren;타이어 마크;aussehen_ui.py
@@ -637,6 +644,7 @@ Not everything deleted;Nicht alles gelöscht;모두 삭제되지는 않았습니
 Not extracted yet: the build extracts it from your game first (about a minute, once).;Noch nicht extrahiert: Der Bau extrahiert es zuerst aus deinem Spiel (einmalig etwa eine Minute).;아직 추출되지 않음: 빌드가 먼저 게임에서 추출합니다(처음 한 번 약 1분).;build.py
 Not needed with a base package from your game: its textures stay in the game folder, every track add-on is about 0.6 GB anyway.;Bei einem Grundpaket aus deinem Spiel nicht nötig: Seine Texturen bleiben im Spielordner, jedes Strecken-Addon ist ohnehin etwa 0,6 GB groß.;내 게임의 기본 패키지에는 필요 없습니다: 텍스처는 게임 폴더에 남고, 트랙 애드온은 어차피 약 0.6 GB입니다.;build.py
 Notes:;Notizen:;메모:;build.py
+Nothing to check: the original track is unchanged;Nichts zu prüfen: Die Originalstrecke ist unverändert;검사할 항목이 없습니다. 원본 트랙이 변경되지 않았습니다;build.py
 Nothing to remove: only Mapeditor add-ons can be removed here, and base packages that a remaining track needs stay.;Nichts zu entfernen: Hier lassen sich nur Mapeditor-Add-ons entfernen, und Grundpakete, die eine verbleibende Strecke braucht, bleiben.;제거할 항목이 없습니다. 여기서는 Mapeditor 애드온만 제거할 수 있으며 남은 트랙이 필요로 하는 기본 패키지는 유지됩니다.;build.py
 ok;ok;정상;build.py
 open;offen;열림;build.py
@@ -665,6 +673,7 @@ Please enter build name, both output folders and base package.;Bitte Bauname, be
 Pre-check;Vorabprüfung;사전 검사;build.py
 Pre-check cancelled · no build started;Vorabprüfung abgebrochen · kein Bau gestartet;사전 검사를 취소했습니다 · 빌드를 시작하지 않았습니다;build.py
 Pre-check from the cache (same definition, base and offset).;Vorabprüfung aus dem Zwischenspeicher (gleiche Definition, Basis und Versatz).;캐시에서 사전 검사 (같은 정의, 기준, 오프셋).;build.py
+Pre-check skipped: the original track is unchanged.;Vorprüfung übersprungen: Die Originalstrecke ist unverändert.;사전 검사를 건너뛰었습니다. 원본 트랙이 변경되지 않았습니다.;build.py
 Pre-check with generator …;Vorabprüfung mit Generator …;생성기로 사전 검사 …;build.py
 Pre-check: fix the errors before a driving package can be built.;Vorabprüfung: Fehler beheben, bevor ein Fahrpaket gebaut werden kann.;사전 검사: 주행 패키지를 만들려면 먼저 오류를 고치세요.;build.py
 Pre-check: using the result of the last check of this state;Vorabprüfung: Ergebnis der letzten Prüfung dieses Stands wird verwendet;사전 검사: 이 상태의 마지막 검사 결과를 사용합니다;build.py
@@ -722,11 +731,13 @@ Swofty Launcher: reading the last session …;Swofty Launcher: letzte Sitzung wi
 Swofty Launcher: {schritt};Swofty Launcher: {schritt};Swofty Launcher: {schritt};build.py
 The base package could not be built from your game: {error};Das Grundpaket ließ sich nicht aus deinem Spiel bauen: {error};게임에서 기본 패키지를 만들 수 없습니다: {error};build.py
 The base package is missing. Builds need one: a track from your own F1 25 (no download) or the Portimão mod.;Das Grundpaket fehlt. Bauten brauchen eines: eine Strecke aus deinem eigenen F1 25 (ohne Download) oder den Portimão-Mod.;기본 패키지가 없습니다. 빌드에 하나가 필요합니다: 직접 가진 F1 25의 트랙(다운로드 없음) 또는 Portimão 모드.;build.py
+The base package {track} only works while the original track is kept. {reason} Undo that or choose another base package.;Das Grundpaket {track} geht nur, solange die Originalstrecke erhalten bleibt. {reason} Mach das rückgängig oder wähle ein anderes Grundpaket.;기본 패키지 {track}은(는) 원본 트랙을 유지하는 동안에만 사용할 수 있습니다. {reason} 실행을 취소하거나 다른 기본 패키지를 선택하세요.;build.py
 "The build dialog is hidden; Build opens it again.";"Der Baudialog ist ausgeblendet; „Bauen“ öffnet ihn wieder.";빌드 대화 상자가 숨겨졌습니다. “빌드”를 누르면 다시 열립니다.;build.py
 The check found {n} error – the build stopped. Fix it (list below) and build again.|The check found {n} errors – the build stopped. Fix them (list below) and build again.;Die Prüfung hat {n} Fehler gefunden – der Bau wurde gestoppt. Beheben (Liste unten) und erneut bauen.|Die Prüfung hat {n} Fehler gefunden – der Bau wurde gestoppt. Beheben (Liste unten) und erneut bauen.;검사에서 오류 {n}개를 찾아 빌드가 중지되었습니다. 아래 목록에서 고친 뒤 다시 빌드하세요.|검사에서 오류 {n}개를 찾아 빌드가 중지되었습니다. 아래 목록에서 고친 뒤 다시 빌드하세요.;build.py
 The launcher did not answer (Swofty Launcher installed? Choose swofty.exe in the build dialog).;Der Launcher antwortet nicht (Swofty Launcher installiert? swofty.exe im Baudialog wählen).;런처가 응답하지 않습니다(Swofty Launcher가 설치되어 있나요? 빌드 대화상자에서 swofty.exe를 선택하세요).;build.py
 The Portimão mod's textures sit once in a base package add-on next to the packages, and every track only points to it. The launcher needs the base package add-on as well.;Die Texturen der Portimão-Mod liegen einmal in einem Grundpaket-Addon neben den Paketen, und jede Strecke verweist nur darauf. Der Launcher braucht das Grundpaket-Addon zusätzlich.;Portimão 모드의 텍스처는 패키지 옆 기본 패키지 애드온에 한 번만 두고, 모든 트랙은 그것을 가리키기만 합니다. 런처에도 기본 패키지 애드온이 필요합니다.;build.py
 "The quick swap replaces track ERP, mipmaps, ERS and minimap values of the already installed track code and, if the mod is deactivated, activates the game database from the remembered activation. The affected game files are backed up first; the game must be closed. Details: “Show Details”.";"Der Schnellaustausch ersetzt Strecken-ERP, Mipmaps, ERS- und Minimap-Werte des schon installierten Streckencodes und aktiviert bei deaktiviertem Mod die Spieldatenbank aus der gemerkten Aktivierung. Vorher werden die betroffenen Spieldateien gesichert; das Spiel muss beendet sein. Details: „Details anzeigen“.";빠른 교체는 이미 설치된 트랙 코드의 트랙 ERP, 밉맵, ERS, 미니맵 값을 바꾸고, 모드가 꺼져 있으면 기억된 활성화로 게임 데이터베이스를 켭니다. 먼저 해당 게임 파일을 백업합니다. 게임은 종료되어 있어야 합니다. 자세한 내용: “자세히 보기”.;build.py
+The whole track is rebuilt from the project. Buildings, trees and terrain are placed again from the game.;Die ganze Strecke wird aus dem Projekt neu gebaut. Gebäude, Bäume und Gelände kommen dabei wieder aus dem Spiel.;트랙 전체를 프로젝트에서 새로 만듭니다. 건물, 나무, 지형은 게임에서 다시 가져와 배치합니다.;build.py
 This package is already in the game · nothing transferred.;Dieses Paket ist bereits im Spiel · nichts übertragen.;이 패키지는 이미 게임에 있습니다 · 전송할 것이 없습니다.;build.py
 this project;dieses Projekt;이 프로젝트;build.py
 "Timeout while cancelling · process tree ended; temporary packages removed";"Zeitlimit beim Abbruch · Prozessbaum beendet; temporäre Pakete entfernt";취소 중 시간 초과 · 프로세스 트리를 종료하고 임시 패키지를 지웠습니다;build.py
@@ -806,9 +817,11 @@ Make smooth;Rund machen;부드럽게;document.py
 Move environment object;Umgebungsobjekt verschieben;환경 오브젝트 이동;document.py
 Move environment objects;Umgebungsobjekte verschieben;환경 오브젝트 여러 개 이동;document.py
 Move point;Punkt verschieben;점 이동;document.py
+Move point group;Punktgruppe verschieben;점 묶음 이동;document.py
 Move terrain shape;Gelände verschieben;지형 이동;document.py
 Move track;Strecke verschieben;트랙 이동;document.py
 No segment chain available.;Keine Segmentkette vorhanden.;세그먼트 체인이 없습니다.;document.py
+No track to reverse.;Keine Strecke zum Umkehren.;뒤집을 트랙이 없습니다.;document.py
 No track to scale.;Keine Strecke zum Skalieren.;축척할 트랙이 없습니다.;document.py
 Open lap here;Runde hier öffnen;여기서 랩 열기;document.py
 Paint terrain;Gelände malen;지형 칠하기;document.py
@@ -820,6 +833,7 @@ Place mountain;Berg setzen;산 놓기;document.py
 Plant environment;Umgebung bepflanzen;환경 심기;document.py
 Please choose straight or arc.;Bitte Gerade oder Bogen wählen.;직선 또는 호를 선택하세요.;document.py
 Remove height map;Höhenkarte entfernen;높이 맵 제거;document.py
+Reverse driving direction;Fahrtrichtung umkehren;주행 방향 뒤집기;document.py
 Reverse order;Reihenfolge umkehren;순서 뒤집기;document.py
 Reversing only works with control points.;Umkehren geht nur bei Kontrollpunkten.;뒤집기는 제어점에서만 됩니다.;document.py
 Rotate environment object;Umgebungsobjekt drehen;환경 오브젝트 회전;document.py
@@ -931,6 +945,8 @@ Grid box;Startbox;그리드 박스;mapview.py
 Height;Höhe;높이;mapview.py
 Kerb;Randstein;커브;mapview.py
 Kerb end piece;Randstein-Endstück;연석 끝 조각;mapview.py
+move;verschieben;이동;mapview.py
+Move {weite:.1f} m (x {dx:+.1f} · z {dz:+.1f}) · Esc: cancel;Verschieben {weite:.1f} m (x {dx:+.1f} · z {dz:+.1f}) · Esc: abbrechen;이동 {weite:.1f} m (x {dx:+.1f} · z {dz:+.1f}) · Esc: 취소;mapview.py
 Negative kerb;Abgesenkter Randstein;네거티브 연석;mapview.py
 no track yet;noch keine Strecke;아직 트랙 없음;mapview.py
 Paint the terrain with the mouse button held · brush, radius and strength in the “Environment” tab · Ctrl+Z undoes a stroke · Esc: back;Gelände mit gedrückter Maustaste malen · Pinsel, Radius und Stärke im Reiter „Umgebung“ · Strg+Z nimmt einen Strich zurück · Esc: zurück;마우스 버튼을 누른 채 지형을 칠합니다 · 브러시, 반경, 강도는 “환경” 탭에서 · Ctrl+Z로 한 획 되돌리기 · Esc: 돌아가기;mapview.py
@@ -955,7 +971,7 @@ Zoom out (mouse wheel, Ctrl+−);Verkleinern (Mausrad, Strg+−);축소 (마우�
 {anzahl} objects selected · drag: move · round handle, R/Shift+R or Ctrl+wheel: rotate · T: face the track · Del: delete;{anzahl} Objekte gewählt · Ziehen: verschieben · runder Griff, R/Umschalt+R oder Strg+Rad: drehen · T: zur Strecke ausrichten · Entf: löschen;오브젝트 {anzahl}개 선택됨 · 끌기: 이동 · 둥근 핸들, R/Shift+R 또는 Ctrl+휠: 회전 · T: 트랙 쪽으로 향하기 · Del: 삭제;mapview.py
 {count} points;{count} Punkte;점 {count}개;mapview.py
 {v_start:.0f}→{v_ende:.0f} km/h;{v_start:.0f}→{v_ende:.0f} km/h;{v_start:.0f}→{v_ende:.0f} km/h;mapview.py
-{what} selected · drag or arrow keys: move · round handle: rotate · Del: delete;{what} gewählt · ziehen oder Pfeiltasten: verschieben · runder Griff: drehen · Entf: löschen;{what} 선택됨 · 끌거나 화살표: 이동 · 둥근 손잡이: 회전 · Del: 삭제;mapview.py
+{what} selected · drag or square handle: move · round handle: rotate · arrow keys: 0.1 m · Del: delete;{what} gewählt · ziehen oder eckiger Griff: verschieben · runder Griff: drehen · Pfeiltasten: 0,1 m · Entf: löschen;{what} 선택됨 · 끌거나 네모 손잡이: 이동 · 둥근 손잡이: 회전 · 화살표: 0.1 m · Del: 삭제;mapview.py
 “{name}” selected · drag the centre: move · height and radius in the “Environment” tab · Del: delete;„{name}“ gewählt · Mitte ziehen: verschieben · Höhe und Radius im Reiter „Umgebung“ · Entf: löschen;“{name}” 선택됨 · 가운데를 끌면 이동 · 높이와 반경은 “환경” 탭 · Del: 삭제;mapview.py
 Actual / target:;Ist / Soll:;실제 / 목표:;meldungen_ui.py
 Centreline;Mittellinie;중심선;meldungen_ui.py
@@ -1110,15 +1126,21 @@ The editor could not find F1 25 in your Steam libraries. Choose the game folder 
 "A random, valid track as a starting point. The same seed and values give the same track; a new seed gives a different one.";"Eine zufällige, gültige Strecke als Ausgangspunkt. Gleicher Seed und gleiche Werte ergeben dieselbe Strecke; ein neuer Seed eine andere.";무작위이면서 유효한 트랙을 시작점으로 만듭니다. 시드와 값이 같으면 같은 트랙, 시드가 다르면 다른 트랙입니다.;templates.py
 all points;alle Punkte;모든 점;templates.py
 "An empty track. Choose the base package it will be built into; you can change it later in the build dialog.";"Eine leere Strecke. Wähle das Grundpaket, in das sie gebaut wird; du kannst es später im Baudialog ändern.";빈 트랙입니다. 트랙을 넣어 빌드할 기본 패키지를 고르세요. 나중에 빌드 대화 상자에서 바꿀 수 있습니다.;templates.py
+"Assetto Corsa track (*.zip *.7z *.rar *.kn5 *.ai);;All files (*)";"Assetto-Corsa-Strecke (*.zip *.7z *.rar *.kn5 *.ai);;Alle Dateien (*)";"Assetto Corsa 트랙 (*.zip *.7z *.rar *.kn5 *.ai);;모든 파일 (*)";templates.py
+Assetto Corsa track (folder or archive);Assetto-Corsa-Strecke (Ordner oder Archiv);Assetto Corsa 트랙 (폴더 또는 압축 파일);templates.py
 Base package: {track} itself, so track and surroundings come from the same place (you can change it).;Grundpaket: {track} selbst, damit Strecke und Umland vom selben Ort stammen (änderbar).;기본 패키지: {track} 자체이므로 트랙과 주변 환경이 같은 곳에서 옵니다 (변경 가능).;templates.py
+Base package: {track} itself. Everything you don't change stays exactly as in the game: terrain, buildings, trees, crowds, lighting, race logic and AI.;Grundpaket: {track} selbst. Alles, was du nicht änderst, bleibt genau wie im Spiel: Gelände, Gebäude, Bäume, Zuschauer, Licht, Rennlogik und KI.;기본 패키지: {track} 자체. 변경하지 않은 부분은 게임과 똑같이 유지됩니다: 지형, 건물, 나무, 관중, 조명, 레이스 로직, AI.;templates.py
 Browse …;Durchsuchen …;찾아보기 …;templates.py
 Choose template;Vorlage wählen;템플릿 선택;templates.py
+Choose the track folder of Assetto Corsa;Streckenordner von Assetto Corsa wählen;Assetto Corsa 트랙 폴더 선택;templates.py
 "Circuit; the track is resampled at 5 m; width 14 m throughout; heights from <ele>.";"Rundkurs, Spur wird auf 5 m neu abgetastet; Breite pauschal 14 m; Höhen aus <ele>.";서킷. 궤적을 5 m 간격으로 다시 샘플링합니다. 너비는 전부 14 m. 높이는 <ele>에서 가져옵니다.;templates.py
 Columns: x_m, y_m, w_tr_right_m, w_tr_left_m (TUM racetrack database);Spalten: x_m, y_m, w_tr_right_m, w_tr_left_m (TUM-Rennstreckendatenbank);열: x_m, y_m, w_tr_right_m, w_tr_left_m (TUM 레이스 트랙 데이터베이스);templates.py
 Create;Anlegen;만들기;templates.py
 e.g. monza, silverstone, spa_francorchamps;z. B. monza, silverstone, spa_francorchamps;예: monza, silverstone, spa_francorchamps;templates.py
+"Enlarges road, widths, heights, terrain and scenery together. Formula 1 tracks are at least 12 m wide; a kart track 9 m wide needs about 135 %.";"Vergrößert Fahrbahn, Breiten, Höhen, Gelände und Kulisse gemeinsam. Formel-1-Strecken sind mindestens 12 m breit; eine 9 m breite Kartbahn braucht etwa 135 %.";도로, 폭, 높이, 지형, 풍경을 함께 확대합니다. 포뮬러 1 트랙은 폭이 최소 12 m이며, 폭 9 m인 카트 트랙은 약 135 %가 필요합니다.;templates.py
 "ERP or mod package (*.erp *.zip);;All files (*)";"ERP oder Mod-Paket (*.erp *.zip);;Alle Dateien (*)";"ERP 또는 모드 패키지 (*.erp *.zip);;모든 파일 (*)";templates.py
 File;Datei;파일;templates.py
+Folder …;Ordner …;폴더 …;templates.py
 Game folder …/2025_asset_groups/environment_package/tracks/<code>/wep/<code>_common.erp or the ERP or package of a mod. Scenery only works with an ERP.;Spielordner …/2025_asset_groups/environment_package/tracks/<code>/wep/<code>_common.erp oder die ERP bzw. das Paket eines Mods. Die Kulisse geht nur mit einer ERP.;게임 폴더 …/2025_asset_groups/environment_package/tracks/<code>/wep/<code>_common.erp 또는 모드의 ERP나 패키지. 배경은 ERP에서만 됩니다.;templates.py
 Game track;Spielstrecke;게임 트랙;templates.py
 Game track from F1 25 (read-only);Spielstrecke aus F1 25 (nur lesend);F1 25의 게임 트랙 (읽기 전용);templates.py
@@ -1130,23 +1152,28 @@ GPS track (GPX, circuit);GPS-Spur (GPX, Rundkurs);GPS 궤적 (GPX, 서킷);templ
 "Guide value; the actually counted number of corners appears in the status bar after generating.";"Richtwert; die tatsächlich gezählte Kurvenzahl steht nach dem Erzeugen in der Statuszeile.";참고값. 실제로 센 코너 수는 생성 후 상태 표시줄에 나옵니다.;templates.py
 Import;Importieren;가져오기;templates.py
 Import pit lane, DRS and Straight Mode zones and starting grid;Boxengasse, DRS- und Straight-Mode-Zonen und Startaufstellung übernehmen;피트 레인, DRS·직선 모드 구역, 출발 그리드 가져오기;templates.py
+Import pit lane, DRS zones, sectors and starting grid;Boxengasse, DRS-Zonen, Sektoren und Startaufstellung übernehmen;피트 레인, DRS 구간, 섹터, 출발 그리드 가져오기;templates.py
+Import scenery (buildings and objects as own models, trees as trees of F1 25);Kulisse übernehmen (Gebäude und Objekte als eigene Modelle, Bäume als Bäume aus F1 25);풍경 가져오기 (건물과 객체는 내 모델로, 나무는 F1 25의 나무로);templates.py
 Import scenery (trees, buildings, tents … as environment objects);Kulisse übernehmen (Bäume, Gebäude, Zelte … als Umgebungsobjekte);배경 가져오기 (나무, 건물, 텐트 … 를 환경 오브젝트로);templates.py
 Import side areas from the driving physics (kerbs, gravel, asphalt, barriers);Seitenbereiche aus der Fahrphysik übernehmen (Randsteine, Kies, Asphalt, Barrieren);주행 물리의 옆 구역 가져오기 (연석, 자갈, 아스팔트, 방벽);templates.py
 Import terrain (hills and valleys around the track as a height map);Gelände übernehmen (Hügel und Täler um die Strecke als Höhenkarte);지형 가져오기 (트랙 주변의 언덕과 계곡을 높이 맵으로);templates.py
 Imports centre line, heights, banking and widths, optionally also pit lane, zones, starting grid, side areas and scenery. If the track does not fit into the game world, it is rotated first.;Übernommen werden Mittellinie, Höhen, Querneigung und Breiten, auf Wunsch auch Boxengasse, Zonen, Startaufstellung, Seitenbereiche und Kulisse. Passt die Strecke nicht in die Spielwelt, wird sie zuerst gedreht.;중심선, 높이, 뱅킹, 폭을 가져오고, 원하면 피트 레인, 구역, 출발 그리드, 옆 구역, 배경도 가져옵니다. 트랙이 게임 월드에 맞지 않으면 먼저 회전합니다.;templates.py
-layout only;nur Verlauf;코스만;templates.py
+Layout;Layout;레이아웃;templates.py
 Learn more;Mehr dazu;자세히 보기;templates.py
 Length;Länge;길이;templates.py
 Minimum radius;Mindestradius;최소 반경;templates.py
-"Monaco's own world can't be the base package (no free area: the town climbs the slope right up to the barriers). The layout is built into {base}; a flat world such as Silverstone suits it best (tested in the game).";"Monacos eigene Welt kann kein Grundpaket sein (keine freie Fläche: Die Stadt steigt bis an die Leitplanken den Hang hinauf). Der Verlauf wird in {base} gebaut; am besten passt eine flache Welt wie Silverstone (im Spiel getestet).";Monaco 자체 월드는 기본 패키지가 될 수 없습니다(빈 공간 없음: 도시가 방호벽 바로 앞까지 경사를 따라 올라갑니다). 레이아웃은 {base}에 빌드됩니다. Silverstone 같은 평평한 월드가 가장 잘 맞습니다(게임에서 테스트됨).;templates.py
 New from template;Neu aus Vorlage;템플릿으로 새로 만들기;templates.py
 New project;Neues Projekt;새 프로젝트;templates.py
+no AI line;keine KI-Linie;AI 라인 없음;templates.py
 Number of corners;Kurvenzahl;코너 수;templates.py
 Number of corners (guide value);Kurvenzahl (Richtwert);코너 수 (참고값);templates.py
+Objects with their textures become own models of the project (folder modelle), in tiles of up to 45,000 triangles. Kerbs, barriers and pit buildings are left out: the build sets its own.;Objekte werden mit ihren Texturen zu eigenen Modellen des Projekts (Ordner modelle), in Kacheln bis 45.000 Dreiecke. Randsteine, Barrieren und Boxengebäude bleiben weg: Der Bau setzt eigene.;객체는 텍스처와 함께 프로젝트의 내 모델이 됩니다 (modelle 폴더, 타일당 최대 삼각형 45,000개). 커브, 배리어, 피트 건물은 제외됩니다. 빌드가 자체 모델을 배치합니다.;templates.py
 Only models from the environment catalogue, without flags and without objects on the new track. Terrain, textures and lighting of the original are not imported.;Nur Modelle aus dem Umgebungskatalog, ohne Fahnen und ohne Objekte auf der neuen Fahrbahn. Gelände, Texturen und Licht des Originals kommen nicht mit.;환경 카탈로그에 있는 모델만, 깃발과 새 트랙 위의 오브젝트는 빼고. 원본의 지형, 텍스처, 조명은 가져오지 않습니다.;templates.py
+"Only the layout is taken over and built into {base}; a flat world such as Silverstone suits it best (tested in the game). To keep the town, choose Monaco itself as the base package.";"Nur der Verlauf wird übernommen und in {base} gebaut; am besten passt eine flache Welt wie Silverstone (im Spiel getestet). Soll die Stadt bleiben, wähle Monaco selbst als Grundpaket.";코스만 가져와 {base}에 만듭니다. Silverstone처럼 평평한 월드가 가장 잘 맞습니다(게임에서 테스트함). 도시를 유지하려면 Monaco 자체를 기본 패키지로 선택하세요.;templates.py
 Other file (mod ERP or mod package) …;Andere Datei (Mod-ERP oder Mod-Paket) …;다른 파일 (모드 ERP 또는 모드 패키지) …;templates.py
 Path of the template file;Pfad der Vorlagendatei;템플릿 파일 경로;templates.py
 Point spacing;Punktabstand;점 간격;templates.py
+Reads the AI line and the model of a track for Assetto Corsa: layout, heights, real road edges, banking, kerbs, run-off, barriers, terrain and scenery. The files are only read.;Liest KI-Linie und Modell einer Strecke für Assetto Corsa: Verlauf, Höhen, echte Fahrbahnränder, Querneigung, Randsteine, Auslauf, Barrieren, Gelände und Kulisse. Die Dateien werden nur gelesen.;Assetto Corsa 트랙의 AI 라인과 모델을 읽습니다: 코스, 높이, 실제 도로 가장자리, 뱅크, 커브, 런오프, 배리어, 지형, 풍경. 파일은 읽기만 합니다.;templates.py
 Roll dice;Würfeln;주사위;templates.py
 Scale down if the track does not fit into the game world even when rotated;Verkleinern, falls die Strecke auch gedreht nicht in die Spielwelt passt;회전해도 게임 월드에 맞지 않으면 축소;templates.py
 Seed;Seed;시드;templates.py
@@ -1154,35 +1181,56 @@ Seed;Seed;시드;templates.py
 Source;Quelle;원본;templates.py
 "Spacing of the control points. Fewer points are easier to edit; the smoothing approximation (6 m) evens out gaps.";"Punktabstand der Kontrollpunkte. Weniger Punkte lassen sich leichter bearbeiten; die glättende Approximation (6 m) gleicht Lücken aus.";제어점 간격. 점이 적을수록 고치기 쉽고, 부드럽게 맞추는 근사(6 m)가 간격을 메웁니다.;templates.py
 Template source;Quelle der Vorlage;템플릿 원본;templates.py
+The build replaces only what you change. You can also move the start/finish line, change the pit lane or reverse the driving direction: buildings, crowds and terrain stay.;Der Bau ersetzt nur, was du änderst. Du kannst auch die Ziellinie verlegen, die Boxengasse ändern oder die Fahrtrichtung umkehren: Gebäude, Zuschauer und Gelände bleiben.;빌드는 변경한 것만 교체합니다. 출발/결승선을 옮기거나 피트 레인을 변경하거나 주행 방향을 뒤집어도 건물, 관중, 지형은 그대로 남습니다.;templates.py
+The build replaces only what you change. {track} always keeps its original: it has no free area for a completely rebuilt track.;Der Bau ersetzt nur, was du änderst. {track} behält immer sein Original: Es hat keine freie Fläche für eine ganz neu gebaute Strecke.;빌드는 변경한 것만 교체합니다. {track}은(는) 항상 원본을 유지합니다: 완전히 새로 만든 트랙을 위한 빈 공간이 없습니다.;templates.py
 "The ground around the track follows the original terrain of the game track (read only from your F1 25; the project only stores a grid of heights). Edit it later with the Terrain brush.";"Der Boden um die Strecke folgt dem Originalgelände der Spielstrecke (nur lesend aus deinem F1 25; das Projekt speichert nur ein Raster von Höhen). Später mit dem Geländepinsel bearbeiten.";트랙 주변 지면이 게임 트랙의 원래 지형을 따릅니다 (사용자의 F1 25에서 읽기만 하며, 프로젝트에는 높이 격자만 저장됨). 나중에 지형 브러시로 편집하세요.;templates.py
+"The ground around the track follows the terrain of the model; the project only stores a grid of heights. Edit it later with the Terrain brush.";"Der Boden rund um die Strecke folgt dem Gelände des Modells; im Projekt liegt nur ein Raster von Höhen. Später mit dem Geländepinsel bearbeitbar.";트랙 주변 지면은 모델의 지형을 따릅니다. 프로젝트에는 높이 격자만 저장됩니다. 나중에 지형 브러시로 편집할 수 있습니다.;templates.py
 "The shape of an existing track opens as a new, unsaved draft.
 Your current project stays untouched until you save; source files are only read.";"Die Form einer vorhandenen Strecke wird als neuer, ungespeicherter Entwurf geöffnet.
 Dein aktuelles Projekt bleibt bis zum Speichern unberührt; Quelldateien werden nur gelesen.";"기존 트랙의 모양이 저장되지 않은 새 초안으로 열립니다.
 저장하기 전까지 현재 프로젝트는 그대로이고, 원본 파일은 읽기만 합니다.";templates.py
+This layout has no AI line (ai/fast_lane.ai): the route is read from the road surface. Please check it afterwards.;Dieses Layout hat keine KI-Linie (ai/fast_lane.ai): Der Verlauf wird aus der Fahrbahn gelesen. Bitte danach prüfen.;이 레이아웃에는 AI 라인(ai/fast_lane.ai)이 없습니다. 코스를 도로 표면에서 읽습니다. 가져온 뒤 확인하세요.;templates.py
+This layout has no model (.kn5): only the route, heights and widths of the AI line are imported.;Dieses Layout hat kein Modell (.kn5): Es werden nur Verlauf, Höhen und Breiten der KI-Linie übernommen.;이 레이아웃에는 모델(.kn5)이 없습니다. AI 라인의 코스, 높이, 폭만 가져옵니다.;templates.py
 This track crosses itself: the higher part is built as a bridge (deck, abutments, embankments). The check makes sure it lies high enough above the lower part.;Diese Strecke kreuzt sich selbst: Der höhere Teil wird als Brücke gebaut (Platte, Widerlager, Dämme). Die Prüfung achtet darauf, dass er hoch genug über dem unteren liegt.;이 트랙은 스스로 교차합니다: 더 높은 부분은 다리(상판, 교대, 제방)로 만들어집니다. 검사는 그 부분이 아래쪽보다 충분히 높은지 확인합니다.;templates.py
 Track code of the game track;Streckencode der Spielstrecke;게임 트랙의 트랙 코드;templates.py
+Track folder of Assetto Corsa (content/tracks/<name>) or an unpacked download;Streckenordner von Assetto Corsa (content/tracks/<Name>) oder ein entpackter Download;Assetto Corsa 트랙 폴더(content/tracks/<이름>) 또는 압축을 푼 다운로드;templates.py
 Track length;Streckenlänge;트랙 길이;templates.py
+"Tracks belong to their authors; please check whether the author allows converting the track.";"Strecken gehören ihren Erstellern; bitte prüfen, ob der Ersteller das Umwandeln erlaubt.";트랙은 제작자의 것입니다. 제작자가 변환을 허용하는지 확인하세요.;templates.py
 "TUM CSV (*.csv);;All files (*)";"TUM-CSV (*.csv);;Alle Dateien (*)";"TUM CSV (*.csv);;모든 파일 (*)";templates.py
 TUM database (LGPL-3.0): centreline and widths, without heights. Axes: z = −y, right/left widths are kept.;TUM-Datenbank (LGPL-3.0): Mittellinie und Breiten, ohne Höhen. Achsen: z = −y, Breiten rechts/links bleiben.;TUM 데이터베이스 (LGPL-3.0): 중심선과 너비, 높이 없음. 축: z = −y, 오른쪽/왼쪽 너비는 유지.;templates.py
 TUM race track (CSV file);TUM-Rennstrecke (CSV-Datei);TUM 레이스 트랙 (CSV 파일);templates.py
 with bridge;mit Brücke;다리 포함;templates.py
+{km} km;{km} km;{km} km;templates.py
 A base package ZIP chosen by hand (Folders → Base package).;Eine von Hand gewählte Grundpaket-ZIP (Ordner → Grundpaket).;직접 선택한 기본 패키지 ZIP (폴더 → 기본 패키지).;traeger.py
+driving direction with racing line, AI and starting grid;Fahrtrichtung mit Fahrlinie, KI und Startaufstellung;레이싱 라인, AI, 출발 그리드를 포함한 주행 방향;traeger.py
+Everything you don't change stays exactly as in the game.;Alles, was du nicht änderst, bleibt genau wie im Spiel.;변경하지 않은 부분은 게임과 똑같이 유지됩니다.;traeger.py
+Extracted from your own F1 25 game folder (read only). {track} has no free area for another track, so this base package only works for {track} itself: whatever you don't change stays exactly as in the game.;Aus deinem eigenen F1-25-Spielordner entnommen (nur lesend). {track} hat keine freie Fläche für eine andere Strecke, deshalb geht dieses Grundpaket nur für {track} selbst: Was du nicht änderst, bleibt genau wie im Spiel.;내 F1 25 게임 폴더에서 추출합니다(읽기 전용). {track}에는 다른 트랙을 위한 빈 공간이 없으므로 이 기본 패키지는 {track} 자체에만 사용할 수 있습니다: 변경하지 않은 부분은 게임과 똑같이 유지됩니다.;traeger.py
 Extracted from your own F1 25 game folder (read only): world, surfaces, kerbs, garages, lighting, surroundings and AI driving data of {track}. Your track replaces the original layout inside its free area of 2 × 2 km. No download, about 620 MB, takes about a minute once.;Aus deinem eigenen F1-25-Spielordner extrahiert (nur lesend): Welt, Oberflächen, Randsteine, Garagen, Licht, Umland und KI-Fahrdaten von {track}. Deine Strecke ersetzt den Originalverlauf in dessen freiem Feld von 2 × 2 km. Kein Download, etwa 620 MB, dauert einmalig etwa eine Minute.;내 F1 25 게임 폴더에서 추출합니다(읽기 전용): {track}의 월드, 노면, 연석, 차고, 조명, 주변 환경과 AI 주행 데이터. 트랙은 2 × 2 km 빈 영역 안에서 원래 레이아웃을 대신합니다. 다운로드 없음, 약 620 MB, 처음 한 번 약 1분 걸립니다.;traeger.py
 kerbs and distance boards come from {track} (kerb colour may not apply);Randsteine und Entfernungstafeln stammen von {track} (Randsteinfarbe wirkt evtl. nicht);연석과 거리 표지판은 {track}의 것을 씁니다 (연석 색상이 적용되지 않을 수 있음);traeger.py
+left side;linke Seite;왼쪽;traeger.py
 Mod version {version} is not supported. Supported: {liste}.;Mod-Version {version} wird nicht unterstützt. Unterstützt: {liste}.;모드 버전 {version}은(는) 지원하지 않습니다. 지원: {liste}.;traeger.py
 no shared base package: every track add-on is about 0.6 GB;kein gemeinsames Grundpaket: jedes Strecken-Addon ist etwa 0,6 GB groß;공유 기본 패키지 없음: 트랙 애드온마다 약 0.6 GB;traeger.py
 not tested yet;noch nicht getestet;아직 테스트 안 됨;traeger.py
+Nothing changed so far: the build delivers the original track.;Bisher nichts geändert: Der Bau liefert die Originalstrecke.;아직 변경된 것이 없습니다. 빌드 결과는 원본 트랙입니다.;traeger.py
 Other base package file;Andere Grundpaket-Datei;다른 기본 패키지 파일;traeger.py
+pit lane;Boxengasse;피트 레인;traeger.py
 Portimão mod (download);Portimão-Mod (Download);Portimão 모드 (다운로드);traeger.py
+race settings;Renneinstellungen;레이스 설정;traeger.py
+Rebuilt: {parts}. Everything else stays original.;Neu gebaut: {parts}. Alles andere bleibt Original.;새로 만드는 구간: {parts}. 나머지는 원본 그대로입니다.;traeger.py
+right side;rechte Seite;오른쪽;traeger.py
+start/finish line and starting grid;Ziellinie und Startaufstellung;출발/결승선과 출발 그리드;traeger.py
 The base package was made from the game track “{code}”, which is not supported.;Das Grundpaket wurde aus der Spielstrecke „{code}“ gebaut, die nicht unterstützt wird.;기본 패키지가 지원되지 않는 게임 트랙 “{code}”(으)로 만들어졌습니다.;traeger.py
 The file is much smaller than the Portimão mod (about 2.9 GB): the download is probably not complete.;Die Datei ist viel kleiner als der Portimão-Mod (etwa 2,9 GB): der Download ist wahrscheinlich nicht vollständig.;파일이 Portimão 모드 (약 2.9 GB)보다 훨씬 작습니다: 다운로드가 끝나지 않은 것 같습니다.;traeger.py
 The mod is incomplete: the track file {erp} is missing.;Der Mod ist unvollständig: die Streckendatei {erp} fehlt.;모드가 불완전합니다: 트랙 파일 {erp}이(가) 없습니다.;traeger.py
+The original can't be kept, the whole track is rebuilt: {reason} Buildings, trees and terrain come from the game again.;Das Original kann nicht erhalten bleiben, die ganze Strecke wird neu gebaut: {reason} Gebäude, Bäume und Gelände kommen wieder aus dem Spiel.;원본을 유지할 수 없어 트랙 전체를 새로 만듭니다: {reason} 건물, 나무, 지형은 게임에서 다시 가져옵니다.;traeger.py
 "The Portimão mod for F1 25 (about 2.9 GB, free download with an Overtake account). Your track lies in Portimão's world with its surfaces, red and white kerbs, garages and surroundings. The tested standard; kerb colours, distance boards and the shared base package work fully here.";"Der Portimão-Mod für F1 25 (etwa 2,9 GB, kostenloser Download mit Overtake-Konto). Deine Strecke liegt in Portimãos Welt mit ihren Oberflächen, rot-weißen Randsteinen, Garagen und dem Umland. Der erprobte Standard; Randsteinfarben, Entfernungstafeln und das geteilte Grundpaket funktionieren hier vollständig.";F1 25용 Portimão 모드 (약 2.9 GB, Overtake 계정으로 무료 다운로드). 트랙은 Portimão 월드에 놓이며 그 노면, 빨강·흰색 연석, 차고와 주변 환경을 씁니다. 검증된 기본값이며 연석 색, 거리 표지판과 공유 기본 패키지가 모두 동작합니다.;traeger.py
 This file is not a readable ZIP (still downloading, or damaged).;Diese Datei ist keine lesbare ZIP (Download läuft noch oder Datei beschädigt).;읽을 수 있는 ZIP이 아닙니다 (아직 다운로드 중이거나 손상됨).;traeger.py
 This mod contains the track “{code}”, but the Portimão mod is needed.;Dieser Mod enthält die Strecke „{code}“, gebraucht wird aber der Portimão-Mod.;이 모드에는 트랙 “{code}”가 들어 있지만 Portimão 모드가 필요합니다.;traeger.py
 This program version cannot extract base packages from the game.;Diese Programmversion kann keine Grundpakete aus dem Spiel extrahieren.;이 프로그램 버전은 게임에서 기본 패키지를 추출할 수 없습니다.;traeger.py
 This ZIP has no manifest.json, so it is not a track mod.;Diese ZIP hat keine manifest.json, ist also kein Streckenmod.;이 ZIP에는 manifest.json이 없어서 트랙 모드가 아닙니다.;traeger.py
+To keep the original {track}, import the track again (Project → New from template).;Um das Original {track} zu behalten, die Strecke noch einmal importieren (Projekt → Neu aus Vorlage).;원본 {track}을(를) 유지하려면 트랙을 다시 가져오세요 (프로젝트 → 템플릿에서 새로 만들기).;traeger.py
 Unlike the Portimão mod:;Anders als beim Portimão-Mod:;Portimão 모드와 다른 점:;traeger.py
+{track} (reverse);{track} (rückwärts);{track} (역방향);traeger.py
 {track} can be extracted from the game, but has not been tested in the game as a base package yet. Planned.;{track} lässt sich aus dem Spiel extrahieren, ist als Grundpaket aber noch nicht im Spiel getestet. Geplant.;{track}은(는) 게임에서 추출할 수 있지만 기본 패키지로 아직 게임에서 테스트되지 않았습니다. 예정.;traeger.py
 A base package ZIP of your own.;Eine eigene Grundpaket-ZIP.;직접 가진 기본 패키지 ZIP.;traeger_ui.py
 Already extracted, the build starts right away.;Schon extrahiert, der Bau startet sofort.;이미 추출되어 빌드가 바로 시작됩니다.;traeger_ui.py
@@ -1200,11 +1248,13 @@ Current base package: {path};Aktuelles Grundpaket: {path};현재 기본 패키�
 Did you save it somewhere else, or have you not downloaded it yet?;Hast du es an anderer Stelle gespeichert, oder noch nicht heruntergeladen?;다른 곳에 저장했나요, 아니면 아직 다운로드하지 않았나요?;traeger_ui.py
 Download;Download;다운로드;traeger_ui.py
 Download from Overtake …;Von Overtake herunterladen …;Overtake에서 다운로드 …;traeger_ui.py
+Extracted once from your own F1 25 game folder (read only). No download, about 620 MB, takes about a minute.;Einmal aus deinem eigenen F1-25-Spielordner extrahiert (nur lesend). Kein Download, etwa 620 MB, dauert rund eine Minute.;사용자의 F1 25 게임 폴더에서 한 번만 추출합니다(읽기 전용). 다운로드 없음, 약 620 MB, 약 1분 소요.;traeger_ui.py
 Found: {name} · version {version} · {groesse};Gefunden: {name} · Version {version} · {groesse};찾음: {name} · 버전 {version} · {groesse};traeger_ui.py
 From your F1 25 · no download;Aus deinem F1 25 · ohne Download;내 F1 25에서 · 다운로드 없음;traeger_ui.py
 From your own F1 25 – no download (recommended);Aus deinem eigenen F1 25 – ohne Download (empfohlen);내 F1 25에서 – 다운로드 없음 (권장);traeger_ui.py
 Game track whose world becomes the base package (tested tracks only).;Spielstrecke, deren Welt zum Grundpaket wird (nur getestete Strecken).;월드가 기본 패키지가 될 게임 트랙(테스트된 트랙만).;traeger_ui.py
 I have it – choose file …;Ich habe ihn – Datei wählen …;가지고 있음 – 파일 선택 …;traeger_ui.py
+Keep the original track and rebuild only what I change;Originalstrecke behalten und nur meine Änderungen neu bauen;원본 트랙을 유지하고 변경한 부분만 새로 만들기;traeger_ui.py
 "Menu pictures are drawn from the track outline; the flag is a chequered flag until you choose your own.";Menübilder werden aus dem Streckenumriss gezeichnet, die Flagge ist eine Zielflagge, bis du eine eigene wählst.;메뉴 이미지는 트랙 윤곽으로 그려지며, 직접 깃발을 고르기 전까지는 체크무늬 깃발이 사용됩니다.;traeger_ui.py
 Mod by {author};Mod von {author};제작: {author};traeger_ui.py
 Needs a download from the internet.;Braucht einen Download aus dem Internet.;인터넷에서 다운로드가 필요합니다.;traeger_ui.py
@@ -1215,6 +1265,7 @@ Other;Sonstiges;기타;traeger_ui.py
 Pick a track from your game: the editor builds the base package from it once (game folder read only, about 620 MB, about a minute). It contains original game data: never share it.;Wähle eine Strecke aus deinem Spiel: Der Editor baut daraus einmal das Grundpaket (Spielordner nur lesend, etwa 620 MB, etwa eine Minute). Es enthält Original-Spieldaten: nie weitergeben.;게임의 트랙을 고르세요: 에디터가 그 트랙으로 기본 패키지를 한 번 만듭니다(게임 폴더는 읽기 전용, 약 620 MB, 약 1분). 원본 게임 데이터가 들어 있으니 절대 공유하지 마세요.;traeger_ui.py
 ready;bereit;준비됨;traeger_ui.py
 Set up base package;Grundpaket einrichten;기본 패키지 설정;traeger_ui.py
+The base package already contains this track exactly as in the game: terrain, buildings, trees, crowds, lighting, race logic and AI driving data. The build leaves all of that as it is and replaces only the sections you change. Scenery and terrain are therefore not copied into the project.;Das Grundpaket enthält diese Strecke schon genau wie im Spiel: Gelände, Gebäude, Bäume, Zuschauer, Licht, Rennlogik und KI-Fahrdaten. Der Bau lässt das alles, wie es ist, und ersetzt nur die Abschnitte, die du änderst. Kulisse und Gelände werden deshalb nicht ins Projekt kopiert.;기본 패키지에는 이 트랙이 게임과 똑같이 들어 있습니다: 지형, 건물, 나무, 관중, 조명, 레이스 로직, AI 주행 데이터. 빌드는 이를 그대로 두고 변경한 구간만 교체합니다. 따라서 주변 환경과 지형은 프로젝트로 복사되지 않습니다.;traeger_ui.py
 The base package was not found at {path}.;Das Grundpaket wurde nicht gefunden unter {path}.;{path}에서 기본 패키지를 찾지 못했습니다.;traeger_ui.py
 The Portimão mod for F1 25 (about 2.9 GB, version {recommended} recommended) is free, but the download needs an Overtake account. The editor never asks for your login and never downloads the mod itself.;Der Portimão-Mod für F1 25 (etwa 2,9 GB, Version {recommended} empfohlen) ist kostenlos, der Download braucht aber ein Overtake-Konto. Der Editor fragt nie nach deinen Zugangsdaten und lädt den Mod nie selbst herunter.;F1 25용 Portimão 모드 (약 2.9 GB, 권장 버전 {recommended})는 무료지만 다운로드에는 Overtake 계정이 필요합니다. 에디터는 로그인 정보를 묻지 않고 모드를 직접 다운로드하지도 않습니다.;traeger_ui.py
 This file cannot be used as base package.;Diese Datei kann nicht als Grundpaket dienen.;이 파일은 기본 패키지로 쓸 수 없습니다.;traeger_ui.py
@@ -1277,6 +1328,7 @@ Bottom of the model;Unterkante des Modells;모델 바닥;umgebung.py
 Bushes;Büsche;덤불;umgebung.py
 Centre inside the track area: only hills work here;Mitte im Streckenbereich: hier wirken nur Hügel;중심이 트랙 영역 안: 여기에는 언덕만 됩니다;umgebung.py
 Centre outside the track area;Mitte außerhalb des Streckenbereichs;중심이 트랙 영역 밖;umgebung.py
+Fixed height;Feste Höhe;고정 높이;umgebung.py
 Flags;Flaggen;깃발;umgebung.py
 Foundation;Fundament;기초;umgebung.py
 from the game's tracks;aus den Spielstrecken;게임 트랙에서;umgebung.py
@@ -1335,6 +1387,7 @@ Environment · selection;Umgebung · Auswahl;환경 · 선택;umgebung_ui.py
 Erase;Löschen;지우기;umgebung_ui.py
 Every;Alle;간격;umgebung_ui.py
 Face the track;Zur Strecke ausrichten;트랙 쪽으로 향하기;umgebung_ui.py
+"Fixed height: the value under Height is the height itself, measured like the heights of the track; the ground below does not matter (imported scenery, floating objects).";"Feste Höhe: Der Wert unter Höhe ist die Höhe selbst, gemessen wie die Höhen der Strecke; der Boden darunter zählt nicht (importierte Kulisse, schwebende Objekte).";고정 높이: 높이 값이 트랙 높이와 같은 기준의 실제 높이입니다. 아래 지면은 상관없습니다 (가져온 풍경, 떠 있는 객체).;umgebung_ui.py
 Flatten;Ebnen;평탄화;umgebung_ui.py
 "Flatten levels to the height where the stroke starts; Erase returns the ground to the generated height.";"Ebnen gleicht auf die Höhe am Anfang des Strichs an; Löschen gibt dem Boden die erzeugte Höhe zurück.";평탄화는 획을 시작한 지점의 높이로 맞추고, 지우기는 지면을 생성된 높이로 되돌립니다.;umgebung_ui.py
 Foundation: the build levels the ground under the object to its highest point (objects on slopes).;Fundament: Der Bau ebnet das Gelände unter dem Objekt auf seine höchste Stelle ein (Objekte am Hang).;기초: 빌드가 객체 아래 지면을 가장 높은 지점에 맞춰 평평하게 만듭니다(경사지의 객체).;umgebung_ui.py
@@ -1568,6 +1621,7 @@ Speed: appears after the racing-line run (starts automatically after a change, o
 {length:.0f} m · station from ;{length:.0f} m · Station ab ;{length:.0f} m · 스테이션 기준 ;views.py
 {s1:.0f} m · station from {origin} · zoom (double-click: whole lap);{s1:.0f} m · Station ab {origin} · Zoom (Doppelklick: ganze Runde);{s1:.0f} m · 스테이션 기준 {origin} · 확대/축소 (두 번 클릭: 랩 전체);views.py
 {station:.0f} m · {v_here:.0f} km/h;{station:.0f} m · {v_here:.0f} km/h;{station:.0f} m · {v_here:.0f} km/h;views.py
+{sekunden} s;{sekunden} s;{sekunden}초;warten.py
 "
 Field in the definition: {key}";"
 Feld in der Definition: {key}";"
@@ -1678,8 +1732,10 @@ Calculating racing line …;Fahrlinie wird berechnet …;레이싱 라인을 계
 Calculating racing line … {zeit};Fahrlinie wird berechnet … {zeit};레이싱 라인을 계산하는 중 … {zeit};window.py
 Calculating suggestion (seed {seed});Vorschlag (Seed {seed}) wird berechnet;제안을 계산하는 중 (시드 {seed});window.py
 Calculating suggestion …;Vorschlag wird berechnet …;제안 계산 중 …;window.py
+Calculating the preview, then the direction is reversed …;Die Vorschau wird berechnet, dann wird die Richtung umgekehrt …;미리보기를 계산한 뒤 방향을 뒤집습니다 …;window.py
 Camera group {gruppe} follows the track automatically.;Kameragruppe {gruppe} folgt der Strecke automatisch.;카메라 그룹 {gruppe}은(는) 트랙을 자동으로 따라갑니다.;window.py
 Camera group {gruppe} selected: change it on the right.;Kameragruppe {gruppe} gewählt: rechts ändern.;카메라 그룹 {gruppe} 선택됨: 오른쪽에서 바꾸세요.;window.py
+cameras calculated again;Kameras neu berechnet;카메라를 다시 계산했습니다;window.py
 Cameras calculated: {zonen} trigger zones, {kameras} cameras · Ctrl+Z: undo;Kameras berechnet: {zonen} Auslösezonen, {kameras} Kameras · Strg+Z: rückgängig;카메라 계산됨: 트리거 구역 {zonen}개, 카메라 {kameras}대 · Ctrl+Z: 되돌리기;window.py
 Cameras further out · m;Kameras weiter außen · m;카메라를 더 바깥으로 · m;window.py
 Cameras higher · m;Kameras höher · m;카메라를 더 높이 · m;window.py
@@ -1729,6 +1785,7 @@ clockwise;im Uhrzeigersinn;시계 방향;window.py
 Close the lap and wait for the preview first.;Zuerst die Runde schließen und auf die Vorschau warten.;먼저 랩을 닫고 미리보기를 기다리세요.;window.py
 Close the lap first (at least four control points).;Erst die Runde schließen (mindestens vier Kontrollpunkte).;먼저 랩을 닫으세요 (컨트롤 포인트 4개 이상).;window.py
 Close the lap first: gaps are filled along the computed track.;Erst die Runde schließen: Gefüllt wird entlang der berechneten Strecke.;먼저 랩을 닫으세요. 간격은 계산된 트랙을 따라 채워집니다.;window.py
+Close the lap first: sections and zones need the length of the lap.;Erst die Runde schließen: Abschnitte und Zonen brauchen die Rundenlänge.;먼저 랩을 닫으세요: 구간과 구역에는 랩 길이가 필요합니다.;window.py
 Closing gap;Schlusslücke;닫힘 틈;window.py
 Clothoid;Klothoide;클로소이드;window.py
 Clothoid parameter A as a share of the smallest radius. Larger = longer transitions.;Klothoidenparameter A als Anteil des kleinsten Radius. Größer = längere Übergänge.;가장 작은 반경에 대한 클로소이드 매개변수 A의 비율. 클수록 전환이 길어집니다.;window.py
@@ -1809,6 +1866,7 @@ Draft state E{revision};Entwurfsstand E{revision};초안 상태 E{revision};wind
 Drag horizontally to select a range A→B · drag vertically to change the banking.;Waagerecht ziehen wählt einen Bereich A→B · senkrecht ziehen ändert die Querneigung.;가로로 끌면 범위 A→B를 고르고, 세로로 끌면 뱅킹이 바뀝니다.;window.py
 Drag horizontally to select a range A→B · drag vertically to change the height.;Waagerecht ziehen wählt einen Bereich A→B · senkrecht ziehen ändert die Höhe.;가로로 끌면 범위 A→B를 고르고, 세로로 끌면 높이가 바뀝니다.;window.py
 Drag horizontally to select a range A→B.;Waagerecht ziehen wählt einen Bereich A→B.;가로로 끌면 범위 A→B를 고릅니다.;window.py
+Driving direction reversed;Fahrtrichtung umgekehrt;주행 방향을 뒤집었습니다;window.py
 DRS activation after · m;DRS-Aktivierung danach · m;그 뒤 DRS 활성화 · m;window.py
 DRS can be opened this many metres after the straight begins.;DRS lässt sich so viele Meter nach Beginn der Geraden öffnen.;직선 시작 뒤 이만큼부터 DRS를 열 수 있습니다(m).;window.py
 DRS detection before · m;DRS-Erkennung vorher · m;그 전 DRS 감지 · m;window.py
@@ -1843,6 +1901,7 @@ Example not found: {error};Beispiel nicht gefunden: {error};예시를 찾을 수
 Exit;Beenden;종료;window.py
 Exit after finish · m;Ausfahrt nach Ziel · m;결승 이후 출구 · m;window.py
 External output · relation to the draft unchecked · read-only;Externe Ausgabe · Zuordnung zum Entwurf ungeprüft · schreibgeschützt;외부 출력 · 초안과의 관계는 확인하지 않음 · 읽기 전용;window.py
+F1 25 also has {track} with its own AI: load it from the template;F1 25 hat auch {track} mit eigener KI: als Vorlage laden;F1 25에는 자체 AI가 있는 {track} 트랙도 있습니다: 템플릿으로 불러오세요;window.py
 Fill gaps ({anzahl});Lücken füllen ({anzahl});간격 채우기 ({anzahl});window.py
 Filled {anzahl} gap(s) with {added} points along the visible track · Ctrl+Z: undo.;{anzahl} Lücke(n) mit {added} Punkten entlang der sichtbaren Strecke gefüllt · Strg+Z: rückgängig.;보이는 트랙을 따라 간격 {anzahl}곳을 점 {added}개로 채웠습니다 · Ctrl+Z: 실행 취소.;window.py
 Filling gaps needs an up-to-date preview (Ctrl+Enter) and no reversed direction.;Lücken füllen braucht eine aktuelle Vorschau (Strg+Enter) und keine umgekehrte Richtung.;간격을 채우려면 최신 미리보기(Ctrl+Enter)가 필요하고 방향이 반대가 아니어야 합니다.;window.py
@@ -1946,7 +2005,7 @@ Left half of the road width in driving direction, in metres. For an asymmetric r
 Length of the segment along the centreline in metres.;Länge des Segments entlang der Mittellinie in Metern.;중심선을 따른 구간 길이(m).;window.py
 Length of the white line from the end of the speed limit along the pit exit. Crossing it counts as leaving the pit lane. Empty = speed limit line + run-up + 40 m.;Länge der weißen Linie vom Ende des Tempolimits entlang der Boxenausfahrt. Wer sie überfährt, verlässt die Boxengasse. Leer = Linie Tempolimit-Ende + Anlauf + 40 m.;속도 제한 종료 지점부터 피트 출구를 따라 이어지는 흰색 선의 길이. 이 선을 넘으면 피트 레인을 벗어난 것으로 봅니다. 비움 = 속도 제한 종료선 + 런업 + 40 m.;window.py
 Length of the white line that separates the pit entry from the track. It ends where the run-up ends, its open end lies on the track. The pit entry starts this much earlier.;Länge der weißen Linie, die die Boxeneinfahrt von der Strecke trennt. Sie endet am Ende des Anlaufs, ihr offenes Ende liegt auf der Fahrbahn. Die Boxeneinfahrt beginnt um so viel früher.;피트 입구와 트랙을 구분하는 흰색 선의 길이. 런업이 끝나는 곳에서 끝나며 열린 끝은 트랙 위에 있습니다. 피트 입구는 그만큼 일찍 시작됩니다.;window.py
-Length over which changes of width and banking blend, in metres.;Länge, über die Änderungen von Breite und Querneigung auslaufen, in Metern.;폭과 뱅킹 변화가 이어지는 길이(m).;window.py
+Length over which changes of width and banking blend, in metres. Where cars are fast, banking gets a longer transition automatically.;Länge, über die Änderungen von Breite und Querneigung auslaufen, in Metern. Wo Autos schnell sind, bekommt die Querneigung von selbst einen längeren Übergang.;폭과 뱅킹 변화가 이어지는 길이(m). 차가 빠른 곳에서는 뱅킹 전환 구간이 자동으로 길어집니다.;window.py
 Length over which the kerb width grows at its start and shrinks at its end, in metres.;Länge, über die die Randsteinbreite am Anfang anwächst und am Ende ausläuft, in Metern.;연석 폭이 시작에서 늘어나고 끝에서 줄어드는 길이(m).;window.py
 Length over which the pit lane moves sideways from the track edge to its full distance, in metres.;Länge, über die die Boxengasse vom Fahrbahnrand auf ihren vollen Abstand wandert, in Metern.;피트 레인이 트랙 가장자리에서 전체 거리까지 옆으로 옮겨 가는 길이(m).;window.py
 Length over which the pit lane widens to its full width at the entry and narrows at the exit, in metres. The speed limit starts at its end unless you set it yourself.;Länge, über die die Boxengasse an der Einfahrt auf volle Breite wächst und an der Ausfahrt schmaler wird, in Metern. Das Tempolimit beginnt an ihrem Ende, wenn du es nicht selbst setzt.;피트 레인이 입구에서 전체 폭으로 넓어지고 출구에서 좁아지는 길이(m). 직접 정하지 않으면 속도 제한이 이 끝에서 시작합니다.;window.py
@@ -2041,9 +2100,11 @@ Optional upper limit for the racing line's curvature (1/radius). Empty = off.;Op
 Optional: how far the pit lane lies from the track along its length, as pairs [metres from the start of the pit entry, distance in m], e.g. [[0, 0], [60, 8], [250, 35], [520, 20]]. Between the points the distance changes smoothly without overshoot, this lets the pit lane split off early and far like at the Red Bull Ring. Empty = fixed Distance to track. Check BO-09 warns where the pit lane would fold on the inside of a corner.;Optional: wie weit die Boxengasse entlang ihrer Länge von der Strecke entfernt liegt, als Paare [Meter ab Beginn der Einfahrt, Abstand in m], z. B. [[0, 0], [60, 8], [250, 35], [520, 20]]. Zwischen den Punkten ändert sich der Abstand glatt ohne Überschwingen, so kann sich die Gasse wie am Red Bull Ring früh und weit trennen. Leer = fester Abstand Fahrbahn. Prüfregel BO-09 warnt, wo die Gasse in der Innenseite einer Kurve falten würde.;선택 사항: 피트 레인이 길이를 따라 트랙에서 얼마나 떨어져 있는지 [피트 입구 시작부터의 미터, 거리 m] 쌍으로 지정합니다. 예: [[0, 0], [60, 8], [250, 35], [520, 20]]. 점 사이에서는 거리가 넘침 없이 부드럽게 바뀌므로 레드불 링처럼 피트 레인을 일찍 멀리 분리할 수 있습니다. 비움 = 고정된 트랙까지의 거리. 검사 BO-09는 코너 안쪽에서 피트 레인이 접히는 곳을 경고합니다.;window.py
 Or click the track to put the station cursor there and use the button below.;Oder die Strecke anklicken, um den Stationscursor dorthin zu setzen, und den Knopf unten nutzen.;또는 트랙을 클릭해 스테이션 커서를 놓고 아래 버튼을 쓰세요.;window.py
 Order reversed · Ctrl+Z: undo.;Reihenfolge umgekehrt · Strg+Z: rückgängig.;순서를 뒤집었습니다 · Ctrl+Z: 되돌리기.;window.py
+original track kept;Originalstrecke bleibt erhalten;원본 트랙 유지;window.py
 Outer run-out · m;Außennachlauf · m;바깥 이탈 거리 · m;window.py
 Outside kerbs run from the apex to this many metres after the end of the corner.;Äußere Randsteine laufen vom Scheitel bis so viele Meter nach dem Kurvenende.;바깥쪽 연석은 정점부터 코너 끝 뒤 이만큼까지 이어집니다(m).;window.py
 overlaps the track at {anzahl} points (red) · “Cut overlap” or move it;überschneidet die Strecke an {anzahl} Punkten (rot) · „Überstand abschneiden“ oder verschieben;트랙과 {anzahl}곳에서 겹침 (빨강) · “겹친 부분 잘라내기” 또는 옮기기;window.py
+own camera changes dropped;eigene Kameraänderungen verworfen;직접 바꾼 카메라 설정은 삭제했습니다;window.py
 Own models are stored in the subfolder modelle of the project, so the project needs a folder first.;Eigene Modelle liegen im Unterordner modelle des Projekts, das Projekt braucht deshalb zuerst einen Ordner.;내 모델은 프로젝트의 modelle 하위 폴더에 저장되므로 프로젝트에 먼저 폴더가 필요합니다.;window.py
 package;paket;패키지;window.py
 Partial starts after · m;Partial beginnt nach · m;파셜 시작 · 그 뒤 m;window.py
@@ -2054,6 +2115,8 @@ Pit boxes;Boxenplätze;피트 박스;window.py
 Pit entry boundary length · m;Länge der Einfahrtslinie · m;피트 진입 경계선 길이 · m;window.py
 Pit exit boundary length · m;Länge der Ausfahrtslinie · m;피트 출구 경계선 길이 · m;window.py
 Pit lane half width · m;Boxenspur halbe Breite · m;피트 레인 절반 너비 · m;window.py
+pit lane now on the left;Boxengasse jetzt links;피트 레인이 이제 왼쪽;window.py
+pit lane now on the right;Boxengasse jetzt rechts;피트 레인이 이제 오른쪽;window.py
 Pit lane selected: drag the squares at entry and exit on the map or change the values on the right.;Boxengasse gewählt: Quadrate an Ein- und Ausfahrt auf der Karte ziehen oder Werte rechts ändern.;피트 레인이 선택됨: 지도의 입구·출구 사각형을 끌거나 오른쪽 값을 바꾸세요.;window.py
 Pit line offset towards the track · m;Boxenlinie zur Strecke versetzt · m;피트 라인을 트랙 쪽으로 옮긴 거리 · m;window.py
 Pit speed release line before exit · m;Linie Tempolimit-Ende vor der Ausfahrt · m;출구 앞 속도 제한 해제선 · m;window.py
@@ -2111,6 +2174,8 @@ Ramp · m;Rampe · m;램프 · m;window.py
 Read an existing strecke_logik.json;Vorhandene strecke_logik.json lesen;있는 strecke_logik.json 읽기;window.py
 read-only: unknown project version;nur lesend: unbekannte Projektfassung;읽기 전용: 알 수 없는 프로젝트 버전;window.py
 Reading template {name};Vorlage {name} wird gelesen;템플릿 {name}을(를) 읽는 중;window.py
+Reading track;Strecke lesen;트랙 읽기;window.py
+Reading {name};{name} wird gelesen;{name} 읽는 중;window.py
 Rebuilding the catalogue (this takes a while) …;Katalog wird neu aufgebaut (das dauert) …;카탈로그를 다시 만드는 중 (시간이 걸립니다) …;window.py
 Recalculate preview;Vorschau neu berechnen;미리보기 다시 계산;window.py
 Record the results of your playtests;Ergebnisse deiner Spieltests notieren;플레이 테스트 결과 적기;window.py
@@ -2175,7 +2240,7 @@ Select, drag, rotate;Wählen, ziehen, drehen;선택, 끌기, 회전;window.py
 Selected object;Ausgewähltes Objekt;선택한 오브젝트;window.py
 Set 11 pit boxes;11 Boxen einstellen;피트 박스 11개로 설정;window.py
 Set game world offset …;Spielweltversatz einstellen …;게임 세계 오프셋 설정 …;window.py
-"Set the height for all; — = mixed values. Rotate: round handle above the selection box.";"Höhe für alle setzen; — = gemischte Werte. Drehen: runder Griff über dem Auswahlkasten.";모두의 높이를 설정. — = 값이 섞여 있음. 회전: 선택 상자 위의 둥근 손잡이.;window.py
+"Set the height for all; — = mixed values. Move or rotate the points with the two handles above the selection box.";"Höhe für alle setzen; — = gemischte Werte. Verschieben und drehen: die beiden Griffe über dem Auswahlkasten.";모두의 높이를 설정. — = 값이 섞여 있음. 이동·회전: 선택 상자 위의 두 손잡이.;window.py
 Sets the game world offset that the check suggests (KO-02), so the track lies inside the hole of the outer terrain. Undo with Ctrl+Z.;Setzt den Spielweltversatz, den die Prüfung vorschlägt (KO-02), damit die Strecke im Loch des Außengeländes liegt. Rückgängig mit Strg+Z.;검사가 제안한 게임 월드 오프셋(KO-02)을 설정해 트랙이 바깥 지형의 구멍 안에 놓이게 합니다. Ctrl+Z로 되돌립니다.;window.py
 Settings for this bridge only, italic = value of the category Bridges. ● in the list = own settings.;Einstellungen nur für diese Brücke, kursiv = Wert der Kategorie Brücken. ● in der Liste = eigene Einstellungen.;이 다리만의 설정이며, 기울임꼴 = 다리 항목의 값입니다. 목록의 ● = 자체 설정.;window.py
 Settings for this corner only, italic = automatic. ● in the list = own settings.;Einstellungen nur für diese Kurve, kursiv = automatisch. ● in der Liste = eigene Einstellungen.;이 코너에만 적용되는 설정, 기울임꼴 = 자동. 목록의 ● = 직접 지정한 설정.;window.py
@@ -2244,6 +2309,7 @@ The analysis appears after the racing-line run (automatically after a change or 
 The barrier never comes closer to the road than this, in metres.;Die Barriere kommt der Fahrbahn nie näher als so viele Meter.;방호벽은 도로에 이보다 가까이 오지 않습니다(m).;window.py
 The bridges appear here once the track crosses itself (preview). Each bridge can then get its own deck, clearance, barrier distance, taper and abutment slope.;Die Brücken erscheinen hier, sobald sich die Strecke selbst kreuzt (Vorschau). Dann kann jede Brücke eigene Plattendicke, lichte Höhe, Barrierenabstand, Verjüngung und Widerlagerneigung bekommen.;트랙이 스스로 교차하면(미리보기) 여기에 다리가 나타납니다. 그러면 다리마다 상판 두께, 여유 높이, 배리어 거리, 전이, 교대 경사를 따로 정할 수 있습니다.;window.py
 "The calculation belongs to an older draft; the new state follows automatically.";"Berechnung gehört zu einem älteren Entwurf; neuer Stand folgt automatisch.";계산은 이전 초안의 것입니다. 새 상태가 자동으로 따라옵니다.;window.py
+"The cars drive the lap the other way round. The track stays where it is; pit lane, finish line, zones, sections and corner settings move along. Ctrl+Z undoes it.";"Die Autos fahren die Runde andersherum. Die Strecke bleibt, wo sie ist; Boxengasse, Ziellinie, Zonen, Abschnitte und Kurveneinstellungen ziehen mit. Strg+Z macht es rückgängig.";차량이 랩을 반대로 주행합니다. 트랙은 그대로 있고 피트 레인, 결승선, 구역, 구간, 코너 설정이 함께 바뀝니다. Ctrl+Z로 취소합니다.;window.py
 The chosen folder already contains a project. Replace it?;Der gewählte Ordner enthält bereits ein Projekt. Ersetzen?;고른 폴더에 이미 프로젝트가 있습니다. 바꿀까요?;window.py
 The clipboard contains no image. Take a snip with Win+Shift+S, then paste.;Die Zwischenablage enthält kein Bild. Ausschnitt mit Win+Umschalt+S aufnehmen, dann einfügen.;클립보드에 그림이 없습니다. Win+Shift+S로 캡처한 뒤 붙여넣으세요.;window.py
 The corners appear here after the racing line check (Check, or automatic racing line under View → Automation). Each corner can then get its own kerbs, gravel bed, distance boards and AI speed.;Die Kurven erscheinen hier nach dem Fahrlinienlauf (Prüfen oder automatische Fahrlinie unter Ansicht → Automatik). Dann bekommt jede Kurve eigene Randsteine, Kiesbett, Entfernungstafeln und KI-Tempo.;레이싱 라인 계산(검사 또는 보기 → 자동화의 자동 레이싱 라인) 후 여기에 코너가 나타납니다. 그다음 각 코너에 연석, 자갈 구역, 거리 표지판, AI 속도를 따로 지정할 수 있습니다.;window.py
@@ -2258,6 +2324,7 @@ The gravel bed ends this many metres after the corner.;Das Kiesbett endet so vie
 The gravel bed starts this many metres before the apex.;Das Kiesbett beginnt so viele Meter vor dem Scheitel.;자갈 구역이 정점 앞 이만큼에서 시작합니다(m).;window.py
 The height runs straight between control points: points at the same height give a level stretch, a ramp ends without a bump. Off: the height follows the curve through the points and can swing above or below them (check GE-05).;Die Höhe verläuft zwischen den Kontrollpunkten formtreu: Punkte auf gleicher Höhe ergeben ein ebenes Stück, eine Rampe endet ohne Buckel. Aus: Die Höhe folgt der Kurve durch die Punkte und kann über oder unter sie schwingen (Prüfung GE-05).;제어점 사이에서 높이가 곧게 이어집니다: 같은 높이의 점들은 평탄한 구간이 되고 경사로는 튀어나옴 없이 끝납니다. 끄면 높이가 점을 지나는 곡선을 따라 점보다 위나 아래로 흔들릴 수 있습니다 (검사 GE-05).;window.py
 The lap is open: create at least four points and close the lap.;Die Runde ist offen: mindestens vier Punkte anlegen und die Runde schließen.;랩이 열려 있습니다. 점을 네 개 이상 만들고 랩을 닫으세요.;window.py
+The original track can't be shown on the map: {error};Die Originalstrecke kann nicht auf der Karte gezeigt werden: {error};원본 트랙을 지도에 표시할 수 없습니다: {error};window.py
 The partial part starts this many metres after the zone start (game tracks: 60 m).;Der Teilbereich beginnt so viele Meter nach dem Zonenbeginn (Spielstrecken: 60 m).;부분 구역은 구역 시작 뒤 이만큼에서 시작합니다(게임 트랙: 60 m).;window.py
 The project is saved in a new folder with this name.;Das Projekt wird in einem neuen Ordner mit diesem Namen gespeichert.;프로젝트가 이 이름의 새 폴더에 저장됩니다.;window.py
 "The racing line could not be calculated; the assistant needs it.";"Die Ideallinie ließ sich nicht berechnen; der Assistent braucht sie.";레이싱 라인을 계산할 수 없습니다. 어시스턴트에 필요합니다.;window.py
@@ -2432,7 +2499,9 @@ Zoom out of the map;Herauszoomen;축소;window.py
 {n} message from the last build|{n} messages from the last build;{n} Meldung aus dem letzten Bau|{n} Meldungen aus dem letzten Bau;지난 빌드의 메시지 {n}개|지난 빌드의 메시지 {n}개;window.py
 {n} object banked towards the corner inside (up to {maximum}°) · Ctrl+Z undoes.|{n} objects banked towards the corner inside (up to {maximum}°) · Ctrl+Z undoes.;{n} Objekt zur Kurveninnenseite geneigt (bis {maximum}°) · Strg+Z macht rückgängig.|{n} Objekte zur Kurveninnenseite geneigt (bis {maximum}°) · Strg+Z macht rückgängig.;오브젝트 {n}개를 코너 안쪽으로 기울였습니다 (최대 {maximum}°) · Ctrl+Z로 실행 취소.|오브젝트 {n}개를 코너 안쪽으로 기울였습니다 (최대 {maximum}°) · Ctrl+Z로 실행 취소.;window.py
 {n} rule is checked during the build|{n} rules are checked during the build;{n} Regel prüft erst der Bau|{n} Regeln prüft erst der Bau;규칙 {n}개는 빌드할 때 검사|규칙 {n}개는 빌드할 때 검사;window.py
+{n} section turned|{n} sections turned;{n} Abschnitt gedreht|{n} Abschnitte gedreht;구간 {n}개 뒤집음|구간 {n}개 뒤집음;window.py
 {n} with your own value|{n} with your own values;{n} mit eigenem Wert|{n} mit eigenen Werten;{n}개는 직접 정한 값|{n}개는 직접 정한 값;window.py
+{n} zone turned|{n} zones turned;{n} Zone gedreht|{n} Zonen gedreht;구역 {n}개 뒤집음|구역 {n}개 뒤집음;window.py
 {titel}: applied {n} changes · Ctrl+Z undoes it;{titel}: {n} Änderungen übernommen · Strg+Z macht es rückgängig;{titel}: 변경 {n}개 적용 · Ctrl+Z로 되돌리기;window.py
 {track} (template);{track} (Vorlage);{track} (템플릿);window.py
 “{name}” imported · click the map to place it;„{name}“ importiert · Klick in die Karte setzt es;“{name}” 가져옴 · 지도를 클릭하면 놓입니다;window.py

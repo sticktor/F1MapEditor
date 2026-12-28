@@ -415,6 +415,13 @@ def instanz_verschieben(paket: Paket, index: int, position) -> Instanz:
     return instanz
 
 
+def register(paket: Paket) -> tuple:
+    """(Instanzen, Namen, IDs) für ``instanz_hinzufuegen(…, register=…)``: Beim Setzen vieler Instanzen prüft es Name und ID damit gegen
+    Mengen statt jedes Mal gegen alle vorhandenen (3.000 Objekte: Minuten statt Sekunden). Gilt, solange nur so hinzugefügt wird."""
+    instanzen = paket.instanzen()
+    return instanzen, {i.name for i in instanzen}, {i.uniqueid for i in instanzen}
+
+
 def instanz_hinzufuegen(paket: Paket, vorlage_index: int, position, name: str,
                        uniqueid: Optional[bytes] = None, *, register=None) -> Instanz:
     """Instanz eines vorhandenen Modells samt Komponenten aus Vorlage klonen.

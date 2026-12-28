@@ -27,14 +27,33 @@ OBJEKT_SCHLUESSEL = ("id", "modell", "x", "z", "hoehe_m", "drehung_grad", "skala
 #: tiefsten Bodenpunkt, Geometrie über dem Ursprung mit der Unterkante; ``ursprung`` = Modellursprung auf den Boden
 #: (bis 14.11.2026); ``unterkante`` = Unterkante der AABB immer auf den Boden. Siehe docs/mapeditor/objekte_ausrichtung.md
 #: ``fundament`` (20.11.2026): der Bau ebnet das Gelände unter dem Grundriss auf die höchste Stelle ein (Objekte am Hang)
-BODEN_MODI = ("auto", "ursprung", "unterkante", "fundament")
+#: ``absolut`` (23.12.2026): ``hoehe_m`` ist die Höhe selbst (Höhenbezug der Strecke), unabhängig vom Boden
+BODEN_MODI = ("auto", "ursprung", "unterkante", "fundament", "absolut")
 BODEN_NAMEN = {"auto": N_("Automatic (lowest point)"), "ursprung": N_("Model origin"),
-               "unterkante": N_("Bottom of the model"), "fundament": N_("Foundation")}
+               "unterkante": N_("Bottom of the model"), "fundament": N_("Foundation"), "absolut": N_("Fixed height")}
+#: Große Kacheln (importierte Kulisse) zeichnet die Karte ab diesem Radius nur als Umriss
+KACHEL_RADIUS_M = 40.0
+
+
+def ist_kachel(objekt, radius_m):
+    """Importierte Kulissenkachel: ein Modell mit vielen Gebäuden in fester Höhe, das die Strecke überdecken darf."""
+    return objekt.get("boden") == "absolut" and bool(objekt.get("ueber_fahrbahn")) and radius_m >= KACHEL_RADIUS_M
+
+
+def objekt_hoehe(objekt, boden_hoehe):
+    """Höhe des Modellursprungs in der 3D-Ansicht: Boden an der Stelle + ``hoehe_m``, in fester Höhe nur ``hoehe_m``."""
+    h = float(objekt.get("hoehe_m", 0.0))
+    if objekt.get("boden") == "absolut" or boden_hoehe is None:
+        return h
+    return float(boden_hoehe(objekt["x"], objekt["z"])) + h
+
+
 #: Herkunft der Vorderseite: Projekt (umgebung.json → vorderseiten), Originalstrecken, Annahme aus dem Grundriss
 VORNE_QUELLEN = {"projekt": N_("set in this project"), "spiel": N_("from the game's tracks"),
                  "annahme": N_("assumed (long side)")}
 SKALA_MIN, SKALA_MAX = 0.2, 5.0
-HOEHE_MIN, HOEHE_MAX = -50.0, 500.0
+#: weit gefasst, weil ``hoehe_m`` in fester Höhe (``boden: absolut``) die Höhe selbst ist und Strecken über 100 m Höhenunterschied haben
+HOEHE_MIN, HOEHE_MAX = -500.0, 1500.0
 #: Grenze der Hinweisregel UMG_VIELE (UM-05)
 VIELE_OBJEKTE = 3000
 #: Streuen: so viele Objekte höchstens je Vorgang (Schutz vor versehentlich riesigen Flächen)

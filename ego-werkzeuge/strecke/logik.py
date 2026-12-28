@@ -9,7 +9,7 @@ Entwurfsentscheidungen, keine Spieltestbelege.
 import uuid
 import numpy as np
 from . import zonen
-from .mittellinie import laeufe, periodisch_interp
+from .mittellinie import laeufe, periodisch_gauss, periodisch_interp
 from .geometrie import STARTPLATZ_QUER_M
 from .querprofil import (
     PIT_AUSFAHRT_STREIFEN_M,
@@ -214,6 +214,134 @@ BOX_GLAETTUNG_M = 12.0
 BOX_GLAETTUNG_DURCHGAENGE = 6
 
 
+#: Bremslinien der Hauptroute, die ein Grundpaket mit in die Kurven bringt (Portimão 15), und ihr Mindestabstand in Toren
+BREMSLINIEN_JE_RUNDE, BREMSLINIEN_ABSTAND_TORE = 15, 3
+#: Abstand der KI-Tore nach dem Radius der Ideallinie, Median der 9.271 Tore aller 28 Spielstrecken: Radius (m) → Abstand (m). Bis 25.12.2026
+#: standen unsere Tore überall 15 m auseinander; in Haarnadeln las die KI dadurch einen um die Hälfte zu großen Radius
+TOR_RADIUS_M = (15.0, 30.0, 55.0, 80.0, 110.0, 165.0, 275.0, 525.0, 1100.0, 3000.0)
+TOR_SCHRITT_M = (6.5, 8.0, 9.4, 10.2, 11.0, 11.6, 12.8, 14.8, 16.0, 26.0)
+#: Bei diesem Wert von ``logik.gate_schritt_m`` gelten genau diese Abstände, sonst im Verhältnis größer oder kleiner
+TOR_BEZUG_M = 15.0
+#: Krümmung und Abstand ändern sich gleitend (m)
+TOR_KRUEMMUNG_GLATT_M, TOR_ABSTAND_GLATT_M = 5.0, 12.0
+#: So viele Tore bekommt die Hauptroute höchstens (Originale mit Boxengasse höchstens 571); lange Strecken bekommen größere Abstände
+TORE_MAX = 500
+#: Um diesen Faktor dürfen die Tore für die Bremslinien des Grundpakets höchstens zusammenrücken
+TOR_ENGER_MIN = 0.4
+
+
+def tore_verteilen(L: float, s, kruemmung, schritt: float, streckung=1.0) -> np.ndarray:
+    """Stationen der KI-Tore einer Runde, das erste an Station 0: dicht in engen Kurven, weit auf Geraden wie im Spiel (``TOR_RADIUS_M``).
+    ``kruemmung``: Krümmung der Ideallinie (1/m) an den gleichmäßigen Stationen ``s``, ``streckung``: ihr Weg je Meter Mittellinie."""
+    ds = L / len(s)
+    k = periodisch_gauss(np.abs(np.asarray(kruemmung, float)), TOR_KRUEMMUNG_GLATT_M / ds)
+    abstand = np.interp(1.0 / np.maximum(k, 1e-6), TOR_RADIUS_M, TOR_SCHRITT_M) * schritt / TOR_BEZUG_M
+    dichte = periodisch_gauss(np.asarray(streckung, float) / abstand, TOR_ABSTAND_GLATT_M / ds)
+    summe = np.r_[0.0, np.cumsum(dichte)] * ds
+    n = int(np.clip(round(summe[-1]), 16, TORE_MAX))
+    return np.interp(np.arange(n) * summe[-1] / n, summe, np.r_[np.asarray(s, float), L])
+
+
+def _tore(pl, kurven, ml, rl) -> np.ndarray:
+    """Stationen der KI-Tore der Hauptroute. Auf Runden mit wenigen kurzen Kurven rücken sie zusammen (25.12.2026): Alle Bremslinien des
+    Grundpakets liegen in Kurven, mindestens drei Tore auseinander; ein Oval mit zwei Kurven von 100 m Radius hatte dafür zu wenige
+    Tore (KI-04, Bau brach ab), ohne dass man im Editor etwas tun konnte. Die Probe ist dieselbe wie im Bau."""
+    L = ml.laenge
+    schritt = float(pl['gate_schritt_m'])
+    if pl.get('gate_verteilung', 'radius') == 'gleichmaessig':
+        verteilen = lambda f: np.arange(max(16, int(round(L / (schritt * f))))) * L / max(16, int(round(L / (schritt * f))))      # noqa: E731,E501
+    else:
+        k = periodisch_interp(ml.s, rl.s_ml, rl.kappa, L)
+        p = _punkt(ml, ml.s, rl.alpha_ml)[:, [0, 2]]
+        weg = np.hypot(*(np.roll(p, -1, axis=0) - p).T) * len(ml.s) / L
+        verteilen = lambda f: tore_verteilen(L, ml.s, k, schritt * f, weg)                                                      # noqa: E731
+    sg = verteilen(1.0)
+    grenzen = [(kv['i_anfang'] * ml.ds, kv['i_ende'] * ml.ds) for kv in kurven]
+    in_kurve = lambda sg, a, e: int(((sg - a) % L <= (e - a) % L).sum())                                                        # noqa: E731
+    if not grenzen or sum(int(np.ceil(in_kurve(sg, a, e) / 5)) for a, e in grenzen) >= BREMSLINIEN_JE_RUNDE:
+        return sg
+    from . import spiel_welt
+
+    def reicht(sg):
+        orte = _punkt(ml, sg, periodisch_interp(sg, ml.s, rl.alpha_ml, L))
+        tor = lambda ss: {'gate_id': naechstes_tor(sg, ss, L)}               # noqa: E731
+        probe = {'gates': [{'id': i, 'name': '', 'progress': float(x / L), 'position': p} for i, (x, p) in enumerate(zip(sg, orte))],
+                 'brake_lines': [], 'corner_start_lines': [tor(a) for a, _e in grenzen], 'corner_end_lines': [tor(e) for _a, e in grenzen]}
+        try:
+            spiel_welt._bremslinien_in_kurven(probe, BREMSLINIEN_JE_RUNDE, BREMSLINIEN_ABSTAND_TORE, {})
+        except spiel_welt.WeltFehler:
+            return False
+        return True
+    f = 1.0
+    while f > TOR_ENGER_MIN and not reicht(sg):
+        f = max(TOR_ENGER_MIN, f - 0.04)
+        sg = verteilen(f)
+    return sg
+
+
+def naechstes_tor(sg, station: float, L: float) -> int:
+    """Nummer des Tors, das der Station (m) am nächsten liegt."""
+    x = float(station) % L
+    i = int(np.searchsorted(sg, x)) % len(sg)
+    davor = (i - 1) % len(sg)
+    return i if (sg[i] - x) % L < (x - sg[davor]) % L else davor
+
+
+#: Auf den beiden Haupttoren, an denen die KI-Boxenroute abzweigt und einmündet, liegt in keiner der 28 Spielstrecken eine dieser Linien,
+#: und die Verbindung ist nie kürzer als 6,2 m (Monza). Ein Bau, in dem beides nicht stimmte, stürzte beim Laden ab (Velopark, 26.12.2026).
+BOX_ANSCHLUSS_LINIEN = ('corner_start_lines', 'corner_end_lines', 'brake_lines', 'retire_lines')
+BOX_ANSCHLUSS_MIN_M = 6.0
+#: So viele Tore weit wird ein freies gesucht
+BOX_ANSCHLUSS_SUCHE = 12
+
+
+def box_anschluesse(ai) -> list:
+    """Abzweig und Einmündung der KI-Boxenroute: ``link`` (Eintrag aus ``links``), ``feld`` (Seite des Haupttors), ``tor``, ``boxentor``,
+    ``meter`` in Fahrtrichtung zwischen beiden (negativ: rückwärts), ``linien`` auf dem Haupttor und ``frei`` (nächstes Haupttor
+    entgegen bzw. in Fahrtrichtung ohne Linie und mit genug Abstand, None: keins)."""
+    route = next((r for r in ai.get('routes', []) if r.get('type') == 'pit'), None)
+    if route is None:
+        return []
+    links = {int(l['id']): l for l in ai['links']}
+    ort = {int(g['id']): np.asarray(g['position'], float)[[0, 2]] for g in ai['gates']}
+    haupt = sorted(int(g['id']) for g in ai['gates'] if 'pit' not in g['name'])
+    nr, n = {g: i for i, g in enumerate(haupt)}, len(haupt)
+    linien = {}
+    for k in BOX_ANSCHLUSS_LINIEN:
+        for l in ai.get(k, []):
+            linien.setdefault(int(l['gate_id']), []).append(k)
+
+    def meter(tor, boxentor, richtung):
+        t = ort[haupt[(nr[tor] + 1) % n]] - ort[haupt[(nr[tor] - 1) % n]]
+        return float((ort[tor] - ort[boxentor]) @ t) * richtung / max(float(np.hypot(*t)), 1e-9)
+    aus = []
+    for link, feld, gegen, richtung in ((links.get(int(route['from_link'])), 'from_gate', 'to_gate', -1),
+                                        (links.get(int(route['to_link'])), 'to_gate', 'from_gate', 1)):
+        if link is None or int(link[feld]) not in nr or int(link[gegen]) not in ort:
+            continue
+        tor, boxentor = int(link[feld]), int(link[gegen])
+        kandidaten = (haupt[(nr[tor] + richtung * k) % n] for k in range(min(BOX_ANSCHLUSS_SUCHE, n)))
+        aus.append({'link': link, 'feld': feld, 'tor': tor, 'boxentor': boxentor, 'meter': meter(tor, boxentor, richtung),
+                    'linien': linien.get(tor, []),
+                    'frei': next((k for k in kandidaten if k not in linien and meter(k, boxentor, richtung) >= BOX_ANSCHLUSS_MIN_M), None)})
+    return aus
+
+
+def boxenanschluesse_freihalten(ai) -> list:
+    """Legt Abzweig und Einmündung der KI-Boxenroute auf ein freies Haupttor (siehe ``BOX_ANSCHLUSS_LINIEN``), wenn auf dem jetzigen eine
+    Linie liegt oder das Boxentor zu nah ist. Läuft, wenn alle Linien feststehen. Rückgabe: Änderungen fürs Protokoll."""
+    geaendert = []
+    for a in box_anschluesse(ai):
+        if a['frei'] is not None and a['frei'] != a['tor']:
+            a['link'][a['feld']] = a['frei']
+            geaendert.append({'seite': 'einfahrt' if a['feld'] == 'from_gate' else 'ausfahrt', 'von': a['tor'], 'nach': a['frei'],
+                              'meter': round(a['meter'], 1), 'linien': a['linien']})
+    return geaendert
+
+
+#: Querneigung zur Kurveninnenseite (m je m, negativ = nach außen), ab der ein KI-Tor sie mitbekommt (``ki_neigung``, Wirkung in
+#: ``spiel_ki.kurvenfaktor``)
+KI_NEIGUNG_AB = 0.01
 #: racing limit der KI mit ``ideallinie.randstein_nutzen`` so weit innerhalb der weißen Linie (Originale: Median 0,2 m)
 KI_RACING_RESERVE_M = 0.2
 
@@ -635,9 +763,14 @@ def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
         grenzen_d['right_racing_limit'] = np.minimum(-st.wr + weiss + KI_RACING_RESERVE_M - anteil*k_r, rl.alpha_ml)
         grenzen_d['left_track_limit'] = st.wl + k_l
         grenzen_d['right_track_limit'] = -st.wr - k_r
+    if param['ideallinie'].get('wandgrenzen'):               # neben Mauern des Originals auch die KI beim Überholen nicht näher heran
+        from .rennlinie import wandgrenzen_an
+        w_l, w_r = wandgrenzen_an(ml, param['ideallinie'])
+        grenzen_d['left_racing_limit'] = np.maximum(np.minimum(grenzen_d['left_racing_limit'], w_l), rl.alpha_ml)
+        grenzen_d['right_racing_limit'] = np.minimum(np.maximum(grenzen_d['right_racing_limit'], -w_r), rl.alpha_ml)
     raender = {name: _punkt(ml, ml.s, d) for name, d in grenzen_d.items()}
-    ng = max(16, int(round(L / pl['gate_schritt_m'])))
-    sg = np.arange(ng) * L / ng
+    sg = _tore(pl, kurven, ml, rl)
+    ng = len(sg)
     alpha = periodisch_interp(sg, ml.s, rl.alpha_ml, L)
     gpos = _punkt(ml, sg, alpha)
     gt = periodisch_interp(sg, rl.s_ml, rl.t, L)
@@ -659,7 +792,14 @@ def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
         weg = []
         for j, typ in enumerate(typen):
             erwartet = 0 if typ == 'racing_line' else aa - grenzen_d[typ][idx]
-            ell = 0.0 if typ == 'racing_line' else _querabstand(p, norm, raender[typ], idx, erwartet)
+            try:
+                ell = 0.0 if typ == 'racing_line' else _querabstand(p, norm, raender[typ], idx, erwartet)
+            except ValueError:
+                if typ.endswith('run_off'):
+                    ell = float(erwartet)   # Auslaufrand faltet sich innen in einer engen Kehre: Abstand aus dem Querprofil
+                else:                       # enge, breite Kehre (Spa, La Source): Die Torlinie läuft am Innenrand vorbei, dort zählt sein nächster Punkt
+                    nah = raender[typ][(idx + np.arange(-70, 71)) % ml.anzahl][:, [0, 2]] - p[[0, 2]]
+                    ell = float(np.sign(erwartet) or 1.0) * float(np.linalg.norm(nah, axis=1).min())
             if typ == 'left_racing_limit' and 0 < ell < 0.01:
                 ell = 0.0
             if typ == 'right_racing_limit' and -0.01 < ell < 0:
@@ -673,6 +813,11 @@ def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
             'progress': float(fort.an(ss)),
             'waypoints': weg,
         })
+    # Querneigung zur Kurveninnenseite an den Toren (Höhe je Meter): Überhöhte Kurven bekommen einen höheren Kurvenfaktor der KI, nach außen
+    # geneigte einen kleineren (spiel_ki.kurvenfaktor). Nur Werte ab der Schwelle, damit die Logik ebener Strecken gleich bleibt
+    quer = (_punkt(ml, sg, alpha + 2.0)[:, 1] - _punkt(ml, sg, alpha - 2.0)[:, 1]) / 4.0          # + = links höher
+    nach_innen = -quer * np.sign(periodisch_interp(sg, rl.s_ml, rl.kappa, L))                      # Krümmung + = Linkskurve
+    ki_neigung = [{'gate_id': int(i), 'neigung': round(float(nach_innen[i]), 4)} for i in np.flatnonzero(np.abs(nach_innen) > KI_NEIGUNG_AB)]
     links = [{'id': 0, 'from_gate': ng - 1, 'to_gate': 0}]
     links += [{'id': i, 'from_gate': i - 1, 'to_gate': i} for i in range(1, ng)]
     routes = [{'id': 0, 'type': 'track', 'from_link': 0, 'to_link': ng - 1, 'from_route': 'track', 'to_route': 'track'}]
@@ -736,7 +881,7 @@ def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
                 'waypoints': weg,
             })
 
-        ein = int(round((box['main_s'][0] % L) / L * ng)) % ng
+        ein = naechstes_tor(sg, box['main_s'][0], L)
         # The nearest racing gate can be behind the pit route's merge point.
         # Leave at least a metre before the first forward gate to avoid a short
         # or reversed link at the handover.
@@ -747,7 +892,7 @@ def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
         routes.append({'id': 1, 'type': 'pit', 'from_link': ng, 'to_link': len(links) - 1, 'from_route': 'track', 'to_route': 'track'})
 
     def gate_id(ss):
-        return int(round((ss % L) / L * ng)) % ng
+        return naechstes_tor(sg, ss, L)
 
     kurvenlinien = []
     bremslinien = []
@@ -1078,6 +1223,7 @@ def logik_berechnen(ml, qp, rl, param, kurven, kreuzungen=None):
         'kurven': kurven,
         'kurven_tempo': kurven_tempo,
         'kurven_ki_faktor': kurven_ki_faktor,
+        **({'ki_neigung': ki_neigung} if ki_neigung else {}),
         'streckengrenzen': {
             'progress': fort.an(ml.s).tolist(),
             'links': raender['left_track_limit'].tolist(),

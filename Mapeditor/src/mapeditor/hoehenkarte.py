@@ -31,6 +31,7 @@ class Hoehenkarte:
         self.H = np.asarray(H, np.float64)
         self.x0, self.z0, self.raster = float(x0), float(z0), float(raster)
         self.quelle = quelle
+        self.naehe = (ABSTAND_STRECKE_M, UEBERGANG_STRECKE_M)      # (Abstand, Übergang) der Wirkung an der Strecke
 
     @property
     def nz(self):
@@ -47,7 +48,9 @@ class Hoehenkarte:
         return cls(np.full((nz, nx), np.nan), x0, z0, raster, quelle)
 
     def kopie(self):
-        return Hoehenkarte(self.H.copy(), self.x0, self.z0, self.raster, self.quelle)
+        k = Hoehenkarte(self.H.copy(), self.x0, self.z0, self.raster, self.quelle)
+        k.naehe = self.naehe
+        return k
 
     def gitter(self):
         return np.meshgrid(self.x0 + np.arange(self.nx) * self.raster, self.z0 + np.arange(self.nz) * self.raster)
@@ -84,6 +87,8 @@ def kodieren(karte, einheit_m=EINHEIT_M):
          "daten": base64.b64encode(zlib.compress(q.tobytes(), 9)).decode("ascii")}
     if karte.quelle:
         d["quelle"] = karte.quelle
+    if tuple(karte.naehe) != (ABSTAND_STRECKE_M, UEBERGANG_STRECKE_M):
+        d["abstand_strecke_m"], d["uebergang_strecke_m"] = karte.naehe
     return d
 
 
@@ -96,7 +101,10 @@ def dekodieren(d):
         raise ValueError("gelaende.hoehenkarte: size does not match the data")
     q = np.frombuffer(roh, "<i2").reshape(nz, nx)
     H = np.where(q == LEER, np.nan, q.astype(np.float64) * float(d.get("einheit_m", EINHEIT_M)))
-    return Hoehenkarte(H, d["x0"], d["z0"], float(d.get("raster_m", RASTER_M)), str(d.get("quelle") or ""))
+    karte = Hoehenkarte(H, d["x0"], d["z0"], float(d.get("raster_m", RASTER_M)), str(d.get("quelle") or ""))
+    karte.naehe = (min(max(float(d.get("abstand_strecke_m", ABSTAND_STRECKE_M)), 0.0), 200.0),
+                   min(max(float(d.get("uebergang_strecke_m", UEBERGANG_STRECKE_M)), 1.0), 500.0))
+    return karte
 
 
 _CACHE = {}
@@ -107,7 +115,8 @@ def aus_gelaende(gelaende):
     eintrag = (gelaende or {}).get("hoehenkarte")
     if not eintrag:
         return None
-    schluessel = (eintrag.get("daten"), eintrag.get("x0"), eintrag.get("z0"), eintrag.get("nx"))
+    schluessel = (eintrag.get("daten"), eintrag.get("x0"), eintrag.get("z0"), eintrag.get("nx"),
+                  eintrag.get("abstand_strecke_m"), eintrag.get("uebergang_strecke_m"))
     karte = _CACHE.get(schluessel)
     if karte is None:
         try:
@@ -124,9 +133,9 @@ def _glatt(t):
     return t * t * (3.0 - 2.0 * t)
 
 
-def gewicht(abstand_strecke, abstand_rand=None):
-    """Anteil der Sollhöhe (0 … 1) nach Abstand zur Strecke und zum Lochrand (m), wie im Bau."""
-    w = _glatt((np.asarray(abstand_strecke, float) - ABSTAND_STRECKE_M) / UEBERGANG_STRECKE_M)
+def gewicht(abstand_strecke, abstand_rand=None, naehe=(ABSTAND_STRECKE_M, UEBERGANG_STRECKE_M)):
+    """Anteil der Sollhöhe (0 … 1) nach Abstand zur Strecke und zum Lochrand (m), wie im Bau; ``naehe``: ``karte.naehe``."""
+    w = _glatt((np.asarray(abstand_strecke, float) - naehe[0]) / naehe[1])
     if abstand_rand is not None:
         w = w * _glatt((np.asarray(abstand_rand, float) - ABSTAND_RAND_M) / UEBERGANG_RAND_M)
     return w

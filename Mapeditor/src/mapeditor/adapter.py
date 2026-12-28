@@ -11,6 +11,7 @@ import sys
 import re
 import shutil
 import subprocess
+import time
 import runpy
 import zipfile
 
@@ -194,11 +195,12 @@ def swofty_auswerten(programm):
 
 
 def build_command(toolkit, project_folder, output, packages, name="entwurf", python=None,
-                  profile="empfohlen", carrier=None, ki_profil=False, options=None, umgebung=None):
+                  profile="empfohlen", carrier=None, ki_profil=False, options=None, umgebung=None, swofty=None):
     """AP24-Vertrag; alle Schreibziele liegen außerhalb Spiel und Installation.
 
     ``umgebung``: Pfad der ``umgebung.json`` (Umgebungsobjekte, Vertrag ``umgebung_vertrag.md``); ohne Angabe
-    gibt es keinen ``--umgebung``-Schalter und der Bau wie bisher (Bodenbewuchs geleert)."""
+    gibt es keinen ``--umgebung``-Schalter und der Bau wie bisher (Bodenbewuchs geleert). ``swofty``: ``swofty.exe``, damit ein Bau
+    mit erhaltenem Original die Renndaten der Spielstrecke aus der Spieldatenbank lesen kann."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name):
         raise ValueError(tr("Build name: 1–80 letters/digits, hyphen or underscore."))
     if profile != "empfohlen":
@@ -219,7 +221,8 @@ def build_command(toolkit, project_folder, output, packages, name="entwurf", pyt
                      "--traeger", str(Path(carrier or default_carrier(toolkit)).resolve()),
                      "--traeger-cache", str(writable_path(work / "traeger-cache")),
                      "--pruefsummen", "--arbeit-aufraeumen"] + ["--ki-daten", "profil" if ki_profil else "vorlage"] \
-        + _option_args(options) + (["--umgebung", str(Path(umgebung).resolve())] if umgebung else [])
+        + _option_args(options) + (["--umgebung", str(Path(umgebung).resolve())] if umgebung else []) \
+        + (["--swofty", str(swofty)] if swofty and (options or {}).get("original") else [])
 
 
 def _option_args(options):
@@ -258,6 +261,8 @@ def _option_args(options):
         args += ["--flagge", str(Path(flagge).resolve())]
     if options.get("traeger_teilen") and ziel == "swofty":
         args.append("--traeger-teilen")
+    if options.get("original") is not None:              # nur, wenn Import und Grundpaket dieselbe Spielstrecke sind
+        args += ["--original", "auto" if options["original"] else "aus"]
     if "renndaten" in options:
         args.append("--renndaten" if options["renndaten"] else "--no-renndaten")
     raster = options.get("raster")
@@ -608,6 +613,27 @@ class BuildJob(ProcessJob):
         self.process.kill()
 
 
+def kept_report(report, raw, track):
+    """Prüfbericht eines Projekts, dessen Original der Bau behält (``track``: Spielstrecke, sonst unverändert): nur Meldungen zu dem,
+    was neu gebaut wird, dazu der Vergleich ``{"behalten", "grund", "verlauf", …}`` für die Anzeige (docs/original_1zu1.md)."""
+    if not track:
+        return report, None
+    try:
+        from strecke import original, original_bau
+    except ImportError:                                  # älterer Werkzeugkasten
+        return report, None
+    ok, reason = original.moeglich(raw, track)
+    if ok:
+        try:
+            state = original.vergleichen(raw)
+            reason = original_bau.hindernis(raw, state)
+        except (ValueError, KeyError, TypeError, IndexError):
+            return report, None                          # ungültige Eingabe: die Meldung dazu steht im Bericht
+    if reason:
+        return original_bau.lage_filtern(report) if ok else report, {"behalten": False, "grund": reason}
+    return original_bau.meldungen_filtern(report, state), {"behalten": True, "grund": "", **state.als_dict()}
+
+
 def calculate_preview(request):
     """Delegiert sämtliche Streckenberechnungen an die vorhandenen Module."""
     import numpy as np
@@ -624,9 +650,10 @@ def calculate_preview(request):
                                      versatz=request.get("shift", [0, 0, 0]),
                                      mit_generator=request.get("check_generator", False),
                                      bauoptionen={"streckencode": "sochi", "pvs_variante": "strecke"})
+    report, kept = kept_report(report, raw, request.get("original"))
     issues = [issue_from_message(m) for m in report["meldungen"]]
     if request.get("check_only"):
-        return {"issues": issues, "report": report}
+        return {"issues": issues, "report": report, "original": kept}
     if any(m["id"] == "DEF_UNGUELTIG" for m in issues):
         return {"validation_only": True, "issues": issues, "report": report}
     defn = definition.aus_dict(raw, basisordner=request.get("basis", "."))
@@ -747,7 +774,7 @@ def calculate_preview(request):
             "gradient": (st.steigung[indices] * 100).tolist(), "curvature": st.kappa[indices].tolist(),
             "left": offset(st.wl), "right": offset(-st.wr), "sides": sides,
             "objects": object_positions, "object_s": object_stations, "defaults": definition.STANDARD,
-            "curves": curves, "issues": issues, "report": report, "min_radius": check["min_radius_m"],
+            "curves": curves, "original": kept, "issues": issues, "report": report, "min_radius": check["min_radius_m"],
             "direction": ml.laufrichtung(), "source_count": len(defn.punkte),
             "edge_reach": float((defn.param.get("seitenraum") or {}).get("rand_breite_m", 12.0)),
             "line_width": defn.param["fahrbahn"]["randlinie_breite"], "barrier": defn.param["barriere"],
@@ -811,36 +838,30 @@ def generator_raw(raw, manifest):
     return raw
 
 
-def check_key(raw, basis, shift):
-    """Schlüssel eines Prüf-/Fahrlinienstands: gleiche Definition, Basis und Versatz → gleiches Ergebnis."""
-    text = json.dumps({"raw": raw, "basis": str(basis), "shift": list(shift or [0, 0, 0])},
-                      ensure_ascii=False, sort_keys=True, default=str)
+def check_key(raw, basis, shift, original=None):
+    """Schlüssel eines Prüf-/Fahrlinienstands: gleiche Definition, Basis und Versatz → gleiches Ergebnis. ``original``: Spielstrecke,
+    deren Original der Bau behält (``traeger.kept_original``); dann zählen nur Meldungen zu geänderten Abschnitten."""
+    state = {"raw": raw, "basis": str(basis), "shift": list(shift or [0, 0, 0])}
+    if original:
+        state["original"] = original
+    text = json.dumps(state, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-#: Haupt-Bremslinien des Portimão-Trägers: mehr Kurven legt der Bau zusammen (spiel_welt.kurven_begrenzen)
+#: Haupt-Bremslinien des Portimão-Trägers; andere Grundpakete haben ähnlich viele
 TRAEGER_KURVEN = 15
 
 
-def game_numbers(kurven, n, grenze=TRAEGER_KURVEN):
-    """Kurvennummer im Spiel je Generator-Kurve. Wie beim Bau werden, solange es mehr Kurven als Bremslinien des
-    Trägers gibt, die beiden Kurven mit der kürzesten Geraden dazwischen zusammengelegt (n = Stationen der Runde)."""
-    groups = [[i] for i in range(len(kurven))]
-    while len(groups) > grenze and len(groups) > 1:
-        gaps = [((kurven[groups[(j + 1) % len(groups)][0]]["i_anfang"] - kurven[g[-1]]["i_ende"]) % n, j)
-                for j, g in enumerate(groups)]
-        _, j = min(gaps)
-        k = (j + 1) % len(groups)
-        if k == 0:                   # Zusammenlegen über die Ziellinie: letzte Kurve gehört zur ersten
-            groups[0] = groups[j] + groups[0]
-        else:
-            groups[j] = groups[j] + groups[k]
-        del groups[k if k else j]
-    numbers = [0] * len(kurven)
-    for nummer, g in enumerate(groups, 1):
-        for i in g:
-            numbers[i] = nummer
-    return numbers
+def game_numbers(logik, grenze=TRAEGER_KURVEN):
+    """Kurvennummer im Spiel je Generator-Kurve, gerechnet wie im Bau: Kurven, die kein eigenes Bremsen brauchen, werden dort
+    zusammengelegt oder entfallen (``strecke.spiel_welt.kurven_planen``). Passt das nicht, zählt jede Kurve einzeln."""
+    einzeln = list(range(1, len(logik.get("kurven") or []) + 1))
+    from strecke import spiel_welt
+    try:
+        nummern = spiel_welt.kurven_planen(logik, grenze)["nummern"]
+    except (spiel_welt.WeltFehler, KeyError, ValueError, IndexError):
+        return einzeln
+    return nummern if len(nummern) == len(einzeln) else einzeln
 
 
 def analysis_summary(erg, schritt_m=2.0):
@@ -879,7 +900,7 @@ def analysis_summary(erg, schritt_m=2.0):
                 run = []
     kurven = lg.get("kurven") or []
     ds = float(ml.ds)
-    nummern = game_numbers(kurven, len(ml.s))
+    nummern = game_numbers(lg)
     tafeln = lg.get("bremsmarker") or []
     table = []
     for i, kv in enumerate(kurven):
@@ -980,6 +1001,7 @@ def calculate_analysis(request):
         erg = None              # Meldung liefert die Prüfung unten (DEF_UNGUELTIG / Generator)
     report = pruefregeln.vorab_pruefen(raw, basisordner=basis, versatz=request.get("shift", [0, 0, 0]),
                                        generator=erg, mit_generator=erg is None, bauoptionen=options)
+    report, kept = kept_report(report, raw, request.get("original"))
     netz_3d = None
     if erg is not None and request.get("netz_3d"):      # 3D-Ansicht (21.11.2026): Netz und Logik ablegen
         from .ansicht3d import szene_speichern
@@ -988,7 +1010,7 @@ def calculate_analysis(request):
         except (OSError, ValueError, KeyError, TypeError):
             netz_3d = None
     return {"issues": [issue_from_message(m) for m in report["meldungen"]], "report": report,
-            "analysis": analysis_summary(erg) if erg is not None else None, "netz_3d": netz_3d}
+            "analysis": analysis_summary(erg) if erg is not None else None, "netz_3d": netz_3d, "original": kept}
 
 
 NEW_MANIFEST = {"schema": 1, "definition": "definition.json", "runde_geschlossen": True,
@@ -998,10 +1020,11 @@ NEW_MANIFEST = {"schema": 1, "definition": "definition.json", "runde_geschlossen
 def calculate_template(request):
     """Vorlagen-Import und Zufallsvorschlag (Schritt F): ausschließlich Werkzeugkasten-Module.
 
-    ``task``: ``import`` (``kind`` tum|gpx|spiel, ``path``, ``code`` für spiel, ``fit``, ``spacing``; für spiel
-    außerdem ``rennlogik``, ``seitenraum``, ``kulisse``) oder ``vorschlag`` (``seed``, ``length_m``, ``curves``,
+    ``task``: ``import`` (``kind`` tum|gpx|spiel|ac, ``path``, ``code`` für spiel, ``fit``, ``spacing``; für spiel und ac
+    außerdem ``rennlogik``, ``seitenraum``, ``kulisse``, ``gelaende``) oder ``vorschlag`` (``seed``, ``length_m``, ``curves``,
     ``min_radius_m``). Antwort: ``raw`` (Rohdefinition), ``manifest`` (Spielweltversatz aus dem Import, sonst 0),
-    ``info`` (= ``raw["editor_import"]``) und bei ``kulisse`` ``umgebung`` (``umgebung.json``-Daten)."""
+    ``info`` (= ``raw["editor_import"]``) und bei ``kulisse`` ``umgebung`` (``umgebung.json``-Daten).
+    ``ac`` (Issue #12): ``code`` = Layout, ``ordner`` = Streckenordner, ``modellziel`` = Entwurfsordner für die Kulissenmodelle."""
     root = toolkit_path(request.get("toolkit"))
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(root))
@@ -1022,11 +1045,19 @@ def calculate_template(request):
             code = request.get("code") or ""
             raw = importe.spielstrecke(path, code, punktabstand_m=spacing, einpassen=fit,
                                        rennlogik=bool(request.get("rennlogik", True)),
-                                       seitenraum=bool(request.get("seitenraum", True)))
+                                       seitenraum=bool(request.get("seitenraum", True)),
+                                       **({"original": True} if request.get("original") else {}))
             if request.get("kulisse"):
                 umgebung_daten = _game_scenery(importe, path, code, raw)
             if request.get("gelaende"):
                 umgebung_daten = _game_terrain(importe, path, code, raw, umgebung_daten)
+        elif kind == "ac":
+            from strecke import ac_import
+            raw, umgebung_daten = ac_import.vollstaendig(
+                path, request.get("modellziel"), request.get("code"), request.get("ordner"), fit, spacing,
+                bool(request.get("rennlogik", True)), bool(request.get("seitenraum", True)),
+                bool(request.get("gelaende", True)), bool(request.get("kulisse", True)),
+                groesse=float(request.get("groesse") or 1.0))
         else:
             raise ValueError(tr("Unknown template type: {kind}", kind=kind))
     info = raw.get("editor_import", {})
@@ -1080,10 +1111,50 @@ def calculate_game_tracks(request):
     return {"strecken": spielimport.strecken(request.get("spielordner"), request.get("sprache") or "de")}
 
 
-def run_task(request, timeout=300):
+def calculate_ac_layouts(request):
+    """Layouts eines Assetto-Corsa-Streckenordners; ein Archiv (.zip, .7z, .rar) wird vorher nach ``arbeitsordner``
+    entpackt. Antwort: ``pfad`` (Ordner für den Import) und ``layouts`` (``strecke.ac_dateien.Layout.als_dict``)."""
+    root = toolkit_path(request.get("toolkit"))
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root))
+    from strecke import ac_dateien
+    pfad = request["path"]
+    if os.path.splitext(pfad)[1].lower() in ac_dateien.ARCHIVE:
+        pfad = ac_dateien.entpacken(pfad, request["arbeitsordner"])
+    return {"pfad": str(pfad), "layouts": [a.als_dict() for a in ac_dateien.layouts(pfad)]}
+
+
+class Abgebrochen(ValueError):
+    """Der Nutzer hat eine laufende Aufgabe abgebrochen."""
+
+
+def _worker_run(command, daten, timeout, env, flags, abbruch):
+    """``subprocess.run`` mit Abbruch: ``abbruch`` (``threading.Event``) beendet den Arbeiter; seine Hilfsprozesse enden mit ihm."""
+    if abbruch is None:
+        return subprocess.run(command, input=daten, capture_output=True, timeout=timeout, env=env, creationflags=flags)
+    start = time.monotonic()
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                               creationflags=flags)
+    eingabe = daten
+    while True:
+        try:
+            out, err = process.communicate(eingabe, timeout=0.3)
+            return subprocess.CompletedProcess(command, process.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            eingabe = None
+            if abbruch.is_set() or time.monotonic() - start > timeout:
+                process.kill()
+                process.communicate()
+                if abbruch.is_set():
+                    raise Abgebrochen(tr("Cancelled.")) from None
+                raise
+
+
+def run_task(request, timeout=300, abbruch=None):
     """Startet den Arbeiterprozess (wie die Vorschau) für eine Anfrage und wartet auf die Antwort.
 
-    Wirft ``ValueError`` mit der Meldung des Werkzeugkastens; blockiert (Sekunden)."""
+    Wirft ``ValueError`` mit der Meldung des Werkzeugkastens; blockiert (Sekunden). ``abbruch``: ``threading.Event``, das die
+    Aufgabe beendet (dann ``Abgebrochen``)."""
     root = toolkit_path(request.get("toolkit"))
     request = dict(request, toolkit=str(root))
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", **{SPRACHE_ENV: sprache()})
@@ -1091,8 +1162,8 @@ def run_task(request, timeout=300):
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1]) + os.pathsep + env.get("PYTHONPATH", "")
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     try:
-        done = subprocess.run(worker_command(), input=json.dumps(request, ensure_ascii=False).encode("utf-8"),
-                              capture_output=True, timeout=timeout, env=env, creationflags=flags)
+        done = _worker_run(worker_command(), json.dumps(request, ensure_ascii=False).encode("utf-8"), timeout, env, flags,
+                           abbruch)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError(tr("Worker process not available: {error}", error=error)) from error
     try:
@@ -1105,15 +1176,26 @@ def run_task(request, timeout=300):
 
 
 def import_template(kind, path, code=None, fit=False, spacing=None, toolkit=None, rennlogik=True, seitenraum=True,
-                    kulisse=False, gelaende=False):
-    """Neue Rohdefinition aus TUM-CSV (``tum``), GPX-Spur (``gpx``) oder Spielstrecke (``spiel`` + ``code``).
+                    kulisse=False, gelaende=False, ordner=None, modellziel=None, groesse=1.0, original=False, abbruch=None):
+    """Neue Rohdefinition aus TUM-CSV (``tum``), GPX-Spur (``gpx``), Spielstrecke (``spiel`` + ``code``) oder
+    Assetto-Corsa-Strecke (``ac`` + ``code`` = Layout, ``ordner`` = Streckenordner).
 
-    Nur für Spielstrecken: ``rennlogik`` (Boxengasse, Zonen, Startaufstellung), ``seitenraum`` (aus der Fahrphysik),
-    ``kulisse`` (Objekte als Umgebung, Antwortfeld ``umgebung``), ``gelaende`` (G2: Höhenkarte des Originalgeländes in
-    ``umgebung`` → ``gelaende.hoehenkarte``)."""
+    Für Spiel- und Assetto-Corsa-Strecken: ``rennlogik`` (Boxengasse, Zonen, Startaufstellung), ``seitenraum`` (aus der
+    Fahrphysik), ``kulisse`` (Objekte als Umgebung, Antwortfeld ``umgebung``; ac: Modelle nach ``modellziel``), ``gelaende``
+    (G2: Höhenkarte des Originalgeländes in ``umgebung`` → ``gelaende.hoehenkarte``). Nur ac: ``groesse`` (1 = Original)
+    vergrößert Strecke, Gelände und Kulisse gemeinsam. Nur spiel: ``original`` lässt die Strecke an ihrem Ort in der Spielwelt; auf
+    ihrem eigenen Grundpaket baut der Bau dann nur Änderungen neu (docs/original_1zu1.md)."""
     return run_task({"task": "import", "kind": kind, "path": str(path), "code": code, "fit": fit,
                      "spacing": spacing, "toolkit": toolkit, "rennlogik": rennlogik, "seitenraum": seitenraum,
-                     "kulisse": kulisse, "gelaende": gelaende}, timeout=900 if kulisse or gelaende else 300)
+                     "kulisse": kulisse, "gelaende": gelaende, "ordner": str(ordner) if ordner else None,
+                     "modellziel": str(modellziel) if modellziel else None, "groesse": groesse, "original": original},
+                    timeout=1800 if kind == "ac" else 900 if kulisse or gelaende else 300, abbruch=abbruch)
+
+
+def ac_layouts(path, arbeitsordner, toolkit=None, abbruch=None):
+    """Layouts einer Assetto-Corsa-Strecke für die Auswahl: ``{"pfad", "layouts": [{layout, name, laenge_m, …}]}``."""
+    return run_task({"task": "ac_layouts", "path": str(path), "arbeitsordner": str(arbeitsordner), "toolkit": toolkit},
+                    timeout=1800, abbruch=abbruch)
 
 
 def spielstrecken(toolkit=None, spielordner=None):
@@ -1340,6 +1422,30 @@ def calculate_bridge_raise(request):
     from strecke import kreuzung
     raw, bericht = kreuzung.anheben(request["raw"], basisordner=request.get("basis", "."))
     return {"raw": raw, "bericht": bericht}
+
+
+def original_view_folder():
+    """Zwischenspeicher der Draufsichten (``strecke.original_ansicht``): Bilder aus dem Spiel des Nutzers, nur auf seinem Rechner."""
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+    return Path(base) / "Mapeditor" / "original"
+
+
+def calculate_original_view(request):
+    """Arbeitsprozess: Draufsicht der Spielstrecke ``code`` für den Kartenhintergrund (einmal 5–15 s, danach aus ``ordner``)."""
+    root = toolkit_path(request.get("toolkit"))
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root))
+    from strecke import original_ansicht
+    return original_ansicht.bereitstellen(request["code"], request["ordner"], request.get("spielordner"))
+
+
+def calculate_original_3d(request):
+    """Arbeitsprozess: Spielstrecke ``code`` als Netz für die 3D-Ansicht, geänderte Abschnitte von ``raw`` ausgeschnitten."""
+    root = toolkit_path(request.get("toolkit"))
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(root))
+    from strecke import original_ansicht
+    return original_ansicht.bereitstellen_3d(request["code"], request["ordner"], request.get("raw"), request.get("spielordner"))
 
 
 def calculate_model_remove(request):
@@ -1628,6 +1734,9 @@ def calculate_env_check(request):
         meldungen = modul.pruefen(request["umgebung"], defn, shift, **projekt)
     except (AttributeError, TypeError, KeyError):
         meldungen = modul.pruefen(request["umgebung"], erzeugung.berechnen(defn), shift, **projekt)
+    if request.get("original"):                          # Gelände und Umland des Originals: überall ist Platz (docs/original_1zu1.md)
+        from strecke import original_bau
+        meldungen = [m for m in meldungen if m["id"] not in original_bau.OHNE_BEDEUTUNG]
     return {"issues": [issue_from_message(m) for m in meldungen]}
 
 
@@ -1687,9 +1796,12 @@ def worker_main():
                   calculate_models_3d(request) if task == "modelle_3d" else
                   calculate_game_assets_3d(request) if task == "spielassets_3d" else
                   calculate_model_remove(request) if task == "modell_entfernen" else
+                  calculate_original_view(request) if task == "original_ansicht" else
+                  calculate_original_3d(request) if task == "original_3d" else
                   calculate_bridge_raise(request) if task == "bruecke_anheben" else
                   calculate_model_change(request) if task == "modell_aendern" else
                   calculate_game_tracks(request) if task == "spielstrecken" else
+                  calculate_ac_layouts(request) if task == "ac_layouts" else
                   calculate_camera_layout(request) if task == "kameras_lage" else
                   calculate_assistant(request) if task == "assistent" else
                   calculate_template(request) if task else calculate_preview(request))

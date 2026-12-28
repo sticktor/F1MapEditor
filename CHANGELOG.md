@@ -1,5 +1,106 @@
 # Changelog
 
+## 1.4.0
+
+- AI drivers brake in time and keep their line in medium-fast corners after long straights, in tight corners, in off-camber corners and over
+  crests in banked corners. The AI racing line is now stored as finely as on the game's own tracks, and a corner starts for the AI where the
+  cars turn in, not where the road is already tight. That also makes the AI faster: 1.6 s a lap on a test track with 20 corners
+- Fixed: at speed, cars lost contact with the road where it tilts into a banked corner, and AI cars could slide off there. The road now starts to tilt
+  earlier and more gently wherever cars are fast (hint GE-07 says where). On a test oval with 12° corners the AI now takes them at 240 instead of
+  175–205 km/h, stays on its line and needs 30.4 s a lap instead of 32–38 s. The *Checks* tab warns if two banked sections are too close together for a
+  smooth transition (GE-06)
+- Fixed: small ridges across the road wherever its tilt changes, every two metres and up to 5 cm high. They shook the cars in banked corners and also
+  on imported tracks (nearly half the lap on Zandvoort and Monaco). The road surface is now as fine there as on the game's own tracks
+- Fixed: on every rebuilt Spa the racing line stayed a rough first draft for the whole lap, because the calculation gave up in the wide, tight La Source
+  hairpin. The line is also never tighter than the cars can steer, which cost the AI seconds in hairpins such as the one in Monaco
+- Las Vegas as base package: grass instead of asphalt beside the track; gravel is no longer stretched on several base packages.
+- Fixed on Las Vegas and other base packages: rows of lamps and windows of the old track no longer hang in the sky as white panels, and distant parts of
+  the skyline that were removed by mistake are back
+- Fixed: signs and flags of buildings removed to make room for your track no longer float in the air (the hotel lettering in Las Vegas, flags of a
+  grandstand in Montreal). Signs on buildings that stay are kept.
+- Fixed: the game could crash while loading a track when the AI's pit exit happened to join the track exactly where a corner ends.
+- New: move a marked stretch by drag and drop. Next to the round rotate handle, a selection of points now has a square handle with arrows that moves it. The
+  stretch between selected neighbours is drawn in yellow and can be dragged anywhere along the line, not only at a point. While dragging, the map shows
+  how far you have moved it; Esc cancels, and one undo step takes it back
+- New: **keep the original track**. Load a game track and choose the same track as the base package (the editor suggests it): the
+  build now leaves everything you don't change exactly as in the game – terrain, buildings, trees, crowds, lighting, race logic and
+  AI driving data – and rebuilds only the sections you change. A new piece of road joins the original at both ends;
+  gravel traps, run-off and barriers beside it stay where there is room, otherwise it gets its own barriers. Buildings beside or above
+  the new road stay as well; only the parts that would stand on it are cut out. The old road takes the
+  ground beside it, and the AI gets racing line, corners and braking lines for the new piece. Tracks imported with an earlier version have to be
+  imported again for this. You can also **move the start/finish line** (timing, grid with its painted boxes, start lights and gantry move, everything else stays),
+  **reverse the direction** (terrain, buildings, crowds and pit lane stay as on the game's own reversed tracks; racing line, AI, grid and signs are made for the new
+  direction, teams swap garages) or **change the pit lane** (only the pit area is rebuilt). Only a new section that touches another part of the track still needs a
+  complete rebuild; the *Checks* tab and the build window say what happens. The map shows the original underneath your track (layer *Original track*): surfaces, buildings,
+  grandstands, barriers and trees. The 3D view shows it as well, with the land around it. If the whole track has to be rebuilt, crowds and
+  wall advertising are switched on (*Properties → Look and identity*), so the stands aren't empty
+- New base packages: Zandvoort, Spielberg and Silverstone in the reverse direction, as F1 25 has them. **Monaco** can now be changed as
+  well: load it from the game and it becomes its own base package, the town stays as it is and only the sections you change are
+  rebuilt (for other tracks Monaco still isn't offered, it has no free area)
+- New: **import tracks from Assetto Corsa** (*Project → New from template … → Assetto Corsa track*). Choose the track folder, the
+  downloaded archive (.zip, .7z, .rar) or the .kn5 file, then the layout. The editor takes over the layout, heights, real road
+  edges, banking, pit lane, DRS zones, sectors and starting grid, kerbs, gravel, asphalt run-off and barriers, the terrain
+  and the scenery: buildings and objects become own models with their textures, trees become trees of F1 25. *Size*
+  enlarges narrow tracks (karting, hill roads) together with terrain and scenery. Tracks without an AI line are read from
+  their road surface ([#12](https://github.com/sticktor/F1MapEditor/issues/12))
+- New: **reverse the driving direction** (*Edit → Reverse driving direction*, also under *Properties → Road (whole track)* and
+  *Start / finish* and in the right-click menu of the map). The cars drive the lap the other way round, the track stays exactly
+  where it is. Pit lane (side, entry and exit), pole side, DRS and Straight Mode zones, sections, corner settings and sector limits
+  turn with it, the way the game does it on its own reversed tracks. One undo step
+- AI cars and the racing line are faster in quick corners. The line used to be tightest right at the apex, and that single spot set the
+  speed for the whole corner. Corners with a radius of about 50–170 m now get an even arc as on the game's own tracks, and in corners banked towards
+  the inside the AI takes the speeds the game uses on its own tracks. On an imported Suzuka the AI laps almost 3 s faster than before and is now as fast as on the
+  game's own Suzuka (90.7 s; game: 90.8 s)
+- New ground mode *Fixed height* for environment objects: the height is the height itself, whatever the ground does
+- Own models that share a texture now store it only once in the package, and several new models are converted at the
+  same time
+- Builds with many environment objects are minutes faster: placing the 3,000 objects of an imported track now takes about ten seconds
+- Fixed: *Save as* left own 3D models, the flag and the loading pictures behind in the old folder
+- Fixed: on tracks with a bridge the run-up to the first time trial lap could start right at the crossing; the game then shot the car off at 480 km/h.
+  It now starts well clear of the crossing
+- Fixed: AI cars braked too late where a fast kink lies in the braking zone of a slow corner, in long corners with two
+  tight parts, and on base packages with few AI braking lines (Austria, Montreal, Monza, Bahrain and others). As on the
+  original tracks, every braking zone now has its own braking line, and no line hides the corner behind it (check rule
+  KI-09). Extra lines need *Adapt AI driving data to the track*, which is on by default
+- Fixed: imported game tracks lost gravel traps and paved run-off and had barriers at the wrong distance wherever the barrier runs
+  at an angle to the track. On all 25 tracks together, 18 % of the barrier distances were off by more than half or double; now it is
+  1.5 %. Import a track again to get the better side areas
+- Fixed: the corner numbers in the editor (T4, …) did not match the game on tracks with more than 15 corners
+- Fixed: on many base packages things of the original track stayed in the middle of yours: flood lights, signs and windows without a
+  house on Las Vegas, thousands of parked cars on Losail, houses on Miami and Imola, trees on Austin, stains and painted logos on
+  Spa, Mexico City, Singapore, Suzuka and others. On Bahrain and Losail distant groups of trees no longer float above your terrain.
+  The Ferris wheel of Silverstone, Bahrain, Suzuka and Zandvoort now stands on your ground and makes way for your track
+- Fixed: every build with own trees stopped on the base packages Losail and Austin ("Base package has no layer speedtrees")
+- Fixed: on eight base packages (Spielberg, Bahrain, Interlagos, Imola, Losail, Spa, Austin, Zandvoort) one set of pit garages, used by a
+  single game mode, stayed at its old place in the landscape
+- Fixed: on most base packages of the game (Las Vegas, Baku, Spa, Montreal, Shanghai and others) single squares of the ground, about
+  100 m wide, could be missing in the game, in the worst case with the road on them
+- Fixed: on the base packages Zandvoort, Shanghai, Baku, Singapore and Las Vegas your track took on the colours of the game's aerial
+  picture: green or sandy asphalt, in places even houses or water. The road is now grey there as on all other base packages
+- Fixed: on the base packages Spielberg, Interlagos, Hungaroring, Monza, Shanghai, Singapore, Austin and Zandvoort the original land
+  reaches far into the building area. Where your track lies lower it ran underneath: the road was almost black, flickered or
+  disappeared under grass. The build now cuts the old land away there, slopes the ground from your track up or down to it and closes
+  open edges with a bank. The game look of the 3D view does the same and shows all kinds of ground around the track, not just two
+- Fixed: the grass of every build had large brown, dry patches, because two layers of the ground were swapped. It now has the same mix of
+  grasses as the original track of the base package. On Zandvoort an aerial photo with ponds shone through in the meadows, on Madrid and
+  Miami asphalt, on Spa rock; that is gone. Gravel beds on Zandvoort now look like gravel. The game look of the 3D view shows the grass
+  in the colour it has in the game (it was neon green on base packages from your own game)
+- Fixed: small ovals could not be built ("too few corner gates for 15 braking lines"). The AI line now gets denser points on tracks with
+  only a few short corners
+- Fixed: a road section over the whole lap (from 0 to the lap length) had no effect on the road width or banking
+- Fixed: *Scale track* left corner settings, own sector limits, red asphalt, the shape of the pit lane and moved cameras at their old
+  distances
+- Fixed: the build stopped with an error on the base packages Bahrain, Imola, Madrid, Melbourne and Suzuka when a track
+  surface, tyre marks, artificial grass or red asphalt was chosen. Surfaces, artificial grass and red asphalt now work on
+  every base package. These five always keep their own tyre marks; the editor says so and locks the choice. The game look of
+  the 3D view now shows their road texture
+- Fixed: a kerb colour stopped the build on 12 base packages from your own game and showed on Silverstone only; on Montréal it
+  tinted the road. It now works on 14 of them: the red or black blocks take the colour. Where the kerbs have no such blocks
+  (Spielberg, Baku, Interlagos, Jeddah, Melbourne, Mexico City, Montréal, Monza, Austin, Zandvoort) they stay as they are, and
+  the build log says why
+- Fixed: the first metre or two of the white pit exit line had grass under one half and showed only half its width there. The asphalt now
+  starts where the line starts
+
 ## 1.3.0
 
 - New: **Assistants** (*Assist* in the toolbar, Ctrl+Shift+G, or *Properties → Assistants*) suggest equipment from

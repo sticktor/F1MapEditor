@@ -1,4 +1,37 @@
 ﻿en;de;ko;ort
+Layout {} not found (available: {}).;Layout {} nicht gefunden (vorhanden: {}).;레이아웃 {}을(를) 찾을 수 없습니다 (있음: {}).;ac_dateien.py
+No Assetto Corsa track found in {}. Choose the track folder (content/tracks/<name>), the downloaded archive or the .kn5 file.;Keine Assetto-Corsa-Strecke in {} gefunden. Den Streckenordner (content/tracks/<Name>), das heruntergeladene Archiv oder die .kn5-Datei wählen.;{}에서 Assetto Corsa 트랙을 찾을 수 없습니다. 트랙 폴더(content/tracks/<이름>), 내려받은 압축 파일 또는 .kn5 파일을 선택하세요.;ac_dateien.py
+Not found: {};Nicht gefunden: {};찾을 수 없음: {};ac_dateien.py
+{} cannot be read, the file is damaged.;{} ist nicht lesbar, die Datei ist beschädigt.;{}을(를) 읽을 수 없습니다. 파일이 손상되었습니다.;ac_dateien.py
+{} cannot be read: {};{} ist nicht lesbar: {};;ac_dateien.py
+{} cannot be unpacked on this computer. Unpack it yourself and choose the track folder.;{} lässt sich auf diesem Rechner nicht entpacken. Bitte selbst entpacken und den Streckenordner wählen.;이 컴퓨터에서 {}의 압축을 풀 수 없습니다. 직접 압축을 풀고 트랙 폴더를 선택하세요.;ac_dateien.py
+{} cannot be unpacked on this computer{}. Unpack it yourself and choose the track folder.;{} lässt sich auf diesem Rechner nicht entpacken{}. Bitte selbst entpacken und den Streckenordner wählen.;이 컴퓨터에서 {}의 압축을 풀 수 없습니다{}. 직접 압축을 풀고 트랙 폴더를 선택하세요.;ac_dateien.py
+{} cannot be unpacked: {};{} lässt sich nicht entpacken: {};{}의 압축을 풀 수 없습니다: {};ac_dateien.py
+{} contains no AI line.;{} enthält keine KI-Linie.;{}에 AI 라인이 없습니다.;ac_dateien.py
+{} contains no usable line ({} points).;{} enthält keine brauchbare Linie ({} Punkte).;{}에 쓸 수 있는 라인이 없습니다 (점 {}개).;ac_dateien.py
+{} has the unknown version {}.;{} hat die unbekannte Version {}.;{}의 버전 {}은(는) 알 수 없습니다.;ac_dateien.py
+{} is too large to unpack.;{} ist zum Entpacken zu groß.;{}은(는) 너무 커서 압축을 풀 수 없습니다.;ac_dateien.py
+Neither the AI line nor the model tells the track width: 12 m assumed.;Weder die KI-Linie noch das Modell nennen die Streckenbreite: 12 m angenommen.;AI 라인에도 모델에도 트랙 폭이 없어 12 m로 가정했습니다.;ac_import.py
+Scenery not imported: {};Kulisse nicht übernommen: {};풍경을 가져오지 못했습니다: {};ac_import.py
+Size must be between {} % and {} %.;Die Größe muss zwischen {} % und {} % liegen.;크기는 {} %에서 {} % 사이여야 합니다.;ac_import.py
+"Some model parts of this track are rotated in models.ini; the import ignores the rotation.";"Einige Modellteile dieser Strecke sind in models.ini gedreht; der Import lässt die Drehung weg.";이 트랙의 일부 모델이 models.ini에서 회전되어 있습니다. 가져오기는 회전을 무시합니다.;ac_import.py
+Start/finish line placed at the starting grid (the timing line of the original is {} m away).;Start-/Ziellinie an die Startaufstellung gelegt (die Zeitlinie des Originals liegt {} m entfernt).;출발/결승선을 출발 그리드에 놓았습니다 (원본의 계측선은 {} m 떨어져 있음).;ac_import.py
+Terrain not imported: {};Gelände nicht übernommen: {};지형을 가져오지 못했습니다: {};ac_import.py
+The imported lap is {} m long, the author states {} m. Please check the route.;Die übernommene Runde ist {} m lang, der Ersteller nennt {} m. Bitte den Verlauf prüfen.;가져온 랩은 {} m이고 제작자가 밝힌 길이는 {} m입니다. 코스를 확인하세요.;ac_import.py
+The model of this track contains no terrain.;Das Modell dieser Strecke enthält kein Gelände.;이 트랙의 모델에는 지형이 없습니다.;ac_import.py
+The scenery is very detailed: {} of {} triangles were left out, small and distant parts first.;Die Kulisse ist sehr fein: {} von {} Dreiecken wurden weggelassen, kleine und entfernte Teile zuerst.;풍경이 매우 세밀합니다. 전체 삼각형 {} / {}개를 작고 먼 부분부터 제외했습니다.;ac_import.py
+The track has no AI line (ai/fast_lane.ai): the route was read from the road surface, starting at the start line. Please check that it takes the right roads.;Die Strecke hat keine KI-Linie (ai/fast_lane.ai): Der Verlauf wurde ab der Startlinie aus der Fahrbahn gelesen. Bitte prüfen, ob er den richtigen Straßen folgt.;이 트랙에는 AI 라인(ai/fast_lane.ai)이 없습니다. 출발선에서 시작해 도로 표면으로 코스를 읽었습니다. 올바른 도로를 따르는지 확인하세요.;ac_import.py
+"The track is only {} m wide (Formula 1 tracks: at least 12 m). Racing side by side will be tight; import it again with size {} % to widen it to about 12 m.";"Die Strecke ist nur {} m breit (Formel-1-Strecken: mindestens 12 m). Nebeneinander wird es eng; mit Größe {} % noch einmal importiert, wird sie etwa 12 m breit.";트랙 폭이 {} m에 불과합니다 (포뮬러 1 트랙: 최소 12 m). 나란히 달리기에는 좁습니다. 크기 {} %로 다시 가져오면 폭이 약 12 m가 됩니다.;ac_import.py
+The width of the road cannot be read from the model.;Die Fahrbahnbreite lässt sich aus dem Modell nicht lesen.;모델에서 도로 폭을 읽을 수 없습니다.;ac_import.py
+This track has neither an AI line (ai/fast_lane.ai) nor a model.;Diese Strecke hat weder eine KI-Linie (ai/fast_lane.ai) noch ein Modell.;이 트랙에는 AI 라인(ai/fast_lane.ai)도 모델도 없습니다.;ac_import.py
+This track has no AI line (ai/fast_lane.ai) and its road does not form a closed circuit from the start line. Tracks need an AI line for this import.;Diese Strecke hat keine KI-Linie (ai/fast_lane.ai), und ihre Fahrbahn ergibt von der Startlinie aus keinen geschlossenen Rundkurs. Für diesen Import braucht sie eine KI-Linie.;이 트랙에는 AI 라인(ai/fast_lane.ai)이 없고, 출발선에서 시작하는 도로가 닫힌 서킷을 이루지 않습니다. 이 가져오기에는 AI 라인이 필요합니다.;ac_import.py
+This track has no AI line (ai/fast_lane.ai) and no start markers, so its route cannot be found. Tracks need an AI line for this import.;Diese Strecke hat weder eine KI-Linie (ai/fast_lane.ai) noch Startmarken, ihr Verlauf ist deshalb nicht zu finden. Für diesen Import braucht sie eine KI-Linie.;이 트랙에는 AI 라인(ai/fast_lane.ai)도 출발 표시도 없어 코스를 찾을 수 없습니다. 이 가져오기에는 AI 라인이 필요합니다.;ac_import.py
+This track has no AI line (ai/fast_lane.ai) and there is no road at the start line, so its route cannot be found. Tracks need an AI line for this import.;Diese Strecke hat keine KI-Linie (ai/fast_lane.ai), und an der Startlinie liegt keine Fahrbahn, ihr Verlauf ist deshalb nicht zu finden. Für diesen Import braucht sie eine KI-Linie.;이 트랙에는 AI 라인(ai/fast_lane.ai)이 없고 출발선에 도로가 없어 코스를 찾을 수 없습니다. 이 가져오기에는 AI 라인이 필요합니다.;ac_import.py
+Track width limited at {} points in tight corners to {} % of the radius (otherwise the edge folds).;Fahrbahnbreite an {} Punkten enger Kurven auf {} % des Radius begrenzt (sonst faltet sich der Rand).;좁은 코너의 {}곳에서 트랙 폭을 반경의 {} %로 제한했습니다 (아니면 가장자리가 접힘).;ac_import.py
+{} is not a circuit: start and end of the AI line are {} m apart. Only closed circuits can be imported.;{} ist kein Rundkurs: Anfang und Ende der KI-Linie liegen {} m auseinander. Nur geschlossene Rundkurse lassen sich importieren.;{}은(는) 서킷이 아닙니다. AI 라인의 시작과 끝이 {} m 떨어져 있습니다. 닫힌 서킷만 가져올 수 있습니다.;ac_import.py
+{} is only {} m long, that is too short for a Formula 1 track (at least {} m).;{} ist nur {} m lang, das ist für eine Formel-1-Strecke zu kurz (mindestens {} m).;{}의 길이는 {} m로 포뮬러 1 트랙으로는 너무 짧습니다 (최소 {} m).;ac_import.py
+{} trees were not imported: they are replaced by trees of F1 25, and the game folder was not found.;{} Bäume wurden nicht übernommen: Sie werden durch Bäume aus F1 25 ersetzt, und der Spielordner wurde nicht gefunden.;나무 {}그루를 가져오지 못했습니다. F1 25의 나무로 바꾸는데 게임 폴더를 찾지 못했습니다.;ac_import.py
+image too large;Bild zu groß;이미지가 너무 큼;ac_kulisse.py
 game folder missing;Spielordner fehlt;게임 폴더 없음;ansicht_assets.py
 No ERP in the base package;Keine ERP im Grundpaket;기본 패키지에 ERP가 없습니다;ansicht_assets.py
 Game folder required for artificial grass (Tools → Set F1 25 game folder);Spielordner nötig für Kunstrasen (Werkzeuge → F1-25-Spielordner festlegen);인조 잔디에 게임 폴더가 필요합니다 (도구 → F1 25 게임 폴더 설정);asphalt_vorlagen.py
@@ -64,6 +97,7 @@ ideallinie.iterationen must be a whole number ≥ 1;ideallinie.iterationen muss 
 ideallinie.iterationen_toleranz_m must be > 0;ideallinie.iterationen_toleranz_m muss > 0 sein;ideallinie.iterationen_toleranz_m 은 0보다 커야 합니다;definition.py
 ideallinie.kruemmung_max must be > 0 (or empty);ideallinie.kruemmung_max muss > 0 sein (oder leer);ideallinie.kruemmung_max 은 0보다 커야 합니다 (또는 비움);definition.py
 Line widths must not be negative;Linienbreiten dürfen nicht negativ sein;선 너비는 음수일 수 없습니다;definition.py
+logik.gate_verteilung must be 'radius' or 'gleichmaessig';logik.gate_verteilung muss 'radius' oder 'gleichmaessig' sein;logik.gate_verteilung은 'radius' 또는 'gleichmaessig'여야 합니다;definition.py
 mittellinie.art must be 'segmente', 'kontrollpunkte' or 'csv' (given: {});mittellinie.art muss 'segmente', 'kontrollpunkte' oder 'csv' sein (angegeben: {});mittellinie.art 는 'segmente', 'kontrollpunkte' 또는 'csv' 여야 합니다 (지정: {});definition.py
 mittellinie.datei is missing (art = csv);mittellinie.datei fehlt (art = csv);mittellinie.datei 가 없습니다 (art = csv);definition.py
 mittellinie.uebergaenge must be an object;mittellinie.uebergaenge muss ein Objekt sein;mittellinie.uebergaenge 는 객체여야 합니다;definition.py
@@ -126,10 +160,10 @@ modelle.json: unknown layout (expected schema {});modelle.json: unbekannter Aufb
 Origin is {} m beside the model, rotating and placing use the origin;Ursprung liegt {} m neben dem Modell, Drehen und Platzieren beziehen sich auf den Ursprung;;eigene_modelle.py
 The base package has no suitable template material (object_opaque with three maps);Das Grundpaket hat kein passendes Vorlagenmaterial (object_opaque mit drei Karten);기본 패키지에 알맞은 템플릿 재질 (지도 세 장이 있는 object_opaque)이 없습니다;eigene_modelle.py
 Unknown model option {};Unbekannte Modelloption {};;eigene_modelle.py
-{} cannot be read: {};{} ist nicht lesbar: {};;eigene_modelle.py
 {} is not a .glb, .gltf or .obj file;{} ist keine .glb-, .gltf- oder .obj-Datei;;eigene_modelle.py
 {} refers to the separate file {}, export as glTF Binary (.glb) instead;{} verweist auf die getrennte Datei {}, stattdessen als glTF Binary (.glb) exportieren;;eigene_modelle.py
 Crossing at {} m: the upper track is only {} m above the lower one (a bridge needs {} m);Kreuzung bei {} m: Die obere Strecke liegt nur {} m über der unteren (eine Brücke braucht {} m);{} m 지점의 교차: 위쪽 트랙이 아래쪽보다 {} m만 높습니다 (다리에는 {} m 필요);erzeugung.py
+Only {} suitable DRS straights found instead of {};Nur {} geeignete DRS-Geraden statt {} gefunden;DRS에 알맞은 직선을 {}개만 찾았습니다 ({}개 필요);erzeugung.py
 Output would overwrite the input: {};Ausgabe würde Eingabe überschreiben: {};출력이 입력을 덮어씁니다: {};erzeugung.py
 Protected output folder: {};Geschützter Ausgabeordner: {};보호된 출력 폴더: {};erzeugung.py
 Track edges folded or intersecting: {};Fahrbahnränder gefaltet oder geschnitten: {};트랙 가장자리가 접히거나 교차합니다: {};erzeugung.py
@@ -168,6 +202,8 @@ GPX cannot be read: {};GPX nicht lesbar: {};GPX를 읽을 수 없습니다: {};i
 GPX contains fewer than 8 track points (trkpt/rtept).;GPX enthält weniger als 8 Spurpunkte (trkpt/rtept).;GPX의 트랙 점이 8개 미만입니다 (trkpt/rtept).;importe.py
 GPX point without valid lat/lon.;GPX-Punkt ohne gültige lat/lon.;위도/경도가 없는 GPX 점입니다.;importe.py
 Kerbs inside the AI track limits at {} points: the road edge was moved to the inner edge of the kerb.;Randsteine innerhalb der KI-Streckengrenzen an {} Punkten: Der Fahrbahnrand wurde an die Innenkante des Randsteins gelegt.;{}개 지점에서 연석이 AI 트랙 한계 안쪽에 있습니다: 도로 가장자리를 연석 안쪽 가장자리로 옮겼습니다.;importe.py
+Position of the game world not measured: {};Lage der Spielwelt nicht gemessen: {};게임 월드의 위치를 측정하지 못했습니다: {};importe.py
+"Start and end of the trace are {} m apart; the lap is closed there with a straight line.";"Anfang und Ende der Spur liegen {} m auseinander; die Runde wird dort geradlinig geschlossen.";궤적의 시작과 끝이 {} m 떨어져 있어 그 구간을 직선으로 이어 랩을 닫습니다.;importe.py
 The game track has no terrain in {}.;Die Spielstrecke hat in {} kein Gelände.;게임 트랙의 {}에 지형이 없습니다.;importe.py
 The source contains invalid coordinates.;Die Quelle enthält ungültige Koordinaten.;원본에 잘못된 좌표가 있습니다.;importe.py
 The terrain of the game track does not reach the track area.;Das Gelände der Spielstrecke reicht nicht in den Streckenbereich.;게임 트랙의 지형이 트랙 영역에 닿지 않습니다.;importe.py
@@ -179,12 +215,18 @@ Track logic of {} not in this ERP: {};Streckenlogik von {} nicht in dieser ERP: 
 Track rotated by {}° so it fits into the track area of the game world ({} × {} m).;Strecke um {}° gedreht, damit sie in den Streckenbereich der Spielwelt ({} × {} m) passt.;트랙을 {}° 회전했습니다 (게임 월드의 트랙 영역 {} × {} m에 맞도록).;importe.py
 Track rotated by {}° so it needs to be scaled down as little as possible.;Strecke um {}° gedreht, damit sie möglichst wenig verkleinert werden muss.;축소가 가장 적게 필요하도록 트랙을 {}° 회전했습니다.;importe.py
 "Track scaled down to {} % (extent {} × {} m did not fit into the track area of the game world, {} × {} m); widths and heights unchanged.";"Strecke auf {} % verkleinert (Ausdehnung {} × {} m passte nicht in den Streckenbereich der Spielwelt, {} × {} m); Breiten und Höhen unverändert.";트랙을 {} %로 축소했습니다 (범위 {} × {} m가 게임 월드의 트랙 영역 {} × {} m에 맞지 않았음). 폭과 높이는 그대로입니다.;importe.py
-Track width limited at {} points in tight corners to {} % of the radius (otherwise the edge folds).;Fahrbahnbreite an {} Punkten enger Kurven auf {} % des Radius begrenzt (sonst faltet sich der Rand).;좁은 코너의 {}곳에서 트랙 폭을 반경의 {} %로 제한했습니다 (아니면 가장자리가 접힘).;importe.py
 TUM CSV cannot be read: {};TUM-CSV nicht lesbar: {};TUM CSV를 읽을 수 없습니다: {};importe.py
 TUM CSV needs the columns x_m, y_m, w_tr_right_m, w_tr_left_m and at least 8 rows.;TUM-CSV braucht die Spalten x_m, y_m, w_tr_right_m, w_tr_left_m und mindestens 8 Zeilen.;TUM CSV에는 x_m, y_m, w_tr_right_m, w_tr_left_m 열과 8행 이상이 필요합니다.;importe.py
 TUM CSV: column {} is missing.;TUM-CSV: Spalte {} fehlt.;TUM CSV: 열 {}이(가) 없습니다.;importe.py
 Vehicle slot layer of {} is missing in this ERP.;Fahrzeugplatz-Layer von {} fehlt in dieser ERP.;이 ERP에 {}의 차량 슬롯 레이어가 없습니다.;importe.py
 ziel_abstand_m must be at least 1 m.;ziel_abstand_m muss mindestens 1 m sein.;ziel_abstand_m 은 1 m 이상이어야 합니다.;importe.py
+{} cannot be opened: {};{} lässt sich nicht öffnen: {};{}을(를) 열 수 없습니다: {};kn5.py
+{} cannot be read, the file is damaged or protected by its author (node class {}).;{} ist nicht lesbar, die Datei ist beschädigt oder von ihrem Ersteller geschützt (Knotenklasse {}).;{}을(를) 읽을 수 없습니다. 파일이 손상되었거나 제작자가 보호했습니다 (노드 클래스 {}).;kn5.py
+{} cannot be read, the file is damaged or protected by its author (node depth).;{} ist nicht lesbar, die Datei ist beschädigt oder von ihrem Ersteller geschützt (Knotentiefe).;{}을(를) 읽을 수 없습니다. 파일이 손상되었거나 제작자가 보호했습니다 (노드 깊이).;kn5.py
+{} cannot be read, the file is damaged or protected by its author ({}).;{} ist nicht lesbar, die Datei ist beschädigt oder von ihrem Ersteller geschützt ({}).;{}을(를) 읽을 수 없습니다. 파일이 손상되었거나 제작자가 보호했습니다 ({}).;kn5.py
+{} has the unknown KN5 version {}.;{} hat die unbekannte KN5-Version {}.;{}의 KN5 버전 {}은(는) 알 수 없습니다.;kn5.py
+{} is not a KN5 model (file too short).;{} ist kein KN5-Modell (Datei zu kurz).;{}은(는) KN5 모델이 아닙니다 (파일이 너무 짧음).;kn5.py
+{} is not a KN5 model of Assetto Corsa.;{} ist kein KN5-Modell von Assetto Corsa.;{}은(는) Assetto Corsa의 KN5 모델이 아닙니다.;kn5.py
 Object {}: collision only works for own models (game model {} keeps none);Objekt {}: Kollision gibt es nur für eigene Modelle (Spielmodell {} bleibt ohne);오브젝트 {}: 충돌은 자체 모델에서만 작동합니다 (게임 모델 {}은(는) 충돌 없음);kollision.py
 bruecke.einzeln must be a list;bruecke.einzeln muss eine Liste sein;bruecke.einzeln은 목록이어야 합니다;kreuzung.py
 Raising a bridge does not work on a reversed centre line;Brücke anheben geht nicht bei umgekehrter Mittellinie;중앙선을 뒤집은 경우에는 다리 높이기가 되지 않습니다;kreuzung.py
@@ -233,6 +275,8 @@ Material effect: field {} must be u, v, helligkeit or tempo with a number;Materi
 Material identifier must end in .material;Materialkennung muss auf .material enden;;modell_import.py
 Material slots are not unique: {};Materialslots sind nicht eindeutig: {};;modell_import.py
 Material {}: image {}×{} resized to {}×{} (powers of two, at most {});Material {}: Bild {}×{} auf {}×{} umgerechnet (Zweierpotenzen, höchstens {});;modell_import.py
+Material {}: KHR_texture_transform is ignored;Material {}: KHR_texture_transform wird ignoriert;;modell_import.py
+Material {}: texture uses UV set {}, the game material uses UV0;Material {}: Textur nutzt UV-Satz {}, das Spielmaterial nimmt UV0;;modell_import.py
 Material {}: the base package has no {} material, the effect {} is left out;Material {}: Das Grundpaket hat kein {}-Material, der Effekt {} entfällt;재질 {}: 기본 패키지에 {} 재질이 없어 효과 {}을(를) 뺍니다;modell_import.py
 Material {}: the base package has no {} material, transparency ({}) is drawn opaque;Material {}: Das Grundpaket hat kein Material {}, Transparenz ({}) wird deckend gezeichnet;재질 {}: 기본 패키지에 {} 재질이 없어 투명도 ({})를 불투명하게 그립니다;modell_import.py
 Material {}: unknown effect {} (water, scroll or flag);Material {}: unbekannter Effekt {} (water, scroll oder flag);;modell_import.py
@@ -240,11 +284,15 @@ Material {}: {} must be a number;Material {}: {} muss eine Zahl sein;;modell_imp
 Mesh LOD {} is invalid: {};Mesh LOD {} ist fehlerhaft: {};;modell_import.py
 Model name {} is invalid (lower-case letters, digits and _, starting with a letter);Modellname {} ist ungültig (Kleinbuchstaben, Ziffern und _, beginnend mit einem Buchstaben);;modell_import.py
 More than 99 materials;Mehr als 99 Materialien;;modell_import.py
+Morph target animation is ignored;Animation von Morph-Zielen wird ignoriert;;modell_import.py
+Morph targets are ignored;Morph-Ziele werden ignoriert;;modell_import.py
 Moving part {} is missing in the animation of LOD 0;Bewegtes Teil {} fehlt in der Animation von LOD 0;;modell_import.py
 No game materials for: {};Keine Spielmaterialien für: {};;modell_import.py
 Not a GLB file of version 2: {};Keine GLB-Datei der Version 2: {};;modell_import.py
 OBJ without faces: {};OBJ ohne Flächen: {};;modell_import.py
+OBJ: materials by name only (the MTL file is not read);OBJ: Materialien nur dem Namen nach (die MTL-Datei wird nicht gelesen);;modell_import.py
 Object folder must be eaid://…/objects;Objektordner muss eaid://…/objects sein;;modell_import.py
+Only the first animation ({}) is used, {} more are ignored;Nur die erste Animation ({}) wird verwendet, {} weitere werden ignoriert;;modell_import.py
 Part {} is empty;Teil {} ist leer;;modell_import.py
 Part {}: no UV, the texture appears in one colour;Teil {}: UV fehlt, die Textur erscheint einfarbig;;modell_import.py
 Part {}: normals missing, calculated from the faces (smooth);Teil {}: Normalen fehlen, aus den Flächen berechnet (weich);;modell_import.py
@@ -253,6 +301,8 @@ Part {}: positions contain NaN/Inf;Teil {}: Positionen enthalten NaN/Inf;;modell
 Part {}: triangle indices outside the vertex list;Teil {}: Dreiecksindizes außerhalb der Vertexliste;;modell_import.py
 Part {}: UV up to {}, imprecise with 16-bit floats (reduce the tiling);Teil {}: UV bis {}, mit 16-Bit-Gleitkomma ungenau (Kachelung verkleinern);;modell_import.py
 Part {}: {} degenerate triangles removed;Teil {}: {} entartete Dreiecke entfernt;;modell_import.py
+Primitive without a triangle list left out (mode {});Primitive ohne Dreiecksliste ausgelassen (mode {});;modell_import.py
+Skinning is ignored (static objects only);Skinning wird ignoriert (nur statische Objekte);;modell_import.py
 Template material has no texture slot {} (available: {});Vorlagenmaterial hat keinen Texturslot {} (vorhanden: {});;modell_import.py
 Template uses the same texture in {} and {}, choose another template;Vorlage nutzt dieselbe Textur in {} und {}, andere Vorlage wählen;;modell_import.py
 Texture identifier must end in .tif;Texturkennung muss auf .tif enden;;modell_import.py
@@ -280,12 +330,42 @@ Track logic;Streckenlogik;트랙 로직;neue_strecke_tool.py
 Unpacking and reading the base package;Grundpaket entpacken/erfassen;기본 패키지를 풀고 읽기;neue_strecke_tool.py
 Writing the ERP;ERP schreiben;ERP 쓰기;neue_strecke_tool.py
 Writing the package;Paket schreiben;패키지 쓰기;neue_strecke_tool.py
+The base package is another track than the imported one.;Das Grundpaket ist eine andere Strecke als die importierte.;기본 패키지가 가져온 트랙과 다른 트랙입니다.;original.py
+The definition holds no original to compare with.;Das Projekt enthält kein Original zum Vergleichen.;프로젝트에 비교할 원본이 없습니다.;original.py
+The imported track was rotated or scaled. Import it again for its own base package.;Die importierte Strecke wurde gedreht oder skaliert. Für ihr eigenes Grundpaket noch einmal importieren.;가져온 트랙이 회전되거나 크기가 조정되었습니다. 해당 트랙의 기본 패키지용으로 다시 가져오세요.;original.py
+The track was imported as a copy. Import it again to keep the original.;Die Strecke wurde als Kopie importiert. Noch einmal importieren, um das Original zu behalten.;트랙이 복사본으로 가져와졌습니다. 원본을 유지하려면 다시 가져오세요.;original.py
+The track was not loaded from the game.;Die Strecke wurde nicht aus dem Spiel geladen.;트랙이 게임에서 불러온 것이 아닙니다.;original.py
+Game track {} not found in the game folder;Spielstrecke {} im Spielordner nicht gefunden;게임 폴더에서 게임 트랙 {}을(를) 찾을 수 없습니다;original_ansicht.py
+Hills and the terrain brush have no effect while the original track is kept, its own terrain stays;"Hügel und Geländepinsel wirken nicht, solange die Originalstrecke erhalten bleibt; ihr eigenes Gelände bleibt";원본 트랙을 유지하는 동안에는 언덕과 지형 브러시가 적용되지 않으며 원본 지형이 유지됩니다;original_bau.py
+Kerb colour {} not applied, the kerbs keep the colour of the base package: {};Randsteinfarbe {} nicht übernommen, die Randsteine behalten die Farbe des Grundpakets: {};연석 색상 {}이(가) 적용되지 않았습니다. 연석은 기본 패키지의 색상을 유지합니다: {};original_bau.py
+Landscape and colour tone have no effect while the original track is kept;Landschaft und Farbton wirken nicht, solange die Originalstrecke erhalten bleibt;원본 트랙을 유지하는 동안에는 풍경과 색조 설정이 적용되지 않습니다;original_bau.py
+No stock seating layout found for {};Keine Sitzplatzanordnung des Spiels gefunden für {};{}에 대한 게임 좌석 배치를 찾을 수 없습니다;original_bau.py
+Replay camera settings have no effect while the original track is kept;Einstellungen der Wiederholungskameras wirken nicht, solange die Originalstrecke erhalten bleibt;원본 트랙을 유지하는 동안에는 리플레이 카메라 설정이 적용되지 않습니다;original_bau.py
+The base package {} only works while its original track is kept: {};Das Grundpaket {} geht nur, solange seine Originalstrecke erhalten bleibt: {};기본 패키지 {}은(는) 원본 트랙을 유지하는 동안에만 사용할 수 있습니다: {};original_bau.py
+The changed section at {}–{} m touches another part of the track at {} m.;Der geänderte Abschnitt bei {}–{} m berührt einen anderen Streckenteil bei {} m.;{}–{} m의 변경된 구간이 {} m의 다른 트랙 구간에 닿습니다.;original_bau.py
+The grid of 26 cars has no effect while the original track is kept, it stays at 24;"Das Raster mit 26 Autos wirkt nicht, solange die Originalstrecke erhalten bleibt; es bleibt bei 24";원본 트랙을 유지하는 동안에는 26대 그리드가 적용되지 않으며 24대로 유지됩니다;original_bau.py
+The minimap still shows the original layout: {};Die Minimap zeigt noch den ursprünglichen Verlauf: {};미니맵에 아직 원래 레이아웃이 표시됩니다: {};original_bau.py
+The original track cannot be kept: {};Die Originalstrecke kann nicht erhalten bleiben: {};원본 트랙을 유지할 수 없습니다: {};original_bau.py
+The original track is not kept, everything is rebuilt: {};Die Originalstrecke bleibt nicht erhalten, alles wird neu gebaut: {};원본 트랙이 유지되지 않고 모두 새로 만들어집니다: {};original_bau.py
+Wall advertising has no effect while the original track is kept, its own advertising stays;"Bandenwerbung wirkt nicht, solange die Originalstrecke erhalten bleibt; ihre eigene Werbung bleibt";원본 트랙을 유지하는 동안에는 벽면 광고가 적용되지 않으며 원본 광고가 유지됩니다;original_bau.py
+World projection of the original terrain not recognised;Weltprojektion des Originalgeländes nicht erkannt;원본 지형의 월드 투영을 인식할 수 없습니다;original_gelaende.py
+Texture file not found in the game folder: {};Texturdatei im Spielordner nicht gefunden: {};게임 폴더에서 텍스처 파일을 찾을 수 없습니다: {};original_karten.py
+Texture not found: {};Textur nicht gefunden: {};텍스처를 찾을 수 없습니다: {};original_karten.py
+Texture {} has an unsupported format;Textur {} hat ein nicht unterstütztes Format;텍스처 {}의 형식이 지원되지 않습니다;original_karten.py
+Texture {} has no block format;Textur {} hat kein Blockformat;텍스처 {}은(는) 블록 형식이 아닙니다;original_karten.py
+The minimap of the base package is rotated;Die Minimap des Grundpakets ist gedreht;기본 패키지의 미니맵이 회전되어 있습니다;original_karten.py
+The changed section does not end on the original track ({} m beside it);Der geänderte Abschnitt endet nicht auf der Originalstrecke ({} m daneben);변경된 구간이 원본 트랙 위에서 끝나지 않습니다 ({} m 벗어남);original_logik.py
+pit boxes are not numbered 1 to {};Die Boxen sind nicht von 1 bis {} nummeriert;피트 박스 번호가 1부터 {}까지가 아닙니다;original_start.py
+main gates are not numbered consecutively;Die Haupttore sind nicht fortlaufend nummeriert;메인 게이트 번호가 연속되지 않습니다;original_umbau.py
+the changed pit lane does not join the original one;die geänderte Boxengasse schließt nicht an die des Originals an;변경한 피트 레인이 원본 피트 레인과 이어지지 않습니다;original_umbau.py
 4×4 matrix with 16 values expected;4×4-Matrix mit 16 Werten erwartet;값 16개의 4×4 행렬이 필요합니다;platzierung.py
 Offset needs three finite numbers (dx, dy, dz): {};Versatz braucht drei endliche Zahlen (dx, dy, dz): {};오프셋에는 유한한 숫자 세 개가 필요합니다 (dx, dy, dz): {};platzierung.py
 AI pit route has no corner lines (originals: 1–5 corners);KI-Boxenroute ohne Kurvenlinien (Originale: 1–5 Kurven);AI 피트 경로에 코너 라인이 없습니다 (오리지널: 코너 1–5개);pruefregeln.py
 AI route {}: the passing space does not change at any of its {} gates. The game crashes as soon as an AI car drives it (Swofty Launcher fixes this when it builds);KI-Route {}: Der Überholraum ändert sich auf keinem der {} Tore. Das Spiel stürzt ab, sobald ein KI-Auto sie fährt (der Swofty Launcher korrigiert das beim Bau);AI 경로 {}: {}개 게이트 어디에서도 추월 공간이 바뀌지 않습니다. AI 차가 이 경로를 달리면 게임이 충돌합니다 (Swofty Launcher는 빌드할 때 고칩니다);pruefregeln.py
 ai_flying_lap_trigger ({}…{}) does not overlap rollingstart_tt ({}…{});ai_flying_lap_trigger ({}…{}) überlappt rollingstart_tt ({}…{}) nicht;ai_flying_lap_trigger ({}…{})이(가) rollingstart_tt ({}…{})와(과) 겹치지 않습니다;pruefregeln.py
 At {} × {} m the track is larger than the hole of the outer terrain (edge {} m): the build will stop, make the track smaller;Strecke ist mit {} × {} m größer als das Loch des Außenterrains (Kante {} m): Der Bau bricht ab, Strecke verkleinern;트랙이 {} × {} m이라 바깥 지형 구멍(변 {} m)보다 큽니다. 빌드가 멈춥니다. 트랙을 줄이세요;pruefregeln.py
+Banking at {} m changes by {}° within only {} m (about {} km/h): wheels lift off the road there;Querneigung ändert sich bei {1} m um {2}° auf nur {3} m (rund {4} km/h): Dort heben Räder von der Straße ab;{1} m 지점에서 뱅킹이 단 {3} m 안에 {2}° 바뀝니다 (약 {4} km/h). 그곳에서 바퀴가 노면에서 뜹니다;pruefregeln.py
+Banking transitions lengthened ({} in total, first at {} m: {} m instead of {} m) so the wheels stay on the road at high speed;Übergänge der Querneigung verlängert (insgesamt {1}, der erste bei {2} m: {3} m statt {4} m), damit die Räder bei hohem Tempo auf der Straße bleiben;고속에서 바퀴가 노면에서 뜨지 않도록 뱅킹 전환 구간을 늘렸습니다 (총 {1}곳, 첫 번째 {2} m 지점: {4} m 대신 {3} m);pruefregeln.py
 Banking {}° at {} m (FIA ≤ {}°);Querneigung {}° bei {} m (FIA ≤ {}°);{} m에서 뱅킹 {}° (FIA ≤ {}°);pruefregeln.py
 Braking line IDs ≠ ID set of .brakelinesettings (missing {}, surplus {});Bremslinien-IDs ≠ ID-Satz der .brakelinesettings (fehlen {}, überzählig {});브레이킹 라인 ID가 .brakelinesettings 의 ID 집합과 다릅니다 (없음 {}, 남음 {});pruefregeln.py
 Braking lines {} and {} are only {} gates apart (at least {});Bremslinien {} und {} nur {} Gates auseinander (mind. {});브레이킹 라인 {}와(과) {}의 간격이 게이트 {}개뿐입니다 (최소 {});pruefregeln.py
@@ -324,7 +404,7 @@ Model usr_{} has {} triangles in LOD 0 (99 % of the game's models have fewer tha
 Model usr_{} is not placed anywhere;Modell usr_{} ist nirgends platziert;;pruefregeln.py
 Model usr_{} moves, but its collision box stays at the rest pose;Modell usr_{} bewegt sich, seine Kollisionsbox bleibt aber in der Ruhelage;;pruefregeln.py
 Model usr_{}: {};Modell usr_{}: {};;pruefregeln.py
-No corner of the pit route has a pair_id to a track corner (25 of 30 originals have one);Keine Kurve der Boxenroute mit pair_id zur Streckenkurve (25/30 Originale haben eine);피트 경로의 어떤 코너도 트랙 코너와 pair_id 가 없습니다 (오리지널 30개 중 25개에는 있습니다);pruefregeln.py
+No AI braking line for the braking zone at {} m ({} to {} km/h): AI cars may brake too late there;Keine Bremslinie der KI für die Bremszone bei {} m ({} auf {} km/h) – KI-Autos bremsen dort womöglich zu spät;{} m 제동 구간({} → {} km/h)에 AI 브레이킹 라인이 없음: AI 차량이 너무 늦게 제동할 수 있습니다;pruefregeln.py
 Only {} of {} DRS zones created: no further suitable straight;Nur {} von {} DRS-Zonen erzeugt: keine weitere geeignete Gerade;DRS 존 {}개 중 {}개만 만들었습니다. 적당한 직선이 더 없습니다;pruefregeln.py
 Own models need {} MB (textures and geometry stay in memory);Eigene Modelle brauchen {} MB (Texturen und Geometrie bleiben im Speicher);;pruefregeln.py
 Package check “{}”: {};Paketprüfung „{}“: {};패키지 검사 “{}”: {};pruefregeln.py
@@ -343,9 +423,13 @@ Short pit lane ({} m): run-up {} m, transition {} m and grass strip {} m instead
 Smallest radius {} m at {} m (originals ≥ {} m);Kleinster Radius {} m bei {} m (Originale ≥ {} m);{} m 지점의 최소 반경 {} m (오리지널 ≥ {} m);pruefregeln.py
 Straight Mode zones {} and {} overlap;Straight-Mode-Zonen {} und {} überlappen;스트레이트 모드 존 {}와(과) {}이(가) 겹칩니다;pruefregeln.py
 Straight of {} m from {} m (FIA ≤ {} m);Gerade von {} m ab {} m (FIA ≤ {} m);{} m부터 직선 {} m (FIA ≤ {} m);pruefregeln.py
+The AI braking line at {} m hides the slower corner behind it ({} km/h): AI cars arrive about {} km/h too fast;Die Bremslinie der KI bei {} m verdeckt die langsamere Kurve dahinter ({} km/h) – KI-Autos kommen dort rund {} km/h zu schnell an;{} m의 AI 브레이킹 라인이 뒤의 더 느린 코너({} km/h)를 가림: AI 차량이 약 {} km/h 더 빠르게 도착합니다;pruefregeln.py
 The AI never has to brake: speed {}–{} km/h all the way round (range {} km/h, at least {}). The game hangs about 15 s after the race start. Add a tight corner or a chicane;Die KI muss nie bremsen: {}–{} km/h auf der ganzen Runde (Spanne {} km/h, mindestens {}). Das Spiel hängt etwa 15 s nach dem Rennstart. Eine enge Kurve oder Schikane einbauen;AI가 한 번도 브레이크를 밟을 필요가 없습니다: 한 바퀴 내내 속도 {}–{} km/h (폭 {} km/h, 최소 {}). 게임이 레이스 시작 약 15초 후 멈춥니다. 급한 코너나 시케인을 추가하세요;pruefregeln.py
+The AI pit route joins the track at gate {}, which also carries a corner, braking or retirement line: the game can crash while loading;Die KI-Boxenroute mündet an Tor {}, auf dem auch eine Kurven-, Brems- oder Ausfalllinie liegt – das Spiel kann beim Laden abstürzen;AI 피트 경로가 게이트 {}에서 트랙에 합류하는데, 그 게이트에 코너·브레이킹·리타이어 라인도 있음: 불러오는 중에 게임이 멈출 수 있습니다;pruefregeln.py
+The AI pit route leaves the track at gate {}, which also carries a corner, braking or retirement line: the game can crash while loading;Die KI-Boxenroute zweigt an Tor {} ab, auf dem auch eine Kurven-, Brems- oder Ausfalllinie liegt – das Spiel kann beim Laden abstürzen;AI 피트 경로가 게이트 {}에서 트랙을 벗어나는데, 그 게이트에 코너·브레이킹·리타이어 라인도 있음: 불러오는 중에 게임이 멈출 수 있습니다;pruefregeln.py
 "The open end of the white pit entry line lies in corner {}: shorten ""Pit entry boundary length"" or move the pit entry";Das offene Ende der weißen Einfahrtslinie liegt in Kurve {}: „Länge der Einfahrtslinie“ kürzen oder die Boxeneinfahrt verschieben;"흰색 피트 진입선의 열린 끝이 코너 {} 안에 있습니다: ""피트 진입 경계선 길이""를 줄이거나 피트 입구를 옮기세요";pruefregeln.py
 "The outer edge of the pit lane lies {} m from the centre line at {} m, the corner radius on the pit side is only {} m: the pit lane folds. Reduce ""Distance to track"" or its profile there, or move the pit lane";Der Außenrand der Boxengasse liegt bei {} m {} m von der Mittellinie entfernt, der Kurvenradius auf der Boxenseite ist nur {} m: Die Gasse faltet. „Abstand Fahrbahn“ oder seinen Verlauf dort verringern oder die Gasse verschieben;"피트 레인 바깥 가장자리가 {} m 지점에서 중심선으로부터 {} m 떨어져 있지만 피트 쪽 코너 반경은 {} m뿐입니다: 피트 레인이 접힙니다. 그곳의 ""트랙까지의 거리"" 또는 그 변화를 줄이거나 피트 레인을 옮기세요";pruefregeln.py
+The pit route corner at gate {} is linked to the track corner at gate {}, which does not run beside it;Die Kurve der Boxenroute an Tor {} ist mit der Streckenkurve an Tor {} verknüpft, die nicht daneben verläuft;게이트 {}의 피트 경로 코너가 나란히 달리지 않는 게이트 {}의 트랙 코너와 연결되어 있습니다;pruefregeln.py
 The pit speed limit ends {} m before the end of the pit lane instead of {} m: all pit boxes and garages must lie inside the limit;Das Tempolimit endet {} m vor dem Ende der Boxengasse statt {} m: Alle Boxen und Garagen müssen im Limit liegen;피트 속도 제한이 피트 레인 끝 {} m 앞 대신 {} m 앞에서 끝납니다: 모든 피트 박스와 차고가 제한 구간 안에 있어야 합니다;pruefregeln.py
 The pit speed limit starts {} m after the start of the pit entry instead of {} m: it must not start before the white entry line and must start before the first pit box;Das Tempolimit der Boxengasse beginnt {} m nach dem Beginn der Einfahrt statt {} m: Es darf nicht vor der weißen Einfahrtslinie und muss vor der ersten Box beginnen;피트 속도 제한이 피트 입구 시작 후 {} m 대신 {} m에서 시작합니다: 흰색 진입선보다 앞에서 시작할 수 없으며 첫 번째 피트 박스보다 앞에서 시작해야 합니다;pruefregeln.py
 The track has no pit lane, but every base package needs one (pit line and pit zones);Die Strecke hat keine Boxengasse, jedes Grundpaket braucht aber eine (Boxenlinie und Boxenzonen);트랙에 피트 레인이 없지만 모든 기본 패키지에는 피트 레인(피트 라인과 피트 존)이 필요합니다;pruefregeln.py
@@ -384,6 +468,7 @@ Zone {}.{}: {} m to the finish line, template {} m;Zone {}.{}: {} m zur Ziellini
 {}: {} m long;{}: {} m lang;{}: 길이 {} m;pruefregeln.py
 Pit boxes do not fit into the full-width section;Boxenplätze passen nicht in den vollbreiten Abschnitt;피트 박스가 전폭 구간에 들어가지 않습니다;querprofil.py
 Pit lane must be shorter than one lap;Boxengasse muss kürzer als eine Runde sein;피트 레인은 한 랩보다 짧아야 합니다;querprofil.py
+Pit lane shortened before a tight corner on the pit side, where it would fold: entry {} m before the line instead of {} m, exit {} m after instead of {} m;Boxengasse vor einer engen Kurve auf der Boxenseite gekürzt, wo sie falten würde: Einfahrt {} m vor der Linie statt {} m, Ausfahrt {} m danach statt {} m;피트 레인이 접힐 수 있는 피트 쪽 급커브 앞에서 짧아짐: 진입 {} m 전(원래 {} m), 출구 {} m 후(원래 {} m);querprofil.py
 Pit lane too short: entry and exit ({} m) need at least {} m;Boxengasse zu kurz: Ein- und Ausfahrt ({} m) brauchen mindestens {} m;피트 레인이 너무 짧습니다. 입구와 출구 ({} m)에는 최소 {} m가 필요합니다;querprofil.py
 Pit lane: not enough space beside the track at {} stations (may overlap another part of the track);Boxengasse: an {} Stationen reicht der Platz neben der Strecke nicht (Überlappung mit anderem Streckenteil möglich);피트 레인: {}개 스테이션에서 트랙 옆에 자리가 부족합니다 (트랙의 다른 부분과 겹칠 수 있음);querprofil.py
 Sausage kerbs: {} pieces left out (no room before the barrier);Wulstrandsteine: {} Stücke weggelassen (kein Platz vor der Barriere);소시지 연석: 조각 {}개 생략 (배리어 앞에 공간 없음);querprofil.py
@@ -391,7 +476,8 @@ Sausage kerbs: {} pieces left out (no room before the barrier);Wulstrandsteine: 
 {}: front barrier moved inward at {} stations and omitted at {} stations to fit between the road or pit lane and the backing barrier;{}: Vorbarriere an {} Stationen nach innen gerückt und an {} Stationen weggelassen, damit sie zwischen Fahrbahn bzw. Boxengasse und Barriere passt;{}: 도로 또는 피트 레인과 뒤쪽 배리어 사이에 맞도록 앞쪽 배리어를 {}개 지점에서 안쪽으로 옮기고 {}개 지점에서 뺐습니다;querprofil.py
 {}: less than {} m of space to the next part of the track at {} stations (barrier set to minimum distance);{1}: an {3} Stationen weniger als {2} m Platz bis zum nächsten Streckenteil (Barriere auf Mindestabstand gesetzt);{}: 트랙의 다른 부분까지 공간이 {} m 미만인 지점 {}개 (방벽을 최소 거리로 둠);querprofil.py
 Kerb texture not readable: {};Randsteintextur nicht lesbar: {};연석 텍스처를 읽을 수 없습니다: {};randstein_farbe.py
-Kerb texture {} has no texels to recolour (mode {});Randsteintextur {} hat keine umzufärbenden Texel (Modus {});연석 텍스처 {}에 다시 칠할 텍셀이 없습니다 (모드 {});randstein_farbe.py
+the kerb texture {} has no red or black blocks;die Randsteintextur {} hat keine roten oder schwarzen Blöcke;연석 텍스처 {}에는 빨간색이나 검은색 블록이 없습니다;randstein_farbe.py
+the kerbs of this base package use the texture of the track surface;die Randsteine dieses Grundpakets nutzen die Textur der Fahrbahn;이 기본 패키지의 연석은 트랙 표면의 텍스처를 사용합니다;randstein_farbe.py
 Unknown kerb colour {} (names: {} or #rrggbb);Unbekannte Randsteinfarbe {} (Namen: {} oder #rrggbb);알 수 없는 연석 색 {} (이름: {} 또는 #rrggbb);randstein_farbe.py
 {} has no albedo map;{} hat keine Albedo-Textur;{}에 알베도 맵이 없습니다;randstein_farbe.py
 Curvature limit {} 1/m cannot be met on this road;Krümmungsgrenze {} 1/m mit dieser Fahrbahn nicht einhaltbar;이 노면에서는 곡률 한계 {} 1/m 을 맞출 수 없습니다;rennlinie.py
@@ -511,6 +597,7 @@ Desert biome: textures are missing after copying: {};Biom Wüste: Texturen fehle
 Material {}: texture in slot {} is missing ({});Material {}: Textur im Slot {} fehlt ({});재질 {}: 슬롯 {}의 텍스처가 없습니다 ({});spiel_weltkarten.py
 Material {}: {} matches;Material {}: {} Treffer;재질 {}: {} 일치;spiel_weltkarten.py
 no asphalt mesh {};kein Asphaltnetz {};아스팔트 메시 {} 없음;spiel_weltkarten.py
+no colour map in the ground materials;keine Farbkarte in den Bodenmaterialien;지면 재질에 색상 맵이 없음;spiel_weltkarten.py
 Texture {}: {} matches;Textur {}: {} Treffer;텍스처 {}: {} 일치;spiel_weltkarten.py
 The selected base package has no grandstand crowd layer or placement resource.;Das gewählte Grundpaket hat keine Zuschauerebene bzw. keine Zuschauerbelegung.;선택한 기본 패키지에 관중석 관중 레이어나 배치 리소스가 없습니다.;spiel_zuschauer.py
 AI gate needs nine or seven unique waypoints;KI-Gate benötigt neun bzw. sieben eindeutige Wegpunkte;AI 게이트에는 고유한 웨이포인트가 9개 또는 7개 필요합니다;spielformat.py
@@ -663,23 +750,16 @@ vorderseiten: key must be a model ID eaid://… ({});vorderseiten: Schlüssel mu
 {} models of game tracks are copied with their textures into the track (roughly {} MB more);{} Modelle aus Spielstrecken werden samt Texturen in die Strecke kopiert (grob {} MB mehr);게임 트랙 모델 {}개가 텍스처와 함께 트랙에 복사됩니다 (대략 {} MB 증가);umgebung.py
 {} {}: hoehe_m {} outside {}…{};{} {}: hoehe_m {} außerhalb {}…{};{} {}: hoehe_m {}이(가) {}…{} 밖입니다;umgebung.py
 {} {}: radius_m {} outside {}…{};{} {}: radius_m {} außerhalb {}…{};{} {}: radius_m {}이(가) {}…{} 밖입니다;umgebung.py
+only control points can be reversed;Umkehren geht nur mit Kontrollpunkten;제어점 트랙만 뒤집을 수 있습니다;umkehren.py
 Animations are ignored;Animationen werden ignoriert;;unbenutzt
 Base package does not fit: the Portimão mod (version {}) has no {}. Tested versions: {} (mod download page, History tab).;Grundpaket passt nicht: In der Portimão-Mod (Version {}) fehlt {}. Getestet sind die Versionen {} (Download-Seite der Mod, Reiter „History“).;기본 패키지가 맞지 않습니다. 포르티망 모드(버전 {})에 {}이(가) 없습니다. 시험한 버전: {} (모드 다운로드 페이지, History 탭).;unbenutzt
 "Brake ID sets differ; profile mode or consistent logic needed";"Brems-ID-Sätze verschieden; profil-Modus oder konsistente Logik nötig";브레이크 ID 집합이 다릅니다. 프로필 모드나 일관된 로직이 필요합니다;unbenutzt
+Buildings, trees and terrain of the original track are missing: {};Gebäude, Bäume und Gelände der Originalstrecke fehlen: {};원본 트랙의 건물, 나무, 지형이 없습니다: {};unbenutzt
 GfxModelRes with undecoded remainder;GfxModelRes mit nicht entschlüsseltem Rest;디코드되지 않은 나머지가 있는 GfxModelRes;unbenutzt
 Image {}×{} resized to {}×{} (powers of two, at most {});Bild {}×{} auf {}×{} umgerechnet (Zweierpotenzen, höchstens {});;unbenutzt
-Material {}: KHR_texture_transform is ignored;Material {}: KHR_texture_transform wird ignoriert;;unbenutzt
-Material {}: texture uses UV set {}, the game material uses UV0;Material {}: Textur nutzt UV-Satz {}, das Spielmaterial nimmt UV0;;unbenutzt
-Morph target animation is ignored;Animation von Morph-Zielen wird ignoriert;;unbenutzt
-Morph targets are ignored;Morph-Ziele werden ignoriert;;unbenutzt
 no asphalt mesh por_track_a;kein Asphaltnetz por_track_a;아스팔트 메시 por_track_a 가 없습니다;unbenutzt
-OBJ: materials by name only (the MTL file is not read);OBJ: Materialien nur dem Namen nach (die MTL-Datei wird nicht gelesen);;unbenutzt
 on {};auf {};{}에서;unbenutzt
-Only the first animation ({}) is used, {} more are ignored;Nur die erste Animation ({}) wird verwendet, {} weitere werden ignoriert;;unbenutzt
-Pit lane shortened before a tight corner on the pit side, where it would fold: entry {} m before the line instead of {} m, exit {} m after instead of {} m;Boxengasse vor einer engen Kurve auf der Boxenseite gekürzt, wo sie falten würde: Einfahrt {} m vor der Linie statt {} m, Ausfahrt {} m danach statt {} m;피트 레인이 접힐 수 있는 피트 쪽 급커브 앞에서 짧아짐: 진입 {} m 전(원래 {} m), 출구 {} m 후(원래 {} m);unbenutzt
 por_track_a has none of the slots {};por_track_a hat keinen der Plätze {};por_track_a에 슬롯 {} 중 어느 것도 없습니다;unbenutzt
-Primitive without a triangle list left out (mode {});Primitive ohne Dreiecksliste ausgelassen (mode {});;unbenutzt
-Skinning is ignored (static objects only);Skinning wird ignoriert (nur statische Objekte);;unbenutzt
 {} has no slot {};{} hat keinen Platz {};{}에 슬롯 {}이(가) 없습니다;unbenutzt
 {} PVS cells with a 60 m corridor (originals at most {}): build with a smaller --pvs-korridor;{} PVS-Zellen bei 60-m-Korridor (Originale höchstens {}) – Bau mit kleinerem --pvs-korridor;60 m 복도의 PVS 셀 {}개 (오리지널 최대 {}): 더 작은 --pvs-korridor 로 빌드하세요;unbenutzt
 {}.auslauf must be gras, kies or asphalt;{}.auslauf muss gras, kies oder asphalt sein;{}.auslauf 은 gras, kies 또는 asphalt 여야 합니다;unbenutzt

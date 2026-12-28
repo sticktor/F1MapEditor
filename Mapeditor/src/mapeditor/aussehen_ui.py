@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
 from .adapter import toolkit_path
 from .i18n import N_, tr
 from .project import atomic_write
+from .traeger import game_track, track_name
 
 #: Schlüssel in ``manifest["bauen"]`` mit ihren Vorgaben (wie bisher im Baudialog)
 LOOK_DEFAULTS = {"streckenname": "", "flagge": "", "weltkarten": True, "biom": "standard", "farbton": "standard",
@@ -59,10 +60,23 @@ def fahrbahn_katalog(project):
     return json.loads(pfad.read_text(encoding="utf-8"))
 
 
-def template_key(project, art, key):
+def own_marks_track(project, base=None):
+    """Spielstrecke, die als Grundpaket ihre eigenen Reifenspuren behält (Bahrain, Suzuka …: anderer Fahrbahn-Shader, Liste
+    ``skid.ohne_tausch`` im Katalog), sonst None. ``base``: Grundpaket, sonst das des Projekts (23.12.2026)."""
+    track = game_track(base or ((project.manifest or {}).get("bauen") or {}).get("grundpaket"))
+    try:
+        return track if track and track in (fahrbahn_katalog(project).get("skid") or {}).get("ohne_tausch", ()) else None
+    except (OSError, ValueError):
+        return None
+
+
+def template_key(project, art, key, base=None):
     """Gespeicherte Vorlage → Schlüssel für den Bau, wie es die Auswahl zeigt: Aliase des Katalogs („monza“ →
-    „baku“), Vorlage des Grundpakets und Unbekanntes → ``traeger``. Ohne Katalog bleibt der Wert."""
+    „baku“), Vorlage des Grundpakets und Unbekanntes → ``traeger``, ebenso Reifenspuren auf einem Grundpaket, das seine
+    eigenen behält (``own_marks_track``). Ohne Katalog bleibt der Wert."""
     key = key or "traeger"
+    if art == "skid" and own_marks_track(project, base):
+        return "traeger"
     try:
         vorlagen = (fahrbahn_katalog(project).get(art) or {}).get("vorlagen") or {}
     except (OSError, ValueError):
@@ -99,8 +113,8 @@ def getoent(datei, farbe):
     return QPixmap.fromImage(QImage(daten.data, w, h, w * 4, QImage.Format_RGBA8888).copy())
 
 
-def look_summary(project):
-    """Einzeiler für den Baudialog: Name · Flagge · Oberfläche · Reifenspuren · Landschaft."""
+def look_summary(project, base=None):
+    """Einzeiler für den Baudialog: Name · Flagge · Oberfläche · Reifenspuren · Landschaft. ``base``: gewähltes Grundpaket."""
     look = look_values(project.manifest)
     name = look["streckenname"] or project.raw.get("name") or tr("Test track")
     try:
@@ -117,7 +131,7 @@ def look_summary(project):
     teile = [tr("name “{name}”", name=name),
              tr("own flag") if look["flagge"] else tr("flag of the base package"),
              tr("surface: {wert}", wert=vorlage("asphalt", look["asphalt_vorlage"])),
-             tr("tyre marks: {wert}", wert=vorlage("skid", look["skid_vorlage"]))]
+             tr("tyre marks: {wert}", wert=vorlage("skid", None if own_marks_track(project, base) else look["skid_vorlage"]))]
     if look["weltkarten"]:
         biom = tr(dict((v, t) for t, v in BIOMES).get(look["biom"], BIOMES[0][0]))
         ton = tr(dict((v, t) for t, v in TINTS).get(look["farbton"], TINTS[0][0]))
@@ -218,6 +232,10 @@ class LookPanel(QWidget):
         self.skid_preview.setFixedSize(160, 160)
         self.skid_preview.setAlignment(Qt.AlignCenter)
         form.addRow(tr("Tyre marks"), self._with_preview(self.skid, self.skid_preview))
+        self.skid_note = QLabel()                            # Grundpaket mit eigenen Reifenspuren: Auswahl gesperrt
+        self.skid_note.setWordWrap(True)
+        self.skid_note.hide()
+        form.addRow("", self.skid_note)
         # Boden und Umland
         self.world_maps = QCheckBox(tr("Own ground and surroundings maps"))
         self.world_maps.setToolTip(tr("Replaces the aerial photos of the base package: ground from the track surfaces, "
@@ -302,7 +320,12 @@ class LookPanel(QWidget):
                 self._fill_skid(look["skid_vorlage"])
             self._select(self.asphalt, self._asphalt_alias.get(look["asphalt_vorlage"], look["asphalt_vorlage"]))
             self.asphalt_tone.setChecked(look["asphalt_farbton"] == "vorlage")
-            self._select(self.skid, self._skid_alias.get(look["skid_vorlage"], look["skid_vorlage"]))
+            marks = own_marks_track(self.project)            # behält eigene Spuren: gespeicherte Wahl bleibt, wirkt aber nicht
+            self._select(self.skid, "traeger" if marks else self._skid_alias.get(look["skid_vorlage"], look["skid_vorlage"]))
+            self.skid_note.setText(tr("The base package {track} always keeps its own tyre marks. The track surface can be "
+                                      "changed.", track=track_name(marks)) if marks else "")
+            self.skid_note.setVisible(bool(marks))
+            self.skid_preview.setVisible(not marks)          # das Bild zeigt Portimãos Spuren, nicht die dieses Pakets
             self.world_maps.setChecked(bool(look["weltkarten"]))
             self._select(self.biome, look["biom"])
             self._select(self.tint, look["farbton"])
@@ -310,6 +333,7 @@ class LookPanel(QWidget):
             for widget in (self.track_name, self.flag_choose, self.asphalt, self.skid, self.world_maps, self.crowd,
                            self.crowd_colours, self.wall_advertising):
                 widget.setEnabled(not readonly)
+            self.skid.setEnabled(not readonly and not marks)
             self.flag_clear.setEnabled(bool(self.flag_path) and not readonly)
             self._enable_maps()
             self._asphalt_preview()                  # schaltet auch „Farbton behalten“ (nur mit Vorlage)

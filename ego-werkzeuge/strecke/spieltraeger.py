@@ -103,6 +103,25 @@ def minimap_ressourcen(spiel: str, code: str, minimap: dict) -> list:
     return erg
 
 
+def _namen(code: str) -> list:
+    """Namen, unter denen die Dateien einer Spielstrecke ihre Teile führen. Eine Rückwärtsstrecke (``zandvoort_reverse``) benutzt
+    Gelände, Fahrphysik und viele Ebenen der normalen Strecke unter deren Namen mit; beide kommen unter den neuen Code, sonst
+    fände der Bau diese Teile nicht (25.12.2026; die Namen überschneiden sich nicht)."""
+    from .traegerprofil import RUECKWAERTS
+    return [code] + ([code[:-len(RUECKWAERTS)]] if code.endswith(RUECKWAERTS) else [])
+
+
+def doppelte_namen_entfernen(archiv, regeln, protokoll=print) -> list:
+    """Teile einer Rückwärtsstrecke, die es unter beiden Namen gibt: Es gilt ihr eigener. Silverstone bringt für die Welt ``classic`` die
+    Sichtbarkeit der normalen Strecke mit; deren Verweise zeigen nach dem Umbenennen auf die der Rückwärtsstrecke."""
+    belegt = {r.identifier for r in archiv.resources}
+    weg = [r.identifier for r in archiv.resources if regeln.kennung(r.identifier) != r.identifier and regeln.kennung(r.identifier) in belegt]
+    if weg:
+        archiv.resources[:] = [r for r in archiv.resources if r.identifier not in set(weg)]
+        protokoll("Unter beiden Namen vorhanden, eigene Fassung behalten: %s" % ", ".join(k.rsplit("/", 1)[-1] for k in weg))
+    return weg
+
+
 def zusammenfuehren(spiel: str, code: str, neu: str, traeger_erp: Optional[str], ziel_erp: str, protokoll=print,
                     auswahl=None, zusatz=(), minimap: Optional[dict] = None) -> dict:
     """ERPs der Strecke ``code`` + Menübilder des Trägers zu ``ziel_erp`` unter Code ``neu`` (siehe Moduldoku).
@@ -160,11 +179,16 @@ def zusammenfuehren(spiel: str, code: str, neu: str, traeger_erp: Optional[str],
             if r.identifier in gesehen:
                 raise SpieltraegerFehler("UI resource collides with the track: %s" % r.identifier)
             ziel.resources.append(r)
-        regeln = sc.Umbenennung(code, neu)
-        regeln.mip_spiel_behalten = True
-        bericht = sc.archiv_umbenennen(ziel, regeln)
-        protokoll("Umbenannt %s → %s: %d Kennungen, %d Datenfragmente (%.0f s)" % (
-            code, neu, bericht["kennungen_summe"], bericht["daten_summe"], bericht["sekunden"]))
+        bericht = {"kennungen_summe": 0, "daten_summe": 0}
+        for alt in _namen(code):
+            regeln = sc.Umbenennung(alt, neu)
+            regeln.mip_spiel_behalten = True
+            if alt != code:
+                doppelte_namen_entfernen(ziel, regeln, protokoll)
+            b = sc.archiv_umbenennen(ziel, regeln)
+            protokoll("Umbenannt %s → %s: %d Kennungen, %d Datenfragmente (%.0f s)" % (
+                alt, neu, b["kennungen_summe"], b["daten_summe"], b["sekunden"]))
+            bericht = dict(b, **{k: bericht[k] + b[k] for k in ("kennungen_summe", "daten_summe")})
         # Feld des Trägers (Mitte und Kante) fürs Manifest: Editor und Bau rechnen den Versatz, ohne das ERP zu öffnen
         from . import traegerprofil
         try:
@@ -254,7 +278,20 @@ DB_BEHALTEN = ("title", "country_name", "circuit", "city_name", "city_name_short
                "gp_long_name_multiline", "gp_long_name_multiline_previous", "gp_short_name", "acronym_name",
                "league_description", "statId", "stat_id", "nationality", "trophyType", "weekend_year", "weekend_day",
                "weekend_month", "file_name", "fileName", "instanceName", "track", "TrackNameData_0", "TrackTextures_0", "TrackVideo_0",
-               "TrackHighlights_0", "CareerHubFirstVisit_0", "CareerHubLastVisit_0")
+               "TrackHighlights_0", "CareerHubFirstVisit_0", "CareerHubLastVisit_0",
+               # „reverse_track“ bei den drei Rückwärtsstrecken: Das Spiel sucht Teile dann bei der normalen Strecke, unser Paket
+               # hat aber alles unter dem eigenen Code (25.12.2026: leere Tribünen in Zandvoort rückwärts)
+               "track_resource")
+
+
+def swofty_finden(gewaehlt: Optional[str] = None) -> Optional[str]:
+    """``swofty.exe``: angegebener Pfad, ``SWOFTY_EXE``, Installationsordner des Launchers oder PATH; None, wenn keiner da ist."""
+    for p in (gewaehlt, os.environ.get("SWOFTY_EXE"),
+              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "SwoftyLauncher", "bin", "swofty.exe"),
+              shutil.which("swofty")):
+        if p and os.path.isfile(p):
+            return str(p)
+    return None
 
 
 def _db_zeilen(text: str):
@@ -310,12 +347,55 @@ def _db_zeile_finden(swofty: str, tabelle: str, name: str) -> list:
     return erg
 
 
+#: Werte, die an der Runde hängen: Sie stehen auch dann in der Liste, wenn sie der Vorlage gleichen (``original_bau`` rechnet mit ihnen)
+RUNDENWERTE = ("number_of_laps", "fuel_burn_per_lap", "TrackFuelSettings_0", "TrackPitData_0", "time", "lb_min_time", "length_metres",
+               "numberOfCorners")
+
+
+def _rundenwert(pfad: str) -> bool:
+    return any(t in RUNDENWERTE for t in pfad.split("."))
+
+
 def _behalten(pfad: str) -> bool:
     return any(t in DB_BEHALTEN for t in pfad.split("."))
 
 
 def _wert(v: str) -> str:
     return v.replace(", ", ",")
+
+
+def db_overrides_gemerkt(swofty: str, code: str, vorlage: str, protokoll=print, ordner: Optional[str] = None) -> dict:
+    """``db_overrides`` mit Zwischenspeicher: Das Auslesen startet den Launcher einige hundert Mal (1–4 min), die Werte ändern
+    sich nur mit einem Update des Spiels (Größe und Datum der ``F1_25.exe``)."""
+    spiel = None
+    try:
+        from . import umgebung
+        exe = os.path.join(umgebung.spielordner_finden() or "", "F1_25.exe")
+        st = os.stat(exe)
+        spiel = [st.st_size, int(st.st_mtime)]
+    except OSError:
+        pass
+    ordner = ordner or os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "ego-werkzeuge", "renndaten")
+    pfad = os.path.join(ordner, "%s_%s.json" % (code, vorlage))
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            alt = json.load(f)
+        if spiel and alt.get("spiel") == spiel and alt.get("fassung") == 1:
+            protokoll("Renndaten von %s aus dem Zwischenspeicher" % code)
+            return {k: [e for e in v if not _behalten(e["path"])] for k, v in alt["werte"].items()}
+    except (OSError, ValueError, KeyError):
+        pass
+    protokoll("Renndaten von %s aus der Spieldatenbank lesen (beim ersten Mal ein bis vier Minuten) …" % code)
+    werte = db_overrides(swofty, code, vorlage, protokoll)
+    if spiel and werte["overrides"]:
+        try:
+            os.makedirs(ordner, exist_ok=True)
+            with open(pfad + ".neu", "w", encoding="utf-8") as f:
+                json.dump({"fassung": 1, "spiel": spiel, "werte": werte}, f, ensure_ascii=False, indent=1)
+            os.replace(pfad + ".neu", pfad)
+        except OSError as fehler:
+            protokoll("Renndaten nicht gemerkt: %s" % fehler)
+    return werte
 
 
 def db_overrides(swofty: str, code: str, vorlage: str, protokoll=print) -> dict:
@@ -337,7 +417,7 @@ def db_overrides(swofty: str, code: str, vorlage: str, protokoll=print) -> dict:
     track_ov = []
     a, b = db_werte(swofty, zeilen[code]["track"]), db_werte(swofty, zeilen[vorlage]["track"])
     for k in sorted(a):
-        if k in b and a[k] != b[k] and not _behalten(k):
+        if k in b and (a[k] != b[k] or _rundenwert(k)) and not _behalten(k):
             track_ov.append({"path": k, "value": _wert(a[k])})
     ov = []
     satzname = {}
@@ -351,7 +431,7 @@ def db_overrides(swofty: str, code: str, vorlage: str, protokoll=print) -> dict:
         satzname[satz] = name
         a, b = db_werte(swofty, zeilen[code]["daten"][satz]), db_werte(swofty, zeilen[vorlage]["daten"][satz])
         for k in sorted(a):
-            if k in b and a[k] != b[k] and not _behalten(k):
+            if k in b and (a[k] != b[k] or _rundenwert(k)) and not _behalten(k):
                 ov.append({"datasets": [name], "path": k, "value": _wert(a[k])})
     # gleiche Pfade/Werte über Datensätze zusammenfassen
     zusammen = {}

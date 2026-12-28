@@ -316,7 +316,7 @@ STANDARD = {
         # Randstein nutzen (I8-6, Issue #8, 28.11.2026): Anteil 0…1 der Randsteinbreite, den Ideallinie und KI über den
         # Asphaltrand hinaus nutzen dürfen. Dazu reichen die KI-Grenzen (racing limit) wie bei den Spielstrecken bis an die
         # weiße Linie (Originale: Median 0,2 m innen, 11–50 % der Tore darüber), die Track Limits schließen den Randstein
-        # ein. 0 = wie bisher (KI 1,5 m innerhalb des Rands, Randstein gesperrt); Spieltest offen
+        # ein. 0 = wie bisher (KI 1,5 m innerhalb des Rands, Randstein gesperrt); im Spiel ✔ 27.12.2026 (Suzuka 90,74 s, Original 90,8 s)
         "randstein_nutzen": 0.0,
         "kruemmung_glaettung_m": 4.0,
         # Schritt C (24.10.2026): iterative Minimal-Krümmung, Abbruch bei Verschiebung < Toleranz,
@@ -332,6 +332,9 @@ STANDARD = {
         # Verformungen je Kurve, nur übernommen, wenn die Runde mit dem Bewertungsfahrzeug schneller wird
         "mindestzeit": True,
         "mindestzeit_fahrzeug": "f1_25_ki_portimao",   # an der Spiel-KI kalibriert; None = fahrzeug-Abschnitt
+        # 25.12.2026: schnelle Kurven (engster Radius 50–170 m) bekommen am Scheitel einen gleichmäßigen Bogen wie die
+        # Linien des Spiels (kurvenbogen.py), wo die KI-Runde dadurch kürzer wird; False = Linie wie bis 1.3.0
+        "kurven_ausrunden": True,
     },
     "fahrzeug": {                    # grob F1-ähnliche Punktmasse
         "masse_kg": 800.0,
@@ -363,7 +366,9 @@ STANDARD = {
         "textur_laenge_m": 10.0,     # V-Koordinate wiederholt sich alle x m
         "randstein_textur_m": 4.0,
     },
-    "logik": {"trackspace_schritt_m": 9.0, "gate_schritt_m": 15.0,
+    "logik": {"trackspace_schritt_m": 9.0,
+              "gate_schritt_m": 15.0,           # Abstand der KI-Tore; 15 = wie im Spiel nach dem Radius (6,5–26 m, logik.TOR_SCHRITT_M)
+              "gate_verteilung": "radius",      # "gleichmaessig" = überall gate_schritt_m (bis 25.12.2026)
               "volume_schritt_m": 30.0},
     "ausgabe": {
         "achsen": "y_oben_rechtshaendig",
@@ -616,6 +621,8 @@ def _parameter_pruefen(p):
         raise ValueError('ideallinie.iterationen_toleranz_m must be > 0')
     if pi.get('kruemmung_max') is not None and not float(pi['kruemmung_max']) > 0:
         raise ValueError('ideallinie.kruemmung_max must be > 0 (or empty)')
+    if p['logik'].get('gate_verteilung', 'radius') not in ('radius', 'gleichmaessig'):
+        raise ValueError("logik.gate_verteilung must be 'radius' or 'gleichmaessig'")
     for gruppe,name in (('boxengasse','seite'),('startaufstellung','pole_seite')):
         if p[gruppe][name] not in ('links','rechts'):
             raise ValueError('%s.%s must be links or rechts' % (gruppe,name))

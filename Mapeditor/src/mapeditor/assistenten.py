@@ -228,17 +228,37 @@ def ohne_eigene(raw, manifest, env, aid):
     return raw, env
 
 
-def ziel_verlegen(raw, manifest, versatz, laenge) -> int:
+def eigene_merken(raw, manifest):
+    """Unveränderte eigene Einträge merken, bevor ein Befehl der ganzen Strecke (Ziellinie, Fahrtrichtung) ihre Stationen
+    umrechnet. Rückgabe: Funktion, die danach ihre Fingerabdrücke erneuert, damit sie ihre Herkunft behalten."""
+    gemerkt = []
+    for aid in STRECKE:
+        z = zustand(manifest, None, aid) or {}
+        alt = set(z.get("abdruecke") or ())
+        eintraege = [e for liste in _listen(raw, None, aid) for e in liste
+                     if e.get("quelle") == quelle(aid) and fingerabdruck(e) in alt]
+        if eintraege:
+            gemerkt.append((z, eintraege))
+
+    def erneuern():
+        for z, eintraege in gemerkt:
+            z["abdruecke"] = [fingerabdruck(e) for e in eintraege]
+    return erneuern
+
+
+def ziel_verlegen(raw, manifest, versatz, laenge, boxen_fest=False) -> int:
     """Werte ab Ziel umrechnen, wenn die Ziellinie um ``versatz`` Meter rückt (``kopieren.zielmeter_verschieben``);
-    unveränderte DRS-Zonen des Assistenten behalten dabei ihre Herkunft. Vor dem Ändern von ``start_ziel`` aufrufen."""
+    unveränderte DRS-Zonen des Assistenten behalten dabei ihre Herkunft. Vor dem Ändern von ``start_ziel`` aufrufen.
+    ``boxen_fest``: Auch die Boxengasse bleibt an ihrem Ort (behaltene Originalstrecke, 27.12.2026); sonst zieht sie mit um."""
     from .kopieren import zielmeter_verschieben
-    z = zustand(manifest, None, "drs") or {}
-    alt = set(z.get("abdruecke") or ())
-    eigene_zonen = [e for e in (raw.get("drs") or {}).get("zonen") or []
-                    if e.get("quelle") == quelle("drs") and fingerabdruck(e) in alt]
+    erneuern = eigene_merken(raw, manifest)
+    box = raw.get("boxengasse") or {}
+    if boxen_fest and laenge and all(box.get(k) is not None for k in ("einfahrt_vor_start_m", "ausfahrt_nach_start_m")):
+        weg = (float(versatz) + float(laenge) / 2) % float(laenge) - float(laenge) / 2
+        box["einfahrt_vor_start_m"] = round(float(box["einfahrt_vor_start_m"]) + weg, 1)
+        box["ausfahrt_nach_start_m"] = round(float(box["ausfahrt_nach_start_m"]) - weg, 1)
     n = zielmeter_verschieben(raw, versatz, laenge)
-    if eigene_zonen:
-        z["abdruecke"] = [fingerabdruck(e) for e in eigene_zonen]
+    erneuern()
     return n
 
 

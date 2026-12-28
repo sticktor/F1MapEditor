@@ -27,7 +27,7 @@ from . import MEHRZAHL_TRENNER, MELDUNGEN, TABELLE, lade_tabelle, platzhalter, s
 QUELLEN = Path(__file__).resolve().parents[1]
 WERKZEUG = QUELLEN.parents[2] / "ego-werkzeuge" / "strecke"
 #: Module unter ``ego-werkzeuge/ego`` mit Meldungen an den Nutzer (eigene 3D-Modelle, 16.11.2026)
-ZUSATZ_EGO = ("modell_import.py",)
+ZUSATZ_EGO = ("kn5.py", "modell_import.py",)
 
 
 def _text(node):
@@ -149,7 +149,9 @@ def vorlagen_in_datei(pfad):
             if re.search(r"(Fehler|Error|SystemExit)$", getattr(node.exc.func, "id", "")):
                 ausdruck = node.exc.args[0]
         elif isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "append" and node.args:
-            if getattr(node.func.value, "id", "") in ("warnungen", "hinweise"):
+            liste = node.func.value                 # hinweise.append(…), self.hinweise.append(…), meta["warnungen"].append(…)
+            name = getattr(liste, "id", None) or getattr(liste, "attr", None) or getattr(getattr(liste, "slice", None), "value", "")
+            if name in ("warnungen", "hinweise"):
                 ausdruck = node.args[0]
         elif isinstance(node, ast.Dict) and len(node.keys) == 1:    # return {"hinweis": "…"} (strecke/spielimport.py)
             if isinstance(node.keys[0], ast.Constant) and node.keys[0].value == "hinweis":

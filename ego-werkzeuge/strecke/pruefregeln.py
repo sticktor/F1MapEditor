@@ -206,6 +206,12 @@ _R = [
           "Height overshoots between control points (curve through the points swings above/below them) – tick "
           "Height without overshoot", QUELLEN["mittellinie"],
           "Issue #8 (I8-7, 28.11.2026): kubischer Spline schwang zwischen gleich hohen Punkten bis 0,5 m"),
+    Regel("NEIGUNG_ZU_KURZ", "GE-06", WARNUNG, "eingabe",
+          "Banking changes so quickly at high speed that wheels lift off the road", "ego-werkzeuge/ergebnisse/ki_schnelle_kurven.md",
+          "Oval mit 12 Grad auf 40 m bei 300 km/h (27.12.2026): in jeder Einfahrt Räder in der Luft, KI flog ab; Spielstrecken höchstens 6,4 m/s²"),
+    Regel("NEIGUNG_VERLAENGERT", "GE-07", HINWEIS, "eingabe",
+          "Banking transition lengthened so the wheels stay on the road", "ego-werkzeuge/ergebnisse/ki_schnelle_kurven.md",
+          "strecke/neigungsrampe.py: S-Kurve statt 40 m linear, sobald der Stoß über dem aller Spielstrecken liegt"),
     Regel("ZONE_SC_AUSFAHRT", "ZO-05", WARNUNG, "logik",
           "Safety car zone (safety_car_main) does not end just after the pit exit (originals: −44 … +355 m)",
           "docs/issue8_arbeitspakete.md", "Messung 30 Spielstrecken 28.11.2026 (I8-5); vorher fest 474 m nach der Ziellinie"),
@@ -279,6 +285,10 @@ _R = [
           "Build without new geometry or minimap – not a complete driving package", "ego-werkzeuge/neue_strecke_tool.py",
           "Diagnoseoption"),
     # ---------------------------------------------------------------- Logik
+    Regel("KI_BREMSVORGANG_OHNE_LINIE", "KI-09", WARNUNG, "logik",
+          "Braking zone without its own AI braking line, or a braking line that hides the slower corner behind it",
+          "ego-werkzeuge/ergebnisse/bremsvorgaenge.md", "Alle 28 Spielstrecken: 272 Bremsvorgänge ab 20 km/h, jeder mit Linie, 1 von "
+          "382 Linien im Bremsweg einer späteren Kurve; Spieltest Hanoi (23.12.2026): 195 statt 126 km/h, Mauerkontakt"),
     Regel("KI_BREMSLINIE_AUSSERHALB_KURVE", "KI-01", FEHLER, "logik",
           "Main braking line is not inside a corner (corner_start … next corner_end)",
           QUELLEN["bremslinien"], "Alle 30 Originalstrecken; Absturzursache bis v16, behoben in v17"),
@@ -290,12 +300,17 @@ _R = [
           "ego-werkzeuge/strecke/spielformat.py", "Schreiber prüft gegen alle .brakelinesettings"),
     Regel("KI_VERWEIS_UNGUELTIG", "KI-05", FEHLER, "logik", "AI line refers to a gate that does not exist",
           "docs/formate/", "Formatkonsistenz"),
+    Regel("KI_BOX_ANSCHLUSS", "KI-10", FEHLER, "logik",
+          "AI pit route leaves or joins the track at a gate that carries a corner, braking or retirement line",
+          "ego-werkzeuge/ergebnisse/ki_schnelle_kurven.md", "Alle 28 Spielstrecken: beide Tore frei; Velopark (26.12.2026) stürzte sonst "
+          "beim Laden ab"),
     Regel("KI_BOX_KURVEN_FEHLEN", "KI-03", WARNUNG, "logik", "AI pit route without corner lines (R4)",
           QUELLEN["ap21"], "30/30 Originale haben 1–5 Kurven auf der Boxenroute; v17 lief ohne"),
     Regel("KI_BOX_BREMSLINIE_AUSSERHALB_KURVE", "KI-03", WARNUNG, "logik",
           "Pit braking line not inside a corner of the pit route (R4)", QUELLEN["ap21"], "30/30 Originale"),
     Regel("KI_BOX_PAIR_ID_FEHLT", "KI-03", HINWEIS, "logik",
-          "No pair_id between pit exit corner and track corner (R5)", QUELLEN["ap21"], "25/30 Originale"),
+          "pair_id links a corner of the pit route with a track corner that does not run beside it (R5)",
+          "ego-werkzeuge/ergebnisse/ki_schnelle_kurven.md", "Alle 33 Paare der Spielstrecken verlaufen nebeneinander (26.12.2026)"),
     Regel("KI_ROUTE_OHNE_RAUMWECHSEL", "KI-07", WARNUNG, "logik",
           "AI route without a change of passing space", QUELLEN["swofty"],
           "Swofty Launcher: Absturz, sobald ein KI-Auto eine solche Route fährt, oft die Boxengasse"),
@@ -558,8 +573,10 @@ class _Logik:
         self.ai = ai
         self.gates = {int(g["id"]): g for g in ai.get("gates", [])}
         self.links = {int(l["id"]): (int(l["from_gate"]), int(l["to_gate"])) for l in ai.get("links", [])}
+        self._fort = {}                                   # ``_routen`` fragt ohne Boxenroute schon den Fortschritt ab
         self.route_haupt, self.route_box = self._routen()
-        self._fort = {}
+        # so kommt sie ins Paket: vom Bau platziert, aus einer ERP gelesen oder mit dem Original verbunden
+        self.fertig = isinstance(lg, dict) and (lg.get("platzierung") is not None or bool(lg.get("fertig")))
 
     def _routen(self):
         haupt, box = None, None
@@ -747,7 +764,8 @@ def _lage(lo, m):
 
 def _ki_haupt(lo, m, erwartete_ids):
     ai = lo.ai
-    gp = {"KI_VERWEIS_UNGUELTIG", "KI_BREMSLINIEN_ID_SATZ", "KI_BREMSLINIE_AUSSERHALB_KURVE", "KI_BREMSLINIEN_ABSTAND"}
+    gp = {"KI_VERWEIS_UNGUELTIG", "KI_BREMSLINIEN_ID_SATZ", "KI_BREMSLINIE_AUSSERHALB_KURVE", "KI_BREMSLINIEN_ABSTAND",
+          "KI_BREMSVORGANG_OHNE_LINIE"}
     bl, cs, ce = _linien(ai, "brake_lines"), _linien(ai, "corner_start_lines"), _linien(ai, "corner_end_lines")
     for name, liste in (("brake_lines", bl), ("corner_start_lines", cs), ("corner_end_lines", ce),
                         ("retire_lines", _linien(ai, "retire_lines"))):
@@ -801,6 +819,30 @@ def _ki_haupt(lo, m, erwartete_ids):
             m.append(meldung("KI_BREMSLINIEN_ABSTAND", "Braking lines %d and %d are only %d gates apart (at least %d)"
                              % (bid, bid2, d, BREMSLINIEN_MIN_ABSTAND_GATES),
                              lo.gate_ort(route[j], "brake_line %d" % bid2), ist=d, soll=BREMSLINIEN_MIN_ABSTAND_GATES))
+    if lo.fertig:                                          # der Bau legt die Anschlüsse zuletzt, auf freie Tore
+        from .logik import box_anschluesse
+        gp.add("KI_BOX_ANSCHLUSS")
+        for a in box_anschluesse(ai):
+            wo = lo.gate_ort(a["tor"], "gate %d" % a["tor"])
+            if a["linien"] and a["feld"] == "from_gate":
+                m.append(meldung("KI_BOX_ANSCHLUSS", "The AI pit route leaves the track at gate %d, which also carries a corner, braking "
+                                                     "or retirement line: the game can crash while loading" % a["tor"], wo))
+            elif a["linien"]:
+                m.append(meldung("KI_BOX_ANSCHLUSS", "The AI pit route joins the track at gate %d, which also carries a corner, braking "
+                                                     "or retirement line: the game can crash while loading" % a["tor"], wo))
+    if belegt and n >= 8 and all(lo.gates[g].get("position") for g in route):
+        from . import bremsvorgaenge
+        profil = bremsvorgaenge.tempoprofil([(lo.gates[g]["position"][0], lo.gates[g]["position"][2]) for g in route])
+        maengel = bremsvorgaenge.maengel(profil, bremsvorgaenge.vorgaenge(profil), [float(profil.s[i]) for i, _ in belegt])
+        am = lambda s: route[int(np.argmin(np.abs([profil.abstand(s, x) for x in profil.s])))]                 # noqa: E731
+        for a in maengel["ohne_linie"]:
+            m.append(meldung("KI_BREMSVORGANG_OHNE_LINIE", "No AI braking line for the braking zone at %.0f m (%.0f to %.0f km/h): "
+                                                           "AI cars may brake too late there"
+                             % (lo.fortschritt(am(a.ziel)) * lo.L, a.v_beginn * 3.6, a.v_ziel * 3.6), lo.gate_ort(am(a.ziel), "braking zone")))
+        for s, zu_schnell, a in maengel["verdeckt"]:
+            m.append(meldung("KI_BREMSVORGANG_OHNE_LINIE", "The AI braking line at %.0f m hides the slower corner behind it "
+                                                           "(%.0f km/h): AI cars arrive about %.0f km/h too fast"
+                             % (lo.fortschritt(am(s)) * lo.L, a.v_ziel * 3.6, zu_schnell), lo.gate_ort(am(s), "braking line")))
     return gp
 
 
@@ -1045,9 +1087,14 @@ def _box(lo, m):
                 m.append(meldung("KI_BOX_BREMSLINIE_AUSSERHALB_KURVE",
                                  "Pit braking line %d (gate %d) is not in any corner of the pit route" % (l["id"], l["gate_id"]),
                                  lo.gate_ort(l["gate_id"], "brake_line %d" % l["id"])))
-    if not any("pair_id" in l for l in cs_b):
-        m.append(meldung("KI_BOX_PAIR_ID_FEHLT", "No corner of the pit route has a pair_id to a track corner (25 of 30 "
-                                                 "originals have one)", ort(pn, None, None, "corner_start_lines")))
+    if any("pair_id" in l for l in cs_b):
+        from .kurvenlinien import nebeneinander
+        daneben = {(int(b["gate_id"]), int(h["gate_id"])) for b, h, x in nebeneinander(lo.ai) if x >= 0.3}
+        for l in cs_b:
+            if "pair_id" in l and (l["gate_id"], int(l["pair_id"])) not in daneben:
+                m.append(meldung("KI_BOX_PAIR_ID_FEHLT", "The pit route corner at gate %d is linked to the track corner at gate %d, which "
+                                                         "does not run beside it" % (l["gate_id"], int(l["pair_id"])),
+                                 lo.gate_ort(l["gate_id"], "corner_start_lines")))
     return gp
 
 
@@ -1537,7 +1584,8 @@ HOEHE_UEBERSCHWINGER_M = 0.2
 def _geometrie_pruefen(ml, param, m, welt_bei):
     """Radius/Krümmungsänderung gegen die Originale, Länge, FIA-Kennwerte (Hinweise)."""
     from .mittellinie import laeufe
-    gp = {"GEO_RADIUS_KLEIN", "GEO_KRUEMMUNG_SPRUNG", "LAENGE_UEBER_ORIGINALEN", "FIA_KENNWERT", "GEO_HOEHE_UEBERSCHWINGT"}
+    gp = {"GEO_RADIUS_KLEIN", "GEO_KRUEMMUNG_SPRUNG", "LAENGE_UEBER_ORIGINALEN", "FIA_KENNWERT", "GEO_HOEHE_UEBERSCHWINGT", "NEIGUNG_ZU_KURZ",
+          "NEIGUNG_VERLAENGERT"}
     hl = "mittellinie"
     st = ml.ref
     L = float(ml.laenge)
@@ -1562,6 +1610,21 @@ def _geometrie_pruefen(ml, param, m, welt_bei):
     if L > ORIGINAL_MAX_LAENGE_M:
         m.append(meldung("LAENGE_UEBER_ORIGINALEN", "Track length %.0f m (longest original track %.0f m)"
                          % (L, ORIGINAL_MAX_LAENGE_M), ist=_r(L), soll="<= %.0f m" % ORIGINAL_MAX_LAENGE_M))
+    # Querneigung an schnellen Stellen: Der Generator verlängert zu kurze Übergänge (neigungsrampe.sanft); reicht der Platz nicht, warnen
+    from .neigungsrampe import GRENZE as STOSS_MAX
+    rampen = getattr(ml, "neigungsrampen", None) or []
+    zu_kurz = sorted((r for r in rampen if r["wirkung"] > STOSS_MAX), key=lambda r: -r["wirkung"])
+    if zu_kurz:
+        r = zu_kurz[0]
+        m.append(meldung("NEIGUNG_ZU_KURZ", "Banking at %.0f m changes by %.0f° within only %.0f m (about %d km/h): wheels lift off the road there"
+                         % (r["von_s"], abs(r["grad"]), r["laenge_m"], r["kmh"]), ort(hl, r["von_s"], welt_bei(r["von_s"])),
+                         ist=r["wirkung"], soll="<= %.0f m/s²" % STOSS_MAX))
+    laenger = [r for r in rampen if r["wirkung"] <= STOSS_MAX and r["laenge_m"] > r["laenge_alt_m"] + 1.0]
+    if laenger:
+        r = laenger[0]
+        m.append(meldung("NEIGUNG_VERLAENGERT", "Banking transitions lengthened (%d in total, first at %.0f m: %.0f m instead of %.0f m) so the "
+                                                "wheels stay on the road at high speed" % (len(laenger), r["von_s"], r["laenge_m"], r["laenge_alt_m"]),
+                         ort(hl, r["von_s"], welt_bei(r["von_s"])), ist=r["laenge_m"], soll=r["laenge_alt_m"]))
     # FIA-Kennwerte (Hinweise)
     breite = st.wl + st.wr
     i = int(np.argmin(breite))
@@ -1704,11 +1767,13 @@ def ki_tempospanne(logik):
     if not (logik.get("ideallinie") or {}).get("position"):
         return None
     try:
-        from . import spiel_ki
+        from . import ki_tempo, spiel_ki
         p = spiel_ki.geschwindigkeit_neu({"ideallinie": logik["ideallinie"]})["ki_profil"]
+        # steile Überhöhung (25.12.2026): Der Kurvenfaktor hebt das Kurventempo der KI über das des Fahrzeugmodells
+        langsam = ki_tempo.langsamste_kurve_kmh(logik)
     except Exception:  # noqa: BLE001  (nur Prüfung)
         return None
-    return p["v_min_kmh"], p["v_max_kmh"]
+    return min(max(p["v_min_kmh"], langsam), p["v_max_kmh"]), p["v_max_kmh"]
 
 
 #: Wulst näher als dies an der Ideallinie (Fahrzeugmitte): halbe Autobreite 1,0 m + 1,0 m Spielraum. Die Ideallinie
@@ -1803,11 +1868,18 @@ def _generator_pruefen(erg, d, v, m):
     sp = logik["spielformate"]
     gp |= {"KI_GATES_VIELE", "PVS_ZELLEN_VIELE", "KI_KURVEN_ZUSAMMENGELEGT"}
     n_kurven = len(sp["AISplineData"].get("corner_start_lines") or [])
+    im_spiel = min(n_kurven, TRAEGER_BREMSLINIEN)
     if n_kurven > TRAEGER_BREMSLINIEN:
+        from . import spiel_welt
+        try:                                      # genau wie der Bau, samt Knicken im Bremsweg und zusätzlichen Linien
+            im_spiel = spiel_welt.kurven_planen(logik, TRAEGER_BREMSLINIEN)["kurven"]
+        except (spiel_welt.WeltFehler, KeyError, ValueError):
+            pass
+    if n_kurven > im_spiel:
         m.append(meldung("KI_KURVEN_ZUSAMMENGELEGT", "%d corners, the base package has %d braking lines: the build merges "
                                                      "%d neighbouring corners that need the least extra braking "
                                                      "(like in the originals)"
-                         % (n_kurven, TRAEGER_BREMSLINIEN, n_kurven - TRAEGER_BREMSLINIEN),
+                         % (n_kurven, TRAEGER_BREMSLINIEN, n_kurven - im_spiel),
                          ist=n_kurven, soll=TRAEGER_BREMSLINIEN))
     spanne = ki_tempospanne(logik)
     if spanne is not None and spanne[1] - spanne[0] < KI_MIN_TEMPOSPANNE_KMH:
@@ -1902,7 +1974,7 @@ def logik_aus_erp(pfad_oder_archiv, code=None) -> dict:
         if c is None:
             ai = next(r for r in a if r.resource_type == "AISplineData")
             c = re.search(r"/tracks/([^/]+)/ai/", ai.identifier).group(1)
-        return neutral_aus_strecke(streckenlogik.lade(a, c))
+        return dict(neutral_aus_strecke(streckenlogik.lade(a, c)), fertig=True)
     if isinstance(pfad_oder_archiv, (str, bytes)) or hasattr(pfad_oder_archiv, "__fspath__"):
         with erp.open_erp(pfad_oder_archiv) as a:
             return laden(a)

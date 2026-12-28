@@ -108,7 +108,8 @@ class Document(QObject):
             for i in indices:
                 x, _, z = point_xyz(points[i])
                 points[i] = set_point(points[i], x=x + dx, y=y, z=z + dz)
-        self.edit(tr("Change point group") if len(indices) > 1 else tr("Move point"), operation)
+        self.edit(tr("Move point") if len(indices) == 1 else tr("Move point group") if y is None else tr("Change point group"),
+                  operation)
 
     def edit(self, text, operation):
         """Eine Änderung an Rohdefinition/Manifest als ein Undo-Schritt: ``operation(raw, manifest)``."""
@@ -804,3 +805,20 @@ class Document(QObject):
             skalieren.anwenden(raw, env, geometrie["pos"], faktor)
         self._edit(tr("Scale track"), operation)
         return faktor
+
+    # ------------------------------------------------------------------ Fahrtrichtung
+    def reverse_track(self, **werte):
+        """Fahrtrichtung der ganzen Strecke umkehren (ein Undo-Schritt); gewählte Punkte bleiben gewählt. ``werte``: Maße der
+        Vorschau und neue Kameras (``umkehren.anwenden``). Rückgabe: Bericht, was mitgewandert ist."""
+        from . import umkehren
+        if self.project.readonly:
+            raise ValueError(tr("Unknown project version: read-only."))
+        fehler = input_geometry(self)["error"]
+        if fehler or not self.object_count and self.ml.get("art") != "csv":
+            raise ValueError(fehler or tr("No track to reverse."))
+        neu = {alt: i for i, alt in enumerate(umkehren.reihenfolge(self.ml, self.project.closed))}
+        auswahl, haupt, bericht = {neu[i] for i in self.selected_indices}, neu.get(self.selected), {}
+        self.edit(tr("Reverse driving direction"), lambda raw, meta: bericht.update(
+            umkehren.anwenden(raw, meta, geschlossen=self.project.closed, **werte)))
+        self.select_many(auswahl, haupt)
+        return bericht

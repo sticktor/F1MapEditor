@@ -154,8 +154,9 @@ LGPL-konforme Weitergabe bei `onedir`:
 ## Öffentlicher Stand für GitHub
 
 `packaging/release_veroeffentlichen.py` klont das öffentliche Repository in einen Arbeitsordner neben den Quellen, erzeugt den Stand,
-testet ihn, baut und prüft die ZIP und veröffentlicht sie mit `--ausfuehren`. Ohne Schalter ist es ein Probelauf. Der Ordner wird danach
+testet ihn (Editor mit pytest, seit 28.12.2026 auch der schnelle Lauf der Werkzeugkasten-Tests, `ego-werkzeuge/tests/alle.py`, in einem
+Prüfstand neben dem Klon: Die Tests selbst werden nicht veröffentlicht), baut und prüft die ZIP und veröffentlicht sie mit `--ausfuehren`. Ohne Schalter ist es ein Probelauf. Der Ordner wird danach
 gelöscht, es gibt also nur einen Stand. `packaging/release_vorbereiten.py` kopiert dabei nur eine Positivliste, die Texte kommen aus
 `packaging/release/`, und es bricht ab bei persönlichen
-Daten, festen Pfaden, Spieldateien oder zu großen Dateien. Aus dem Spiel abgeleitete Daten (`portimao_form.json`,
+Daten, festen Pfaden, Spieldateien, internen Ordnern des Werkzeugkastens (`tests/`, `analyse/`, `ergebnisse/`) oder zu großen Dateien. Aus dem Spiel abgeleitete Daten (`portimao_form.json`,
 `kalibrierung_portimao*.json`) fehlen bewusst, die Tests dazu werden übersprungen.

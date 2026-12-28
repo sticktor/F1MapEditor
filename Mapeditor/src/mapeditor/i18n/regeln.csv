@@ -16,6 +16,8 @@ GEO_RADIUS_KLEIN;GE-02;Corner radius smaller than on any original track (7.5 m, 
 GEO_KRUEMMUNG_SPRUNG;GE-03;Curvature changes more abruptly than on any original track (kink) – use approximation/clothoids;Krümmung ändert sich abrupter als bei jeder Originalstrecke (Knick) – Approximation/Klothoiden nutzen;곡률이 어떤 오리지널 트랙보다 급히 바뀜 (꺾임) – 근사/클로소이드를 쓰세요
 LAENGE_UEBER_ORIGINALEN;GE-04;Track longer than any original track (7,007 m, Spa);Strecke länger als jede Originalstrecke (7.007 m, Spa);트랙이 어떤 오리지널 트랙보다 김 (7,007 m, 스파)
 GEO_HOEHE_UEBERSCHWINGT;GE-05;Height overshoots between control points (curve through the points swings above/below them) – tick Height without overshoot;Höhe schwingt zwischen den Kontrollpunkten über (die Kurve durch die Punkte läuft über bzw. unter sie) – Höhe ohne Überschwingen ankreuzen;제어점 사이에서 높이가 넘칩니다 (점을 지나는 곡선이 점보다 위/아래로 흔들림) – 오버슈트 없는 높이를 선택하세요
+NEIGUNG_ZU_KURZ;GE-06;Banking changes so quickly at high speed that wheels lift off the road;Querneigung ändert sich bei hohem Tempo so schnell, dass Räder abheben;고속에서 뱅킹이 너무 빨리 바뀌어 바퀴가 노면에서 뜸
+NEIGUNG_VERLAENGERT;GE-07;Banking transition lengthened so the wheels stay on the road;Übergang der Querneigung verlängert, damit die Räder auf der Straße bleiben;바퀴가 노면에서 뜨지 않도록 뱅킹 전환 구간을 늘림
 FIA_KENNWERT;FI-01;Deviation from FIA Grade 1 values (width, grid width, length, straight, banking, start gradient);Abweichung von FIA-Grade-1-Kennwerten (Breite, Gridbreite, Länge, Gerade, Querneigung, Start-Steigung);FIA 그레이드 1 값에서 벗어남 (너비, 그리드 너비, 길이, 직선, 뱅킹, 스타트 경사)
 EINGABE_PUNKTLUECKE;IN-03;Large gap between two control points (the spline bridges it freely, e.g. after box deletion);Große Lücke zwischen zwei Kontrollpunkten (Spline überbrückt sie frei, z. B. nach Rahmen-Löschen);제어점 두 개 사이의 큰 간격 (스플라인이 자유롭게 잇습니다. 예: 틀로 지운 뒤)
 KI_GATES_VIELE;KI-05;More AI gates than any original track (max. 571, Madrid);Mehr KI-Gates als jede Originalstrecke (max. 571, Madrid);AI 게이트가 어떤 오리지널 트랙보다 많음 (최대 571, 마드리드)
@@ -38,7 +40,7 @@ KI_BREMSLINIEN_ID_SATZ;KI-02;Braking-line IDs duplicated or not equal to the ID 
 KI_VERWEIS_UNGUELTIG;KI-05;AI line refers to a gate that does not exist;KI-Linie verweist auf ein nicht vorhandenes Gate;AI 라인이 없는 게이트를 가리킴
 KI_BOX_KURVEN_FEHLEN;KI-03;AI pit route without corner lines (R4);KI-Boxenroute ohne Kurvenlinien (R4);AI 피트 경로에 코너 라인이 없음 (R4)
 KI_BOX_BREMSLINIE_AUSSERHALB_KURVE;KI-03;Pit braking line not inside a corner of the pit route (R4);Box-Bremslinie nicht innerhalb einer Kurve der Boxenroute (R4);피트 브레이킹 라인이 피트 경로의 코너 안에 있지 않음 (R4)
-KI_BOX_PAIR_ID_FEHLT;KI-03;No pair_id between pit exit corner and track corner (R5);Kein pair_id zwischen Boxenausfahrts- und Streckenkurve (R5);피트 출구 코너와 트랙 코너 사이에 pair_id 가 없음 (R5)
+KI_BOX_PAIR_ID_FEHLT;KI-03;pair_id links a corner of the pit route with a track corner that does not run beside it (R5);pair_id verknüpft eine Kurve der Boxenroute mit einer Streckenkurve, die nicht daneben verläuft (R5);pair_id가 피트 경로의 코너를 나란히 달리지 않는 트랙 코너와 연결함 (R5)
 KI_ROUTE_OHNE_RAUMWECHSEL;KI-07;AI route without a change of passing space;KI-Route ohne Wechsel des Überholraums;추월 공간이 바뀌지 않는 AI 경로
 ZONE_ZEITFAHR_TRIGGER_AUSSERHALB;ZO-01;ai_flying_lap_trigger does not overlap rollingstart_tt;ai_flying_lap_trigger überlappt rollingstart_tt nicht;ai_flying_lap_trigger 가 rollingstart_tt 와 겹치지 않음
 ZONE_ZEITFAHR_ABSTAND;ZO-01;Time trial/ERS/X-mode zone not at the template's distance from the finish line;Zeitfahr-/ERS-/X-Mode-Zone nicht im Meterabstand der Vorlage zur Ziellinie;타임 트라이얼/ERS/X-모드 존이 템플릿의 결승선 거리와 다름
@@ -78,6 +80,8 @@ GRID_IN_KURVE;SA-01;Starting grid is longer than the straight: grid slots lie in
 BOX_BEGRENZT;BO-06;Pit lane shortened to stay on the straight;Boxengasse gekürzt, damit sie auf der Geraden bleibt;직선에 머물도록 피트 레인을 줄임
 BOX_ANZAHL_ANGEHOBEN;BO-07;Fewer pit boxes than the base package's teams – the build places 11 boxes;Weniger Boxen als Teams im Grundpaket – der Bau setzt 11 Boxen;기본 패키지의 팀보다 피트 박스가 적음 – 빌드가 11개를 배치함
 KI_OHNE_BREMSZONE;KI-08;No braking zone on the lap: the AI drives flat out all the way round;Keine Bremszone auf der Runde: Die KI fährt die ganze Runde Vollgas;랩에 브레이킹 존이 없음: AI가 한 바퀴 내내 풀 스로틀로 달림
+KI_BREMSVORGANG_OHNE_LINIE;KI-09;Braking zone without its own AI braking line, or a braking line that hides the slower corner behind it;Bremszone ohne eigene Bremslinie der KI, oder eine Bremslinie verdeckt die langsamere Kurve dahinter;AI 브레이킹 라인이 없는 제동 구간, 또는 뒤의 더 느린 코너를 가리는 브레이킹 라인
+KI_BOX_ANSCHLUSS;KI-10;AI pit route leaves or joins the track at a gate that carries a corner, braking or retirement line;Die KI-Boxenroute zweigt an einem Tor ab oder mündet in eines, auf dem eine Kurven-, Brems- oder Ausfalllinie liegt;AI 피트 경로가 코너·브레이킹·리타이어 라인이 있는 게이트에서 트랙을 벗어나거나 합류함
 MOD_DATEI;MO-01;Own model cannot be used: file missing, unreadable or too large;Eigenes Modell nicht verwendbar: Datei fehlt, unlesbar oder zu groß;
 MOD_DREIECKE;MO-02;Own model has many triangles (more than 50,000 in LOD 0);Eigenes Modell hat viele Dreiecke (über 50.000 in LOD 0);
 MOD_GROESSE;MO-03;Own model is implausibly small or large (check the unit);Eigenes Modell ist unplausibel klein oder groß (Einheit prüfen);

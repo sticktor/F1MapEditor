@@ -5,15 +5,18 @@ from __future__ import annotations
 import bisect
 import copy
 import hashlib
+import html
 import json
 import os
 import math
 import re
+import shutil
+import tempfile
 import time
 from pathlib import Path
 
 from PySide6.QtCore import QDateTime, QEvent, QRectF, QSize, Qt, QTimer, QUrl, Slot, QItemSelection, QItemSelectionModel
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QKeySequence, QPalette, QColor
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QKeySequence, QPalette, QPixmap, QColor
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QComboBox, QDialog, QDockWidget, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
     QHeaderView,
@@ -24,7 +27,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QLineEdit,
 )
 
-from .adapter import (ProcessJob, build_grid, camera_auto, camera_plan, camera_station, carrier_path, check_key,
+from .adapter import (ProcessJob, ac_layouts, build_grid, camera_auto, camera_plan, camera_station, carrier_path, check_key,
                       env_cache_folder, generator_raw, import_template, spielstrecken, suggest_track, toolkit_path,
                       worker_command)
 from .appearance import ensure_fonts
@@ -32,7 +35,7 @@ from .document import Document
 from .i18n import N_, SPRACHEN, meldung, setze_sprache, sprache, tr, trn
 from . import spielordner
 from .input_geometry import input_geometry
-from .project import KI_RANDSTEIN_NEU, Project, point_xyz, read_json, set_point
+from .project import (KI_RANDSTEIN_NEU, Project, entwurf_anlegen, entwurf_loeschen, point_xyz, read_json, set_point)
 from .boxenverlauf import PitGapView
 
 #: wie ``querprofil.LIMITER_MIN_LAENGE_M`` im Werkzeugkasten (Tempolimit mindestens so lang)
@@ -143,7 +146,8 @@ FIELD_TIPS = {
                         " Empty = the line passes smoothly through the point."),
     "querneigung_grad": N_("Banking in degrees, positive = left side higher. Changes blend smoothly."),
     "uebergang_m": N_("Transition length in metres."),
-    "fahrbahn.uebergang_m": N_("Length over which changes of width and banking blend, in metres."),
+    "fahrbahn.uebergang_m": N_("Length over which changes of width and banking blend, in metres. Where cars are fast, banking gets a longer "
+                             "transition automatically."),
     "boxengasse.uebergang_m": N_("Length over which the pit lane moves sideways from the track edge to its full distance, in "
                                  "metres."),
     "randlinie_breite": N_("Width of the white edge line on the asphalt in metres, 0 = no line."),
@@ -755,6 +759,8 @@ class MainWindow(QMainWindow):
         self.bank_feature = True
         self.welcome_feature = True
         self.interactive = auto_preview
+        # Spielstrecke, deren Draufsicht unter der Karte liegt, ihr Arbeitsprozess und (Strecke, Karte) des letzten Stands
+        self.original_track, self.original_job, self.original_view = None, None, None
         self.autosave_timer = QTimer(self)
         self.autosave_timer.setInterval(60_000)
         self.autosave_timer.timeout.connect(self.autosave)
@@ -870,6 +876,7 @@ class MainWindow(QMainWindow):
         self.action(edit_menu, tr("Align to line"), self.align_to_line)
         edit_menu.addSeparator()
         self.action(edit_menu, tr("Scale track …"), self.scale_track)
+        self.action(edit_menu, tr("Reverse driving direction"), self.reverse_track)
         self.switch_action = self.action(edit_menu, tr("Straight ↔ arc"), self.document.switch_segment)
         self.convert_action = self.action(edit_menu, tr("Convert to control points"), self.convert_to_points)
         edit_menu.addSeparator()
@@ -1065,7 +1072,7 @@ class MainWindow(QMainWindow):
         self.display_section.toggled.connect(lambda on: self._section_saved("anzeige", on))
         left_layout.addWidget(self.display_section)
         from PySide6.QtWidgets import QCheckBox
-        for key in ("raster", "raender", "richtung", "spielbereich", "zonen", "kameras", "ideallinie", "rennbetrieb",
+        for key in ("original", "raster", "raender", "richtung", "spielbereich", "zonen", "kameras", "ideallinie", "rennbetrieb",
                     "kurvennummern", "umgebung", "assistent", "eingabepunkte", "fahrlinie_auto"):
             checkbox = QCheckBox(tr(ansicht.LABELS[key]))
             checkbox.setChecked(self.view_state.get(key, key != "kameras"))
@@ -1075,6 +1082,7 @@ class MainWindow(QMainWindow):
             self.display_section.layout_body.addWidget(checkbox)
             self.feature_checks[key] = checkbox
         self.auto_analysis_box = self.feature_checks["fahrlinie_auto"]
+        self.feature_checks["original"].setVisible(self.original_track is not None)
         self._display_summary()
         left_layout.addSpacing(6)
         left_layout.addWidget(self._heading(tr("TRACK")))
@@ -1491,6 +1499,12 @@ class MainWindow(QMainWindow):
                                          "it.")))
         self.scale_button.clicked.connect(self.scale_track)
         right_layout.addWidget(self.scale_button)
+        # Fahrbahn und Start/Ziel: derselbe Befehl wie Bearbeiten → Fahrtrichtung umkehren (25.12.2026)
+        self.reverse_button = QPushButton(tr("Reverse driving direction"))
+        self.reverse_button.setToolTip(tr("The cars drive the lap the other way round. The track stays where it is; pit lane, "
+                                          "finish line, zones, sections and corner settings move along. Ctrl+Z undoes it."))
+        self.reverse_button.clicked.connect(self.reverse_track)
+        right_layout.addWidget(self.reverse_button)
         self.camera_auto_button = QPushButton(tr("Calculate cameras automatically"))
         self.camera_auto_button.setToolTip(tr("New layout for the current track: trigger zones before the corners, "
                                               "their cameras behind them on the outside of the corner, at bridges "
@@ -1626,8 +1640,56 @@ class MainWindow(QMainWindow):
         ansicht.settings().setValue(f"ansicht/bereich_{name}", on)
 
     def _display_summary(self):
-        on = sum(box.isChecked() for box in self.feature_checks.values())
-        self.display_section.set_summary(tr("{an} of {alle} on", an=on, alle=len(self.feature_checks)))
+        boxes = [box for key, box in self.feature_checks.items() if key != "original" or self.original_track]
+        on = sum(box.isChecked() for box in boxes)
+        self.display_section.set_summary(tr("{an} of {alle} on", an=on, alle=len(boxes)))
+
+    # ------------------------------------------------------------------ Original als Kartenhintergrund (docs/original_1zu1.md)
+    def _update_original_view(self):
+        """Draufsicht des Originals unter die Karte legen, solange der Bau es behält. Der Arbeitsprozess rechnet sie einmal, danach
+        kommt sie aus dem Zwischenspeicher; ohne Spiel bleibt die Karte leer."""
+        track = self.kept_original()
+        if (track, self.map) == self.original_view:          # neue Karte (Sprachwechsel): Bild noch einmal setzen
+            return
+        self.original_track, self.original_view = track, (track, self.map)
+        self.map.original_bild, self.map.frame_counts = None, track is None
+        self.map.viewport().update()
+        self.feature_checks["original"].setVisible(track is not None)
+        self._display_summary()
+        if self.original_job is not None:
+            old, self.original_job = self.original_job, None
+            old.done.disconnect()
+            old.cancel()
+        if track is None or not self.interactive:
+            return
+        from .adapter import original_view_folder
+        try:
+            root = toolkit_path(self.document.project.manifest.get("werkzeugkasten"))
+        except ValueError:
+            return
+        self.original_job = ProcessJob(self)
+        self.original_job.done.connect(lambda code, text, track=track: self._original_view_done(code, text, track))
+        self.original_job.start(worker_command(), {"task": "original_ansicht", "code": track, "toolkit": str(root),
+                                                   "ordner": str(original_view_folder())})
+
+    def _original_view_done(self, code, text, track):
+        job, self.original_job = self.original_job, None
+        if job:
+            job.deleteLater()
+        if code == -2 or track != self.original_track:
+            return
+        try:
+            view = json.loads(text)
+            if code or "error" in view:
+                raise ValueError(view.get("error", text))
+            pixmap = QPixmap(view["bild"])
+            if pixmap.isNull():
+                raise ValueError(view["bild"])
+            shift = self.document.project.raw["editor_import"]["verschiebung_m"]       # Spielwelt = Projekt + Verschiebung
+            self.map.original_bild = (pixmap, QRectF(view["x0"] - shift[0], view["z0"] - shift[2], view["breite_m"], view["hoehe_m"]))
+            self.map.viewport().update()
+        except (ValueError, KeyError, TypeError) as error:                             # Hintergrund ist Beiwerk: nur ein Hinweis
+            self.status_label.setText(tr("The original track can't be shown on the map: {error}", error=meldung(str(error))[:200]))
 
     def _point_section_toggled(self, on):
         if not getattr(self, "_point_section_auto", False):
@@ -1765,6 +1827,7 @@ class MainWindow(QMainWindow):
         if self.document.bild_only:
             self._bild_changed()
             return
+        self._update_original_view()
         self._refresh_objects()
         if self.properties.state() != QAbstractItemView.EditingState:
             self._refresh_properties()
@@ -2037,6 +2100,7 @@ class MainWindow(QMainWindow):
         listed = category in LISTS
         self.section_choice.setVisible(listed or category in ("kameras", "kurven_einzeln", "bruecken_einzeln"))
         self.scale_button.setVisible(category == "fahrbahn")
+        self.reverse_button.setVisible(category in ("fahrbahn", "start_ziel"))
         self._update_pit_gap(category)
         punkt = (raw.get("start_ziel") or {}).get("punkt") if isinstance(raw.get("start_ziel"), dict) else None
         self.finish_cursor_button.setVisible(category == "start_ziel")
@@ -2046,7 +2110,8 @@ class MainWindow(QMainWindow):
         for button in (self.camera_auto_button, self.camera_reset_button):
             button.setVisible(category == "kameras")
             button.setEnabled(not self.document.project.readonly and self.camera_lage is not None and bool(self.preview))
-        self.scale_button.setEnabled(not self.document.project.readonly)
+        for button in (self.scale_button, self.reverse_button):
+            button.setEnabled(not self.document.project.readonly)
         for button in (self.add_section_button, self.remove_section_button):
             button.setVisible(listed)
             button.setEnabled(not self.document.project.readonly)
@@ -2062,9 +2127,9 @@ class MainWindow(QMainWindow):
         if category == "object":
             if len(self.document.selected_indices) > 1:
                 text = tr("{anzahl} objects selected. ", anzahl=len(self.document.selected_indices)) + (tr(("Set the height for all; — = "
-                                                                                                           "mixed values. Rotate: round "
-                                                                                                           "handle above the selection "
-                                                                                                           "box.")) if self.document.points
+                                                                                                           "mixed values. Move or rotate "
+                                                                                                           "the points with the two handles "
+                                                                                                           "above the selection box.")) if self.document.points
                     else tr("Whole track: drag on the map = move, round handle = rotate.") if self.document.rotatable() == "strecke"
                     else tr("Group move: first convert to control points."))
             elif self.document.selected < 0:
@@ -2194,9 +2259,10 @@ class MainWindow(QMainWindow):
         i = min(range(len(preview["s"])), key=lambda i: abs(preview["s"][i] - station))
         x, z = round(float(preview["pos"][i][0]), 1), round(float(preview["pos"][i][2]), 1)
         laenge, versatz, anzahl = float(preview["length"]), float(preview["s"][i]), []
+        boxen_fest = bool(self.kept_original())
 
         def operation(raw, meta):
-            anzahl.append(assistenten.ziel_verlegen(raw, meta, versatz, laenge))
+            anzahl.append(assistenten.ziel_verlegen(raw, meta, versatz, laenge, boxen_fest))
             raw.setdefault("start_ziel", {})["punkt"] = [x, z]
         if self.document.edit(tr("Move finish line"), operation) and anzahl and anzahl[-1]:
             self._ziel_gemeldet()
@@ -2210,13 +2276,13 @@ class MainWindow(QMainWindow):
         if hat_zielmeter(raw) and not aktuell:
             self.status_label.setText(tr("The finish line needs an up-to-date preview (Ctrl+Enter)."))
             return
-        anzahl = []
+        anzahl, boxen_fest = [], bool(self.kept_original())
 
         def operation(raw, meta):
             ziel = raw.get("start_ziel") or {}
             if aktuell:
                 anzahl.append(assistenten.ziel_verlegen(raw, meta, float(ziel.get("s") or 0.0) - float(preview["s_start"]),
-                                                        float(preview["length"])))
+                                                        float(preview["length"]), boxen_fest))
             ziel.pop("punkt", None)
         if self.document.edit(tr("Move finish line"), operation) and anzahl and anzahl[-1]:
             self._ziel_gemeldet()
@@ -2622,7 +2688,7 @@ class MainWindow(QMainWindow):
                     if category == "start_ziel" and "s" in changes and not ziel.get("punkt") and self.preview:
                         # Werte ab Ziel bleiben an ihrem Ort (22.12.2026)
                         assistenten.ziel_verlegen(raw, meta, float(changes["s"] or 0.0) - float(ziel.get("s") or 0.0),
-                                                  float(self.preview.get("length") or 0.0))
+                                                  float(self.preview.get("length") or 0.0), bool(self.kept_original()))
                     self.update_fields(raw.setdefault(category, {}), changes)
             if changes:
                 self.document.edit(tr("Change property"), operation)
@@ -3880,7 +3946,13 @@ class MainWindow(QMainWindow):
     def current_key(self):
         project = self.document.project
         return check_key(generator_raw(project.raw, project.manifest), project.basis,
-                         project.manifest.get("versatz", [0, 0, 0]))
+                         project.manifest.get("versatz", [0, 0, 0]), self.kept_original())
+
+    def kept_original(self):
+        """Spielstrecke, deren Original der Bau dieses Projekts behält, sonst None (``traeger.kept_original``)."""
+        from . import traeger
+        project = self.document.project
+        return traeger.kept_original(project.raw, project.manifest)
 
     def _auto_analysis_toggled(self, checked):
         self.auto_analysis = checked
@@ -3930,7 +4002,7 @@ class MainWindow(QMainWindow):
         from .ansicht3d import netz_datei
         payload = {"task": "analyse", "raw": generator_raw(self.document.project.raw, self.document.project.manifest),
                    "basis": str(self.document.project.basis), "toolkit": str(root),
-                   "shift": self.document.project.manifest.get("versatz", [0, 0, 0]),
+                   "shift": self.document.project.manifest.get("versatz", [0, 0, 0]), "original": self.kept_original(),
                    "netz_3d": str(netz_datei(key))}
         self.analysis_job, self.analysis_job_key = ProcessJob(self), key
         self.analysis_job.done.connect(lambda code, text, key=key: self._analysis_done(code, text, key))
@@ -4131,7 +4203,7 @@ class MainWindow(QMainWindow):
         self.map.viewport().update()
 
     # ------------------------------------------------------------------ Ein-/Ausblenden (Menü Ansicht)
-    MAP_FEATURES = {"raster": "grid", "raender": "bands", "richtung": "direction", "spielbereich": "show_frame",
+    MAP_FEATURES = {"original": "show_original", "raster": "grid", "raender": "bands", "richtung": "direction", "spielbereich": "show_frame",
                     "zonen": "show_zones", "kameras": "show_cameras", "ideallinie": "show_line", "rennbetrieb": "show_race",
                     "kurvennummern": "show_turns", "eingabepunkte": "show_points", "beschriftungen": "show_labels",
                     "massstab": "show_scale", "kartenhinweise": "show_hints", "umgebung": "show_env",
@@ -4440,7 +4512,7 @@ class MainWindow(QMainWindow):
                        "basis": str(self.document.project.basis),
                        "toolkit": str(root), "closed": self.document.project.closed,
                        "shift": self.document.project.manifest.get("versatz", [0, 0, 0]),
-                       "check_generator": self.check_generator}
+                       "check_generator": self.check_generator, "original": self.kept_original()}
             self.check_generator = False
             self.job = ProcessJob(self)
             self.job.done.connect(lambda code, text: self._preview_done(code, text, revision))
@@ -4468,6 +4540,7 @@ class MainWindow(QMainWindow):
         self.cancel_action.setEnabled(False)
         self._busy(False)
         self.cancel_action.setToolTip(tr("No calculation running. The next change starts the automation."))
+        umkehren, self.reverse_after_preview = getattr(self, "reverse_after_preview", False), False
         if self.preview_pending and not self.preview_timer.isActive():
             self.preview_timer.start(0)
         if code == -2:
@@ -4477,6 +4550,7 @@ class MainWindow(QMainWindow):
         if revision != self.document.revision:
             self.status_label.setText(tr(("The calculation belongs to an older draft; the new state follows "
                                           "automatically.")))
+            self.reverse_after_preview = umkehren
             return
         try:
             result = json.loads(text)
@@ -4492,6 +4566,8 @@ class MainWindow(QMainWindow):
                 self.status_label.setText(" · ".join(meldung(m["text"]) for m in result["issues"]) + tr(" · input stays editable"))
                 return
             self.install_preview(result, revision)
+            if umkehren:                                  # wartender Befehl „Fahrtrichtung umkehren“
+                self.reverse_track()
         except (ValueError, TypeError) as error:
             self.issues.clear()
             self.issues.addItem(tr("Error · toolkit: {error}", error=error))
@@ -4741,9 +4817,13 @@ class MainWindow(QMainWindow):
         if veraltet:
             teile.append(trn(len(veraltet), "{n} message from the last build", "{n} messages from the last build"))
         if self.validation_report.get("stufen") or issues:
-            self.issue_summary.setText(" · ".join(teile))
+            zeile = " · ".join(teile)
         else:                                  # noch keine Prüfung, aber Meldungen des letzten Baus (UX B14)
-            self.issue_summary.setText(" · ".join([tr("Not checked yet")] + teile[3 + bool(offen):]))
+            zeile = " · ".join([tr("Not checked yet")] + teile[3 + bool(offen):])
+        if self.preview and self.kept_original():     # was der Bau vom Original behält (docs/original_1zu1.md)
+            from . import traeger
+            zeile += "<br>" + html.escape(traeger.original_summary(self.preview.get("original")))
+        self.issue_summary.setText(zeile)
         self.issue_summary.setToolTip(tr("Stages checked: {stages}", stages=stages))
         self.issue_summary.setWordWrap(True)
         checked = bool(self.validation_report.get("stufen")) or bool(issues)
@@ -4854,6 +4934,8 @@ class MainWindow(QMainWindow):
             menu.addAction(self.close_action)
         menu.addSeparator()
         add(tr("Show whole track") + "\t" + tr("Home"), self.map.fit_track)
+        if art in ("leer", "linie"):
+            add(tr("Reverse driving direction"), self.reverse_track, not readonly)
         if self.document.selected_indices and art != "leer":
             add(tr("Centre on selection") + "\tF", self.map.focus_selection)
         menu.addMenu(self.tool_menu)
@@ -5640,7 +5722,7 @@ class MainWindow(QMainWindow):
         self.map.fit_play_area()
 
     def new_from_template(self):
-        """TUM-CSV, GPX-Spur oder Spielstrecke als neuer, ungespeicherter Entwurf."""
+        """TUM-CSV, GPX-Spur, Spielstrecke oder Assetto-Corsa-Strecke als neuer, ungespeicherter Entwurf."""
         from .templates import TemplateDialog
         if not self.confirm_discard():
             return
@@ -5653,27 +5735,52 @@ class MainWindow(QMainWindow):
                 if not (self.interactive and spielordner.ist_fehlt_meldung(error) and spielordner.anbieten(self)):
                     raise
                 return spielstrecken(toolkit)
+        # Assetto Corsa: Archive in einen eigenen Arbeitsordner entpacken, der nach dem Import wieder verschwindet
+        arbeit = []
+        def layouts(path):
+            arbeit.append(tempfile.mkdtemp(prefix="mapeditor_ac_"))
+            return self._waiting(tr("Reading track"), tr("Reading {name}", name=Path(path).name),
+                                 lambda abbruch: ac_layouts(path, arbeit[-1], toolkit, abbruch), dialog)
         root, base = self._base_defaults()
-        dialog = TemplateDialog(self, game_tracks=game_tracks, toolkit=root, base=base, bevorzugt_spiel=self.interactive)
-        if dialog.exec() != QDialog.Accepted:
-            return
-        values = dialog.values()
-        if not values["path"]:
-            self.error(tr("Please choose a template file."))
-            return
-        if values["kind"] == "spiel" and not values["code"]:
-            self.error(tr("Please enter the track code of the game track (e.g. monza)."))
-            return
-        entry = dialog.selected_game_track()
-        name = entry["name"] if entry else Path(values["path"]).name
-        # UX E14: Projektname in der Oberflächensprache („Spielberg (template)“ statt „Vorlage austria (Spiel)“)
-        titel = tr("{track} (template)", track=entry["name"].split(" – ")[-1]) if entry else None
-        self._create_from_tool(lambda fit: import_template(values["kind"], values["path"], values["code"], fit,
-                                                           values["spacing"], toolkit, rennlogik=values["rennlogik"],
-                                                           seitenraum=values["seitenraum"], kulisse=values["kulisse"],
-                                                           gelaende=values.get("gelaende", False)),
-                               tr("Reading template {name}", name=name), values["fit"], tr("Template"),
-                               base=values.get("grundpaket"), name=titel)
+        dialog = TemplateDialog(self, game_tracks=game_tracks, toolkit=root, base=base, bevorzugt_spiel=self.interactive,
+                                ac_layouts=layouts)
+        entwurf = None
+        try:
+            if dialog.exec() != QDialog.Accepted:
+                return
+            values = dialog.values()
+            if not values["path"]:
+                self.error(tr("Please choose a template file."))
+                return
+            if values["kind"] == "spiel" and not values["code"]:
+                self.error(tr("Please enter the track code of the game track (e.g. monza)."))
+                return
+            entry = dialog.selected_game_track()
+            layout = dialog.selected_ac_layout()
+            name = entry["name"] if entry else layout["name"] if layout else Path(values["path"]).name
+            # UX E14: Projektname in der Oberflächensprache („Spielberg (template)“ statt „Vorlage austria (Spiel)“)
+            titel = tr("{track} (template)", track=entry["name"].split(" – ")[-1]) if entry else None
+            if values["kind"] == "ac" and values["kulisse"]:
+                entwurf = entwurf_anlegen()              # Modelle der Kulisse, bis der Entwurf gespeichert ist
+            self._create_from_tool(lambda fit, abbruch=None: import_template(
+                values["kind"], values["path"], values["code"], fit, values["spacing"], toolkit,
+                rennlogik=values["rennlogik"], seitenraum=values["seitenraum"], kulisse=values["kulisse"],
+                gelaende=values.get("gelaende", False), ordner=values.get("ordner"), modellziel=entwurf,
+                groesse=values.get("groesse", 1.0), original=values.get("original", False), abbruch=abbruch),
+                tr("Reading template {name}", name=name), values["fit"], tr("Template"),
+                base=values.get("grundpaket"), name=titel, entwurf=entwurf, wartefenster=values["kind"] == "ac")
+        finally:
+            for ordner in arbeit:
+                shutil.rmtree(ordner, ignore_errors=True)
+            if entwurf is not None and self.document.project.entwurf != entwurf:
+                entwurf_loeschen(entwurf)                # Import gescheitert oder abgebrochen
+
+    def _waiting(self, title, text, task, parent=None):
+        """Lange Aufgabe des Arbeitsprozesses: im Editor mit Wartefenster (``warten.ausfuehren``), in Tests direkt."""
+        if not self.interactive:
+            return task(None)
+        from . import warten
+        return warten.ausfuehren(parent or self, title, text + " …", task)
 
     def new_from_suggestion(self):
         """Zufälliger, gültiger Streckenvorschlag als neuer, ungespeicherter Entwurf."""
@@ -5690,10 +5797,15 @@ class MainWindow(QMainWindow):
                                tr("Calculating suggestion (seed {seed})", seed=v['seed']), True, tr("Suggestion"),
                                base=v.get("grundpaket"))
 
-    def _create_from_tool(self, make, busy_text, fit, label, base=None, name=None):
-        """Führt ``make(fit)`` mit Wartecursor aus, fragt bei zu großer Vorlage nach dem Verkleinern und öffnet das Ergebnis."""
+    def _create_from_tool(self, make, busy_text, fit, label, base=None, name=None, entwurf=None, wartefenster=False):
+        """Führt ``make(fit)`` mit Wartecursor aus, fragt bei zu großer Vorlage nach dem Verkleinern und öffnet das Ergebnis.
+
+        ``entwurf``: Ordner mit Dateien, die der Import schon geschrieben hat (Modelle); ``wartefenster``: mit Fenster und
+        *Cancel* statt nur mit Wartecursor (``make(fit, abbruch)``)."""
         def run(fit_now):
             self.status_label.setText(busy_text + " …")
+            if wartefenster:
+                return self._waiting(label, busy_text, lambda abbruch: make(fit_now, abbruch))
             QApplication.setOverrideCursor(Qt.WaitCursor)
             QApplication.processEvents()
             try:
@@ -5712,7 +5824,7 @@ class MainWindow(QMainWindow):
                 if answer == QMessageBox.Yes:
                     result = run(True)
                     info = result["info"]
-            project = Project(result["raw"], result["manifest"])
+            project = Project(result["raw"], result["manifest"], entwurf=entwurf)
             # UX E14: Namen des Werkzeugkastens („Vorlage austria (Spiel)“, „Vorschlag 417433“) in der Oberflächensprache;
             # Spielstrecken aus der Liste mit ihrem Anzeigenamen („Spielberg (template)“)
             alt = str(project.raw.get("name", ""))
@@ -5728,6 +5840,11 @@ class MainWindow(QMainWindow):
             # I8-6: die KI nutzt den halben Randstein wie auf den Spielstrecken (vorher 1,5 m Abstand zur Linie)
             project.raw.setdefault("ideallinie", {}).setdefault("randstein_nutzen", KI_RANDSTEIN_NEU)
             self._set_base(project, base)
+            if (project.raw.get("editor_import") or {}).get("original"):
+                # „Original behalten“ (25.12.2026): Baut der Bau später doch alles neu (Ziellinie, Boxengasse oder Fahrtrichtung
+                # geändert), stünden die Tribünen der Strecke leer und die Banden ohne Werbung da. Abschaltbar unter Aussehen
+                for key, value in (("zuschauer", "modell"), ("werbung", "silverstone")):
+                    project.manifest.setdefault("bauen", {}).setdefault(key, value)
             if result.get("umgebung"):
                 project.umgebung = result["umgebung"]       # Kulisse einer Spielstrecke (umgebung.json beim Speichern)
         except (ValueError, OSError, RuntimeError, KeyError, TypeError) as error:
@@ -5754,6 +5871,8 @@ class MainWindow(QMainWindow):
                             drs=len((raw.get("drs") or {}).get("zonen") or []),
                             xm=len((raw.get("x_mode") or {}).get("zonen") or []),
                             box=tr("yes") if (raw.get("boxengasse") or {}).get("aktiv") else tr("no")))
+        if self.kept_original():
+            parts.append(tr("original track kept"))
         if info.get("seitenraum"):
             parts.append(tr("{anzahl} side sections", anzahl=len((project.raw.get("seitenraum") or {}).get("abschnitte") or [])))
         if info.get("kulisse"):
@@ -6022,6 +6141,48 @@ class MainWindow(QMainWindow):
                                      hinweis="" if aus_vorschau else " " + tr(("(input line, the preview shows the "
                                                                                "exact length)"))))
 
+    def reverse_track(self):
+        """Fahrtrichtung der ganzen Strecke umkehren (25.12.2026, ``umkehren``): ein Schritt im Verlauf, kein Dialog. Zonen und
+        Abschnitte brauchen die genaue Rundenlänge; ist die Vorschau veraltet, rechnet sie erst neu und der Befehl folgt."""
+        from . import traeger, umkehren
+        raw, preview = self.document.project.raw, self.preview
+        aktuell = bool(preview and preview.get("length") and self.preview_revision == self.document.revision)
+        self.reverse_after_preview = False
+        if not aktuell and umkehren.braucht_laenge(raw) and not self.document.project.readonly:
+            if not self.document.project.closed:
+                self.status_label.setText(tr("Close the lap first: sections and zones need the length of the lap."))
+                return
+            self.request_preview()
+            self.reverse_after_preview = True
+            self.status_label.setText(tr("Calculating the preview, then the direction is reversed …"))
+            return
+        werte = umkehren.aus_vorschau(raw, preview) if aktuell else {}
+        alt = self._camera_settings(raw).get("objekte") or {}
+        if alt and aktuell and self.camera_lage is not None:
+            neu = camera_auto(self.camera_lage, umkehren.linie(preview), self.document.project.manifest.get("werkzeugkasten"))
+            if neu and set(neu) <= set(alt):              # automatische Anordnung: für die neue Richtung rechnen
+                werte["kameras"] = neu
+        try:
+            bericht = self.document.reverse_track(**werte)
+        except ValueError as error:
+            self.status_label.setText(meldung(error))
+            return
+        teile = [tr("Driving direction reversed")]
+        if bericht["boxen"]:
+            teile.append(tr("pit lane now on the left") if bericht["boxen"] == "links" else tr("pit lane now on the right"))
+        if bericht["zonen"]:
+            teile.append(trn(bericht["zonen"], "{n} zone turned", "{n} zones turned"))
+        if bericht["abschnitte"]:
+            teile.append(trn(bericht["abschnitte"], "{n} section turned", "{n} sections turned"))
+        if bericht["kameras"]:
+            teile.append(tr("cameras calculated again") if bericht["kameras"] == "neu" else tr("own camera changes dropped"))
+        andere = traeger.other_direction(self.kept_original())
+        if andere:                                        # das Spiel hat sie fertig, mit erhaltenem Original
+            teile.append(tr("F1 25 also has {track} with its own AI: load it from the template",
+                            track=traeger.base_label(traeger.game_key(andere))))
+        teile.append(tr("Ctrl+Z: undo"))
+        self.status_label.setText(" · ".join(teile))
+
     def open_here(self):
         try:
             self.document.open_here()
@@ -6281,8 +6442,8 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ eigene 3D-Modelle (M4)
     def _model_project(self):
-        """Projektordner für eigene Modelle (``<projekt>/modelle``) oder None (Projekt ohne Ordner)."""
-        folder = getattr(self.document.project, "folder", None)
+        """Ordner für eigene Modelle (``<projekt>/modelle``; bei einem importierten Entwurf sein Entwurfsordner) oder None."""
+        folder = getattr(self.document.project, "modellbasis", None)
         return str(folder) if folder else None
 
     def open_model_library(self):
@@ -6745,7 +6906,7 @@ class MainWindow(QMainWindow):
             return
         payload = {"task": "umgebung_pruefen", "umgebung": copy.deepcopy(project.umgebung), "raw": copy.deepcopy(project.raw),
                    "basis": str(project.basis), "shift": project.manifest.get("versatz", [0, 0, 0]), "toolkit": str(root),
-                   "projekt": self._model_project()}
+                   "projekt": self._model_project(), "original": self.kept_original()}
         revision = self.document.env_revision, self.document.revision
         self.env_check_job = ProcessJob(self)
         self.env_check_job.done.connect(lambda code, text: self._env_check_done(code, text, revision))

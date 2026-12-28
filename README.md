@@ -16,7 +16,8 @@ If you wanna help fund further development or just say thank you: https://www.pa
 - Draw a track from control points or straights and bends, and edit height, banking and width
 - Trace a track from a map image: a few clicks in driving direction, the editor finds the road in between and checks the lap
 - Lay a live satellite or street map under the track in true metres, so the picture does not stretch as you zoom
-- Combine and resize tracks: copy and paste points between windows, scale by a factor or to a length
+- Combine and resize tracks: copy and paste points between windows, scale by a factor or to a length, reverse the driving direction
+- Load any track of F1 25 as a starting point, or import a circuit made for Assetto Corsa with its real road edges, terrain and scenery
 - Compute the racing line, braking points, corners, sectors, DRS and Straight Mode zones
 - Edit the cross-section per range: kerbs, grass, run-off, barriers and the edge angle beside the road
 - Place the pit lane, grid and environment objects from the game's own catalogue, add hills and mountains
@@ -28,7 +29,7 @@ If you wanna help fund further development or just say thank you: https://www.pa
 - Build a package for the track installer (deprecated, use Swofty Launcher instead), or swap an installed track directly for testing
 - Or build an addon for [Swofty Launcher](https://f1.swofty.net/), with the track's own name in the game's menus
 
-The interface is available in German and English.
+The interface is available in English, German and Korean.
 
 ## Requirements
 
@@ -54,7 +55,7 @@ Version 1.0.0 of the mod can crash on AMD graphics cards, which its version 1.0.
 
 ## Known limitations
 
-- Monaco works as a layout (*New from template → Game track from F1 25*), not as a base package: its town climbs the slope right up to the barriers, so there is no free area for a new track. It is not offered as a base package; the layout is built into Silverstone.
+- Monaco is a base package only for Monaco itself (*New from template → Game track from F1 25 → Monaco*): the original is kept and only the sections you change are rebuilt. Its town climbs the slope right up to the barriers, so there is no free area for another track. The layout alone can also be built into Silverstone.
 - Bridges (a layout that crosses itself, such as Suzuka's figure eight) are tested in Time Trial with the AI driving; driving them yourself and races with a full field are not tested yet.
 - Pit lane on the left of the track is tested through Swofty Launcher, not yet through the EGO installer.
 - Lighting and garage light maps come from the base package track.

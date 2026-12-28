@@ -83,7 +83,9 @@ _DATEI_SCHLUESSEL = ("schema", "bodenbewuchs", "gelaende", "vorderseiten", "obje
 #: (Verhalten bis 14.11.2026); ``unterkante`` = Unterkante der Modell-AABB immer auf den tiefsten Bodenpunkt.
 #: ``fundament`` (20.11.2026, Feature GP: 13 Tribünen am Hang): der Bau ebnet das Gelände unter dem Grundriss auf die
 #: höchste Stelle ein (``fundament_flaechen``, ``spiel_geometrie.fundamente_anwenden``), das Objekt steht dann wie ``auto``.
-BODEN_MODI = ("auto", "ursprung", "unterkante", "fundament")
+#: ``absolut`` (23.12.2026, Import aus Assetto Corsa): ``hoehe_m`` ist die Höhe selbst, im Höhenbezug der Strecke; der
+#: Boden darunter zählt nicht. Für Kacheln aus vielen Gebäuden, die ihre Höhen schon mitbringen, und schwebende Objekte.
+BODEN_MODI = ("auto", "ursprung", "unterkante", "fundament", "absolut")
 #: Fundament: Rand um den Grundriss, über den das eingeebnete Gelände in den Hang übergeht (m)
 FUNDAMENT_RAND_M = 10.0
 #: Kollision je Objekt (optionales Feld ``kollision``, M5b): überschreibt den Wert des eigenen Modells
@@ -793,6 +795,7 @@ class Flaechen:
         lo = np.floor(p[:, :, [0, 2]].min(1) / self.zelle).astype(np.int64)
         hi = np.floor(p[:, :, [0, 2]].max(1) / self.zelle).astype(np.int64)
         self.raster: Dict[Tuple[int, int], List[int]] = {}
+        self._ecken: Dict[Tuple[int, int], tuple] = {}
         for i in range(len(self.tri)):
             for gx in range(lo[i, 0], hi[i, 0] + 1):
                 for gz in range(lo[i, 1], hi[i, 1] + 1):
@@ -800,11 +803,14 @@ class Flaechen:
 
     def treffer(self, x, z):
         """[(Dreieck, Höhe)] aller Dreiecke unter (x, z)."""
-        k = self.raster.get((int(math.floor(x / self.zelle)), int(math.floor(z / self.zelle))))
-        if not k:
+        zelle = (int(math.floor(x / self.zelle)), int(math.floor(z / self.zelle)))
+        k = self.raster.get(zelle)
+        if k is None:
             return []
-        k = np.asarray(k)
-        a, b, c = (self.v[self.tri[k, i]] for i in range(3))
+        if zelle not in self._ecken:                     # Ecken der Dreiecke je Zelle einmal heraussuchen
+            k = np.asarray(k)
+            self._ecken[zelle] = (k,) + tuple(self.v[self.tri[k, i]] for i in range(3))
+        k, a, b, c = self._ecken[zelle]
         d = (b[:, 2] - c[:, 2]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 2] - c[:, 2])
         with np.errstate(divide="ignore", invalid="ignore"):
             l1 = ((b[:, 2] - c[:, 2]) * (x - c[:, 0]) + (c[:, 0] - b[:, 0]) * (z - c[:, 2])) / d
@@ -989,8 +995,14 @@ def eigene_einsetzen(archiv, namen, projekt, code="portimao", cache="standard", 
         tabelle = em.laden(basis)
         vorlage_kennung, vorlage = em.vorlage_material(archiv)
         bericht["vorlage_material"] = vorlage_kennung
+        gesehen: Dict[bytes, str] = {}                 # Bilder, die schon ein anderes Modell mitgebracht hat
+        vorab = em.vorab_umsetzen(basis, [em.eintrag(tabelle, n) for n in namen], vorlage, code=code, cache=cache)
+        if vorab:
+            log("Umgebung: %d eigene Modelle umgesetzt" % vorab)
         for n in namen:
             um = em.umsetzen(basis, em.eintrag(tabelle, n), vorlage, code=code, cache=cache)
+            um.ressourcen, gespart = modell_import.texturen_teilen(um.ressourcen, gesehen)
+            bericht["textur_geteilt_bytes"] = bericht.get("textur_geteilt_bytes", 0) + gespart
             vorhanden = [r for r in um.ressourcen if archiv.find(r.kennung) is not None]
             if vorhanden:
                 raise UmgebungFehler("Own model %s%s: identifier already exists in the base package: %s" % (
@@ -1185,11 +1197,15 @@ def pruefen(daten, definition_oder_generatorausgabe=None, versatz=None, katalog_
 
 # =============================================================================== Einsetzen (Bau)
 def _layer(archiv, kurz, code):
-    """WOInstances-Ressource der Ebene ``kurz`` und ihr Name im Träger (bei Mod 1.0.2 ``trees`` statt ``speedtrees``)."""
+    """WOInstances-Ressource der Ebene ``kurz`` und ihr Name im Träger (bei Mod 1.0.2 ``trees`` statt ``speedtrees``; Losail und
+    Austin setzen ein Kürzel davor: ``losail_speedtrees``, ``tex-speedtrees``, dort brach bis 25.12.2026 jeder Bau mit Bäumen ab)."""
     from . import spiel_welt
     vorhanden = spiel_welt.layer_ressourcen(archiv, code)
     for name in (kurz,) + LAYER_ALIAS.get(kurz, ()):
         if name in vorhanden:
+            return vorhanden[name], name
+    for name in sorted(vorhanden):
+        if name.endswith(("_" + kurz, "-" + kurz)):
             return vorhanden[name], name
     raise UmgebungFehler("Base package has no layer %s" % kurz)
 
@@ -1446,13 +1462,17 @@ def bodenlage(objekt: dict, eintrag: Optional[dict], hoehen: "Flaechen", versatz
     ``boden`` = tiefster Bodenpunkt unter Ecken, Kantenmitten und Mitte des Grundrisses (Pflanzen und Modus
     ``ursprung``: nur der Ursprung), ``spanne`` = Höhenunterschied dort, ``ausgleich`` = Verschiebung, die die
     Unterkante der AABB auf den Boden setzt (``auto`` nur bei Geometrie über dem Ursprung), ``y`` = boden +
-    ausgleich + hoehe_m."""
+    ausgleich + hoehe_m. Modus ``absolut``: ``y`` = Höhe des Spielweltversatzes + hoehe_m, unabhängig vom Boden."""
     v = versatz
     wx, wz = float(objekt["x"]) + v[0], float(objekt["z"]) + v[2]
+    modus = objekt.get("boden", "auto")
     y0 = hoehen.hoehe_nahe(wx, wz)
+    if modus == "absolut":
+        y = v[1] + float(objekt.get("hoehe_m", 0.0))
+        return {"y": y, "boden": y if y0 is None else y0, "mitte": y if y0 is None else y0, "spanne": 0.0, "ausgleich": 0.0,
+                "pflanze": False}
     if y0 is None:
         return None
-    modus = objekt.get("boden", "auto")
     kat = (eintrag or {}).get("kategorie") or kategorie(objekt["modell"]) or "sonstiges"
     werte = [y0]
     ecken = grundriss(objekt, eintrag, v)
@@ -1504,6 +1524,7 @@ def ressourcen_kopieren(ziel, quellen, start, code, spielordner, praefix="umg_")
     (``unknown``) und Fragment-Flags wie in der Quelle, MD5 neu. Externe Mip-Pfade (GfxSurfaceRes Fragment 2) auf
     ``asset_groups/environment_package/tracks/<code>/mipmaps/<praefix><Datei>`` umschreiben.
     Rückgabe: ([(Typ, Kennung)], [(Name im ZIP, Spieldatei)], [offene Kennungen])."""
+    from ego import erp
     from . import streckencode
     offen, gesehen, neu, mips, fehlt = list(start), set(), [], [], []
     ordner = "asset_groups/environment_package/tracks/%s/mipmaps/" % code
@@ -1521,16 +1542,20 @@ def ressourcen_kopieren(ziel, quellen, start, code, spielordner, praefix="umg_")
         texte, _ = streckencode._verweise_ressource(r)
         offen += texte
         frag = []
+        gepackt = []
         for i, fr in enumerate(r.fragments):
             d = fr.read()
+            gepackt.append((fr.read_packed(), fr.compression) if fr.compression in erp.ZSTD_CODES else None)
             if r.resource_type == "GfxSurfaceRes" and i == 2 and d:
                 pfad = d[1:1 + d[0]].decode("utf-8", "surrogateescape")
                 if not pfad.startswith("asset_groups/"):
                     datei = praefix + pfad.rsplit("/", 1)[-1]
                     mips.append(("mipmaps/" + datei, os.path.join(spielordner, *pfad.split("/"))))
                     d = streckencode.mip_umbenennen(d, lambda _s, z=ordner + datei: z) or d
+                    gepackt[-1] = None
             frag.append((fr.name, d, fr.flags))
-        n = ziel.add_resource(k, r.resource_type, [(nm, d) for nm, d, _ in frag], unknown=r.unknown)
+        # unveränderte Fragmente so übernehmen, wie sie im Spiel gepackt sind (neu komprimieren kostete bei 600 Ressourcen Minuten)
+        n = ziel.add_resource(k, r.resource_type, [(nm, d) for nm, d, _ in frag], unknown=r.unknown, gepackt=gepackt)
         for fr, (_, _, fl) in zip(n.fragments, frag):
             fr.flags = fl
         neu.append((r.resource_type, k))
@@ -1648,8 +1673,8 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
         if layer not in pakete:
             r, im_traeger = _layer(archiv, layer, code)
             p = pkg.lesen(r.fragments[0].read())
-            pakete[layer] = (r, p, _vorlage(p, im_traeger), im_traeger)
-        r, p, vi, im_traeger = pakete[layer]
+            pakete[layer] = (r, p, _vorlage(p, im_traeger), im_traeger, pkg.register(p))
+        r, p, vi, im_traeger, bekannt = pakete[layer]
         wx, wz = o["x"] + v[0], o["z"] + v[2]
         lage = bodenlage(o, e, hoehen, v)
         if lage is None:
@@ -1664,7 +1689,7 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
                                       "welt": [round(wx, 2), round(y, 2), round(wz, 2)]})
         name = "%s$umg_%s" % (im_traeger, o["id"])
         uid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:umgebung:" + name).bytes
-        inst = pkg.instanz_hinzufuegen(p, vi, [wx, y, wz], name, uid)
+        inst = pkg.instanz_hinzufuegen(p, vi, [wx, y, wz], name, uid, register=bekannt)
         modell = ziel_modell.get(o["modell"], o["modell"])
         _text_setzen(p, inst.block, ("overrides", "Model", "model"), modell + ".idf?context=render")
         _text_setzen(p, inst.block, ("overrides", "Model", "mat binding"), modell + ".emb?context=default")
@@ -1672,7 +1697,7 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
         for k, b in enumerate(begleiter.get(o["modell"], ())):    # gleiche Lage wie das Hauptmodell (Spielebene)
             bname = "%s$umg_%s_b%d" % (im_traeger, o["id"], k + 1)
             buid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:umgebung:" + bname).bytes
-            binst = pkg.instanz_hinzufuegen(p, vi, [wx, y, wz], bname, buid)
+            binst = pkg.instanz_hinzufuegen(p, vi, [wx, y, wz], bname, buid, register=bekannt)
             _text_setzen(p, binst.block, ("overrides", "Model", "model"), b + ".idf?context=render")
             _text_setzen(p, binst.block, ("overrides", "Model", "mat binding"), b + ".emb?context=default")
             pkg.instanz_matrix_setzen(p, binst, lagematrix(wx, y, wz, o["drehung_grad"], o["skala"]))
@@ -1689,7 +1714,7 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
         bericht["modelle"][o["modell"].rsplit("/", 1)[-1]] = bericht["modelle"].get(o["modell"].rsplit("/", 1)[-1], 0) + 1
         hb = bericht.setdefault("hoehen_m", [y, y])
         hb[0], hb[1] = min(hb[0], y), max(hb[1], y)
-    for layer, (r, p, _vi, _name) in pakete.items():
+    for layer, (r, p, *_rest) in pakete.items():
         p.pruefen()
         r.set_fragment_data(0, pkg.schreiben(p))
     if "hoehen_m" in bericht:

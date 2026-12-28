@@ -8,10 +8,15 @@
     python strecke_tool.py modell hinzufuegen PROJEKT MODELL.glb [--lod LOD1.glb …] [--name NAME] [Optionen]
     python strecke_tool.py modell liste PROJEKT [--json]
     python strecke_tool.py modell entfernen PROJEKT NAME
+    python strecke_tool.py ac layouts STRECKENORDNER|ARCHIV
+    python strecke_tool.py ac importieren STRECKENORDNER|ARCHIV PROJEKT [--layout NAME] [--einpassen] [--ohne TEIL …]
 
 ``modell``: eigene Modelle aus Blender (glTF 2.0 ``.glb``, auch ``.gltf``/``.obj``), siehe docs/eigene_modelle.md.
 ``pruefen`` mit Träger setzt das Modell vollständig um und prüft die Ressourcen in einem ERP im Speicher; es wird
 nichts geschrieben und nie in den Spielordner.
+
+``ac``: Strecken aus Assetto Corsa (Issue #12, docs/issue12_ac_import.md) als Mapeditor-Projekt übernehmen; die Strecke wird nur
+gelesen. Nur Strecken umwandeln, deren Ersteller das erlaubt.
 """
 import argparse
 import json
@@ -179,6 +184,60 @@ def _modell(args):
     return 1
 
 
+# =============================================================================== Assetto Corsa
+def _ac(args):
+    import os
+    import shutil
+    import tempfile
+    from strecke import ac_dateien as D, ac_import as A
+    from strecke.importe import ImportFehler
+    arbeit = None
+    try:
+        pfad = args.quelle
+        if os.path.splitext(pfad)[1].lower() in D.ARCHIVE:
+            arbeit = tempfile.mkdtemp(prefix='ac_import_')
+            print('Entpacke %s …' % os.path.basename(pfad), flush=True)
+            pfad = D.entpacken(pfad, arbeit)
+        if args.aktion == 'layouts':
+            for a in D.layouts(pfad):
+                e = a.als_dict()
+                print('%-28s %-40s %s  KI-Linie %s  Boxenlinie %s  %d Modelle, %.0f MB' % (
+                    e['layout'] or '(Hauptlayout)', e['name'], '%5.0f m' % e['laenge_m'] if e['laenge_m'] else '   ?   ',
+                    'ja' if e['ki_linie'] else 'nein', 'ja' if e['boxenlinie'] else 'nein', e['modelle'], e['groesse_mb']))
+            return 0
+        ziel = os.path.abspath(args.projekt)
+        if os.path.exists(os.path.join(ziel, 'projekt.json')) and not args.ersetzen:
+            print('Fehler: %s enthält schon ein Projekt (--ersetzen)' % ziel, file=sys.stderr)
+            return 1
+        ohne = set(args.ohne or ())
+        os.makedirs(ziel, exist_ok=True)
+        d, umg = A.vollstaendig(pfad, ziel, args.layout, None, args.einpassen, args.punktabstand, 'logik' not in ohne,
+                                'seiten' not in ohne, 'gelaende' not in ohne, 'kulisse' not in ohne,
+                                protokoll=lambda t: print('  ' + t, flush=True), groesse=args.groesse / 100.0)
+        meta = d['editor_import']
+        d.setdefault('boxengasse', {}).setdefault('aktiv', True)            # wie im Editor: jedes Grundpaket braucht eine
+        d.setdefault('ideallinie', {}).setdefault('randstein_nutzen', 0.5)
+        projekt = {'schema': 1, 'definition': 'definition.json', 'runde_geschlossen': True, 'thema': 'dunkel',
+                   'versatz': meta['versatz_m'], 'startplaetze_nach_raster': True}
+        dateien = [('definition.json', d), ('projekt.json', projekt)] + ([('umgebung.json', umg)] if umg else [])
+        for name, daten in dateien:
+            with open(os.path.join(ziel, name), 'w', encoding='utf-8', newline='\n') as f:
+                json.dump(daten, f, ensure_ascii=False, indent=2)
+                f.write('\n')
+        k = meta.get('kulisse') or {}
+        print('%s: %.0f m, Fahrbahn %.1f m breit; %d Kacheln, %d Bäume; Projekt: %s' % (
+            d['name'], meta['laenge_m'], meta['ac'].get('breite_m', 0.0), k.get('kacheln', 0), k.get('baeume', 0), ziel))
+        for w in meta['warnungen']:
+            print('Hinweis: %s' % w)
+        return 0
+    except (ImportFehler, D.AcFehler, OSError) as exc:
+        print('Fehler: %s' % exc, file=sys.stderr)
+        return 1
+    finally:
+        if arbeit:
+            shutil.rmtree(arbeit, ignore_errors=True)
+
+
 _MODELL_OPTIONEN = ('kategorie', 'vorne_grad', 'sichtweite_m', 'textur_max', 'textur_format', 'normalen', 'kollision',
                     'animation', 'effekte')
 
@@ -260,10 +319,25 @@ def main(argv=None):
     p = ms.add_parser('entfernen', help='Modell aus der Projektablage löschen')
     p.add_argument('projekt')
     p.add_argument('name')
+    a = sub.add_parser('ac', help='Strecken aus Assetto Corsa als Mapeditor-Projekt übernehmen')
+    as_ = a.add_subparsers(dest='aktion', required=True)
+    p = as_.add_parser('layouts', help='Layouts eines Streckenordners oder Archivs (.zip, .7z, .rar) auflisten')
+    p.add_argument('quelle', metavar='STRECKE')
+    p = as_.add_parser('importieren', help='ein Layout als Projekt schreiben')
+    p.add_argument('quelle', metavar='STRECKE')
+    p.add_argument('projekt', metavar='PROJEKT')
+    p.add_argument('--layout')
+    p.add_argument('--einpassen', action='store_true', help='verkleinern, wenn die Strecke auch gedreht nicht ins Feld passt')
+    p.add_argument('--groesse', type=float, default=100.0, metavar='PROZENT',
+                   help='alles gemeinsam vergrößern oder verkleinern, 50 bis 300 (Standard 100); schmale Strecken z. B. 130')
+    p.add_argument('--punktabstand', type=float, help='Abstand der Kontrollpunkte in Metern (Standard 5)')
+    p.add_argument('--ohne', action='append', choices=('logik', 'seiten', 'gelaende', 'kulisse'),
+                   help='diesen Teil nicht übernehmen (mehrfach)')
+    p.add_argument('--ersetzen', action='store_true')
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-    return _modell(args) if args.befehl == 'modell' else _strecke(args)
+    return {'modell': _modell, 'ac': _ac}.get(args.befehl, _strecke)(args)
 
 
 if __name__=='__main__':

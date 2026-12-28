@@ -108,11 +108,12 @@ def poller_setzen(archiv, zustand, poller, spielordner=None, protokoll=None) -> 
             continue
         p = pkg.lesen(r.fragments[0].read())
         vorlage = _vorlage(p)
+        bekannt = pkg.register(p)
         for nr, pl in enumerate(poller, 1):
             welt = [float(v) for v in platzierung.punkte(pl["position"])]
             name = "%s$%s%03d" % (ebene, PRAEFIX, nr)
             uid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:poller:" + name).bytes
-            inst = pkg.instanz_hinzufuegen(p, vorlage.index, welt, name, uid)
+            inst = pkg.instanz_hinzufuegen(p, vorlage.index, welt, name, uid, register=bekannt)
             umgebung._text_setzen(p, inst.block, ("overrides", "Model", "model"), k["model"])
             umgebung._text_setzen(p, inst.block, ("overrides", "Model", "mat binding"), k["mat"])
             umgebung._text_setzen(p, inst.block, ("overrides", "PhysicsSystem", "System Asset"), k["physik"])

@@ -32,6 +32,11 @@ BOX_NAH = ("vfx", "lightprobes", "audio_occlusion", "audio_occlusion_next_gen", 
 BOX_RADIUS_M = 45.0
 #: ``audio_env``: diese Namen gehören zur Boxengasse, auch weiter weg (Boxenhupe, Lautsprecher der Siegerehrung)
 AUDIO_ENV_BOX = re.compile(r"^(audio_garage|pit_horn|tannoy_podium|parc_ferme)", re.IGNORECASE)
+#: Dieselben auf den Spielstrecken, dort uneinheitlich benannt (``_pit_horn_zone``, ``AudioEmitter_Pithorn_1``, ``pithorn_trigger``)
+AUDIO_ENV_BOX_SPIEL = re.compile(r"audio_garage|pit_?horn|_p(i|t)y?_horn|podium|parc_ferme", re.IGNORECASE)
+#: Klangebenen heißen auf Bahrain, Catalunya, Madrid, Montréal (``audio_environment(s)``) und Zandvoort (``zandvoort_common-audio_env``)
+#: anders als im Portimão-Mod (25.12.2026)
+KLANG_NAMEN = re.compile(r"^(?:\w+_common-)?(?:(audio_env)(?:ironments?)?|(audio_occlusion(?:_next_gen)?))$")
 #: Ebenen, die der Strecke folgen; eine Gruppe je Kamera (mit Fahrt und Ziel) bzw. je Ebene
 STRECKE_JE_KAMERA = ("cameras_introplacement", "art_cameras")
 STRECKE_JE_EBENE = ("animations-objects",)
@@ -50,6 +55,12 @@ TA_KURVE_KURZ = 0.012        # Rundenanteil; kürzere Kurven bekommen nur einen 
 
 class ResteFehler(ValueError):
     pass
+
+
+def _klangname(kurz: str) -> str:
+    """Name einer Klangebene wie im Portimão-Mod, andere Ebenen unverändert."""
+    m = KLANG_NAMEN.match(kurz)
+    return (m.group(1) or m.group(2)) if m else kurz
 
 
 def _kurzname(inst) -> str:
@@ -148,8 +159,11 @@ def ebenen_versetzen(archiv, zustand, lg) -> dict:
         k = int(np.argmin(d))
         return alt_nr[k], float(d[k])
 
-    for kurz in dict.fromkeys(BOX_IMMER + BOX_NAH + STRECKE_JE_KAMERA + STRECKE_JE_EBENE):
-        r = res.get(kurz)
+    spiel = getattr(getattr(zustand, "profil", None), "name", "portimao") != "portimao"
+    klang_box = AUDIO_ENV_BOX_SPIEL.search if spiel else AUDIO_ENV_BOX.match
+    for kurz, name in ((k, n) for k in dict.fromkeys(BOX_IMMER + BOX_NAH + STRECKE_JE_KAMERA + STRECKE_JE_EBENE)
+                       for n in ([x for x in res if _klangname(x) == k] if spiel else [k])):
+        r = res.get(name)
         if r is None:
             continue
         p = pkg.lesen(r.fragments[0].read())
@@ -160,9 +174,12 @@ def ebenen_versetzen(archiv, zustand, lg) -> dict:
             if M[3, 1] < VERSTECKT_Y:
                 z["versteckt_belassen"] += 1
                 continue
+            if spiel_welt.ist_landmarke(i):                  # Riesenrad (Zandvoort) steht bei der Intro-Flagge, siehe spiel_vegetation
+                z["landmarke_belassen"] += 1
+                continue
             nr, abstand = naechste_box(M)
             an_box = kurz in BOX_IMMER or (kurz in BOX_NAH and abstand <= BOX_RADIUS_M) or (
-                kurz == "audio_env" and AUDIO_ENV_BOX.match(_kurzname(i)))
+                kurz == "audio_env" and klang_box(_kurzname(i)))
             if an_box:
                 pkg.instanz_matrix_setzen(p, i, [float(v) for v in _box_abbildung(M, alt[nr], neu[nr], spiegeln).ravel()])
                 z["box"] += 1
@@ -205,7 +222,7 @@ def ebenen_versetzen(archiv, zustand, lg) -> dict:
                 z["kamerafahrten"] += 1
         if z.get("box") or z.get("aus") or z.get("strecke"):
             _schreiben(r, p)
-        bericht[kurz] = dict(z)
+        bericht[name] = dict(z)
     return {"spiegeln": bool(spiegeln), "ebenen": bericht, "kamerafahrten": len(splines)}
 
 
@@ -472,6 +489,39 @@ def trainingsprogramm(archiv, zustand, lg) -> Optional[dict]:
     doc.root.children = kinder
     bxml.write_resource(r, doc)
     return {"kurven": len(neue), "vorher": len(alte), "scheitel": sum(len(e.findall("Apex")) for e in neue)}
+
+
+#: Personen an der Boxenmauer: folgen ihrer Box und rücken quer wie die Kommandostände
+BOXENMAUER = ("animatedcharacters", "animatedcharacters_pitboard")
+
+
+def boxen_versetzen(archiv, zustand, lg) -> dict:
+    """Nur was zu den Boxen gehört, an die neuen Boxen (Grundpaket mit erhaltenem Original, ``original_bau``): Garagenzubehör, Szenen an der
+    Boxenmauer, Boxenhupe, Personen am Kommandostand. Strecke, Klang der Tribünen und Intro-Kameras bleiben."""
+    alt, neu, spiegeln = spiel_welt.boxrahmen(zustand, lg)
+    nrn = sorted(alt)
+    orte = np.array([alt[k][0] for k in nrn])
+    aus = {}
+    for kurz, r in spiel_welt.layer_ressourcen(archiv, zustand.code).items():
+        klang = _klangname(kurz)
+        if klang not in BOX_NAH + ("cutsceneplacement",) and kurz not in BOXENMAUER:
+            continue
+        p, zahl = pkg.lesen(r.fragments[0].read()), 0
+        for i in p.instanzen():
+            if i.matrix is None or spiel_welt.ist_landmarke(i):
+                continue
+            M = np.asarray(i.matrix, float).reshape(4, 4)
+            d = np.linalg.norm(orte[:, (0, 2)] - M[3, (0, 2)], axis=1)
+            if M[3, 1] < VERSTECKT_Y or d.min() > (BOX_RADIUS_M if kurz not in BOXENMAUER else 80.0):
+                continue
+            k = nrn[int(np.argmin(d))]
+            if k in neu:
+                pkg.instanz_matrix_setzen(p, i, [float(v) for v in _box_abbildung(M, alt[k], neu[k], spiegeln).ravel()])
+                zahl += 1
+        if zahl:
+            _schreiben(r, p)
+            aus[kurz] = zahl
+    return aus
 
 
 def reste_anpassen(archiv, zustand, lg, protokoll=None) -> dict:

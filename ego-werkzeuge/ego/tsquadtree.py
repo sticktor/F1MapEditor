@@ -323,6 +323,24 @@ def tsquadtree_bauen(trackspace_punkte: Sequence[Sequence[float]],
 
     Bitgenauer Neubau aus vorhandenen Stützpunkten:
     schreiben(aus_stuetzpunkten(lesen(original).punkte)).
+
+    Enge Strecken (Monaco mit geänderter Kurve, 24.12.2026) haben an einer Stelle neun untrennbare Stützpunkte. Ohne feste
+    ``anzahl`` rücken sie dann mit einem Punkt weniger oder mehr auseinander.
     """
     punkte = stuetzpunkte_berechnen(trackspace_punkte, anzahl, interpolation, schritte_pro_segment)
-    return schreiben(aus_stuetzpunkten(punkte, rand=rand))
+    try:
+        return schreiben(aus_stuetzpunkten(punkte, rand=rand))
+    except TSQuadTreeFormatError:
+        if anzahl is not None:
+            raise
+        fehler = None
+        for weg in range(1, 13):
+            for n in (len(punkte) - weg, len(punkte) + weg):
+                if not 3 <= n <= MAX_STUETZPUNKTE:
+                    continue
+                try:
+                    return schreiben(aus_stuetzpunkten(
+                        stuetzpunkte_berechnen(trackspace_punkte, n, interpolation, schritte_pro_segment), rand=rand))
+                except TSQuadTreeFormatError as e:
+                    fehler = e
+        raise fehler

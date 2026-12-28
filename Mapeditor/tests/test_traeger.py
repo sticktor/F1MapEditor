@@ -10,6 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 
 from mapeditor import traeger, traeger_ui
+from mapeditor.i18n import tr
 from test_build import builder, wait_until   # noqa: F401  (Fixture builder: Fenster mit Bauattrappe)
 
 
@@ -168,8 +169,10 @@ def make_game_zip(path, track="silverstone", with_erp=True):
 def test_inspect_accepts_a_carrier_from_the_own_game(tmp_path):
     info = traeger.inspect_carrier(make_game_zip(tmp_path / "s.zip"))
     assert info["ok"] and info["spiel"] == "silverstone" and info["version"] == "Silverstone"
-    other = traeger.inspect_carrier(make_game_zip(tmp_path / "m.zip", track="monaco"))
-    assert not other["ok"] and "monaco" in other["problem"]
+    monaco = traeger.inspect_carrier(make_game_zip(tmp_path / "m.zip", track="monaco"))      # nur für Monaco selbst (test_monaco)
+    assert monaco["ok"] and monaco["version"] == "Monaco"
+    other = traeger.inspect_carrier(make_game_zip(tmp_path / "x.zip", track="ai_test_track"))
+    assert not other["ok"] and "ai_test_track" in other["problem"]
     assert not traeger.inspect_carrier(make_game_zip(tmp_path / "e.zip", with_erp=False))["ok"]
 
 
@@ -227,8 +230,10 @@ def test_base_choices_explain_every_entry_and_grey_out_planned_tracks(tmp_path):
     # ungeeignete (Monaco) seit 4.12.2026 gar nicht in der Auswahl (nur der Verlauf als Vorlage)
     assert not set("spiel:" + t for t in traeger.UNSUITABLE_GAME_CARRIERS) & (set(mit) | set(ohne))
     assert mit["spiel:bahrain"]["enabled"]
-    # Basistest 2.12.2026: alle Kalenderstrecken außer Monaco wählbar
-    assert mit["spiel:abu_dhabi"]["enabled"] and mit["spiel:austria"]["enabled"] and len(traeger.GAME_CARRIERS) == 24
+    # Basistest 2.12.2026: alle Kalenderstrecken außer Monaco wählbar, seit 25.12.2026 auch die drei Rückwärtsstrecken
+    assert mit["spiel:abu_dhabi"]["enabled"] and mit["spiel:austria"]["enabled"] and len(traeger.GAME_CARRIERS) == 27
+    assert mit["spiel:zandvoort_reverse"]["enabled"] and mit["spiel:zandvoort_reverse"]["label"] == tr("{track} (reverse)", track="Zandvoort")
+    assert traeger.track_name("austria_reverse") == tr("{track} (reverse)", track="Spielberg") and traeger.track_name("unbekannt") == "unbekannt"
     assert not set(traeger.GAME_CARRIERS) & (set(traeger.PLANNED_GAME_CARRIERS) | set(traeger.UNSUITABLE_GAME_CARRIERS))
     assert all(c["tip"].strip() and c["label"].strip() for c in mit.values())
     assert traeger.game_track("spiel:silverstone") == "silverstone" and traeger.game_track("portimao") is None
@@ -256,7 +261,9 @@ def test_default_base_prefers_last_choice_then_set_up_carrier(tmp_path):
     assert traeger.default_base(settings, toolkit) == "portimao"
     traeger.remember_base(settings, "spiel:silverstone")
     assert traeger.default_base(settings, toolkit) == "spiel:silverstone"
-    traeger.remember_base(settings, "spiel:monaco")                            # ungeeignet: nicht wählbar
+    traeger.remember_base(settings, "spiel:monaco")                            # nur für Monaco selbst: wird nicht gemerkt
+    assert traeger.default_base(settings, toolkit) == "spiel:silverstone"
+    settings.setValue(traeger.BASE_SETTING, "spiel:monaco")                    # auch ein alter Eintrag ist kein Vorschlag
     assert traeger.default_base(settings, toolkit) == "portimao"
 
 

@@ -1,4 +1,4 @@
-"""Draufsicht (Karte): Ebenen-Zeichnung, Gesten Ziehen/Rahmen/Drehen.
+"""Draufsicht (Karte): Ebenen-Zeichnung, Gesten Ziehen/Rahmen/Drehen/Verschieben.
 
 Leistung: Die Generator-Ebene wird nur bei neuer Vorschau aufgebaut; beim Ziehen werden nur die
 Pfade der Eingabe-Ebene ersetzt. Rahmenauswahl rechnet in Szenenkoordinaten und meldet die Auswahl
@@ -32,6 +32,8 @@ MATERIAL_NAMES = {0: N_("Asphalt"), 1: N_("Kerb"), 2: N_("Grass"), 3: N_("Gravel
                   14: N_("Artificial grass")}
 
 ROTATE_HANDLE_PX = 30     # Abstand des Drehgriffs über dem Auswahlkasten
+MOVE_HANDLE_PX = 34       # Verschiebegriff: so weit links neben dem Drehgriff
+MARK_HIT_PX = 9           # Trefferfläche der markierten Linie zum Ziehen (Pixel)
 SNAP_DEG = 15.0           # Raster beim Drehen mit Umschalt
 ENV_MODES = ("umgebung", "streuen")     # Werkzeuge für die Umgebungsebene (Taste U bzw. B)
 #: Farben der Geländeformen auf der Karte
@@ -144,6 +146,9 @@ class MapView(QGraphicsView):
         self.rubber_last = None
         self.click_single = None
         self.drag_delta = QPointF()
+        self.drag_group = False        # Zug an Griff oder markierter Linie: verschiebt immer die ganze Auswahl
+        self.drag_click_clears = False  # Klick ohne Zug auf die markierte Linie hebt die Auswahl auf (wie auf leerer Karte)
+        self.hover_grip = None         # Griff unter der Maus (Mauszeiger): "drehen", "schieben" oder None
         self.rotate_center = None
         self.rotate_start = 0.0
         self.rotate_angle = 0.0
@@ -202,6 +207,10 @@ class MapView(QGraphicsView):
         # Bildvorlage (Werkzeug Nachzeichnen, ``bildvorlage.Nachzeichner``; vom Fenster gesetzt) und ihre Sichtbarkeit
         self.trace = None
         self.show_bild = True
+        # Draufsicht der Originalstrecke, solange der Bau sie behält: (Pixmap, Fläche in Projektkoordinaten) oder None
+        self.original_bild = None
+        self.show_original = True
+        self.frame_counts = True     # Spielbereich ±1024 m: gilt nicht, solange das Original mit seiner ganzen Welt bleibt
         self.livemap = None          # Live map in true metres (``livemap.LiveMap``; set by the window)
         self.height_colors = False   # Strecke nach Höhe einfärben (``hoehenfarbe``)
         self.color_mode = "hoehe"     # Farbe nach Höhe oder Steigung (``hoehenfarbe.MODI``)
@@ -280,7 +289,7 @@ class MapView(QGraphicsView):
 
     def ausserhalb_spielflaeche(self, x, z):
         shift = self.document.project.manifest.get("versatz", [0, 0, 0])
-        return not (-1024 <= x + shift[0] <= 1024 and -1024 <= z + shift[2] <= 1024)
+        return self.frame_counts and not (-1024 <= x + shift[0] <= 1024 and -1024 <= z + shift[2] <= 1024)
 
     def show_notice(self, text, ms=8000):
         """Kurzen Hinweis über der Karte zeigen (grün, unter den Hinweisen), verschwindet nach ``ms``."""
@@ -455,7 +464,31 @@ class MapView(QGraphicsView):
             if 0 <= i < len(self.input["segments"]):
                 entry = self.input["segments"][i]
                 path.addPath(path_for(pts[entry["first"]:entry["last"] + 1]))
+        for run in self.marked_runs():
+            path.addPath(path_for([pts[i] for i in run]))
         self._input_items["selection"].setPath(path)
+
+    def marked_runs(self):
+        """Zusammenhängend gewählte Kontrollpunkte als Indexfolgen (ab 2 Punkten, bei geschlossener Runde über den
+        Rundenschluss hinweg): die gelbe Linie auf der Karte, an der sich die Auswahl ziehen lässt."""
+        if self.document.ml.get("art") != "kontrollpunkte":
+            return []
+        n = len(self.input["pos"])
+        runs = []
+        for i in sorted(self.document.selected_indices):
+            if not 0 <= i < n:
+                continue
+            if runs and runs[-1][-1] == i - 1:
+                runs[-1].append(i)
+            else:
+                runs.append([i])
+        if self.input["closed"] and n > 2 and runs and runs[0][0] == 0 and runs[-1][-1] == n - 1:
+            if len(runs) == 1:
+                runs[0].append(0)                          # ganze Runde
+            else:
+                first = runs.pop(0)
+                runs[-1].extend(first)
+        return [run for run in runs if len(run) > 1]
 
     def corner_indices(self):
         """Kontrollpunkte mit Eckradius (eckig gezeichnet)."""
@@ -533,11 +566,71 @@ class MapView(QGraphicsView):
         box = QRectF(QPointF(*to_view(frame[0], frame[1])), QPointF(*to_view(frame[2], frame[3]))).normalized().adjusted(-8, -8, 8, 8)
         return QPointF(box.center().x(), box.top() - ROTATE_HANDLE_PX), box
 
+    # ------------------------------------------------------------------ Verschieben der Auswahl
+    def move_handle(self):
+        """Mitte des Verschiebegriffs (links neben dem Drehgriff) in Ansichtskoordinaten oder None."""
+        handle = self.rotation_handle()
+        return handle[0] - QPointF(MOVE_HANDLE_PX, 0) if handle is not None else None
+
+    def marked_line_at(self, position):
+        """Liegt die Ansichtsposition auf der markierten Linie zwischen gewählten Nachbarpunkten?"""
+        runs = self.marked_runs() if self.document.rotatable() == "punkte" else []
+        if not runs:
+            return False
+        to_view, pos = self._to_view(), self.input["pos"]
+        for run in runs:
+            pts = np.array([to_view(pos[i][0], pos[i][2]) for i in run])
+            a, d = pts[:-1], np.diff(pts, axis=0)
+            rel = np.array([position.x(), position.y()]) - a
+            t = np.clip((rel * d).sum(axis=1) / np.maximum((d * d).sum(axis=1), 1e-9), 0.0, 1.0)
+            if np.hypot(*(rel - d * t[:, None]).T).min() <= MARK_HIT_PX:
+                return True
+        return False
+
+    def grip_at(self, position):
+        """Was ein Druck mit der linken Taste an der Auswahl greift: "drehen", "schieben" oder None."""
+        handle = self.rotation_handle()
+        if handle is None:
+            return None
+        if (self.move_handle() - position).manhattanLength() < 14:
+            return "schieben"
+        if (handle[0] - position).manhattanLength() < 14:
+            return "drehen"
+        return None
+
+    def _start_group_drag(self, event, click_clears=False):
+        """Zug, der die ganze Auswahl verschiebt (Verschiebegriff, markierte Linie, Linie der ganz gewählten Strecke)."""
+        chosen = self.document.selected_indices
+        self.drag_index = self.document.selected if self.document.selected in chosen else min(chosen)
+        self.press_position = event.position()
+        self.drag_geometry = None
+        self.drag_group, self.drag_click_clears = True, click_clears
+        self.setCursor(Qt.SizeAllCursor)
+
+    def _hover_cursor(self, event):
+        """Mauszeiger über Griffen und markierter Linie; sonst der normale."""
+        grip = None
+        if self.mode == "auswahl" and not self.space:
+            grip = self.grip_at(event.position())
+            if grip is None and not event.modifiers() and self.marked_line_at(event.position()):
+                grip = "schieben"
+        if grip is not None:
+            self.setCursor(Qt.SizeAllCursor if grip == "schieben" else Qt.CrossCursor)
+        elif self.hover_grip is not None:
+            self.unsetCursor()
+        self.hover_grip = grip
+
     # ------------------------------------------------------------------ Malen
     def drawBackground(self, painter, rect):
         painter.fillRect(rect, QColor("#101820" if self.dark else "#F3F6F8"))
         if self.livemap is not None:
             self.livemap.paint(painter, rect, self.transform().m11())
+        if self.original_bild is not None and self.show_original:
+            bild, flaeche = self.original_bild
+            painter.save()
+            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            painter.drawPixmap(flaeche, bild, QRectF(bild.rect()))
+            painter.restore()
         if self.grid:
             scale = max(self.transform().m11(), 0.0001)
             step = 10 ** math.ceil(math.log10(45 / scale))
@@ -554,7 +647,7 @@ class MapView(QGraphicsView):
                 r = karte.raster
                 painter.drawImage(QRectF(karte.x0 - r / 2, karte.z0 - r / 2, karte.nx * r, karte.nz * r), bild)
                 painter.restore()
-        if self.show_frame:
+        if self.show_frame and self.frame_counts:
             shift = self.document.project.manifest.get("versatz", [0, 0, 0])
             painter.setPen(cosmetic("#D4AA61", 1.5, Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
@@ -732,6 +825,9 @@ class MapView(QGraphicsView):
         if self.rotate_center is not None:
             hint = tr("Rotate {winkel:+.1f}° · Shift: {raster:.0f}° steps · Esc: cancel", winkel=math.degrees(self.rotate_angle),
                       raster=SNAP_DEG)
+        elif self.drag_point is not None and self.drag_index >= 0 and (self.drag_group or not self.input["segments"]):
+            dx, dz = self.drag_delta.x(), self.drag_delta.y()
+            hint = tr("Move {weite:.1f} m (x {dx:+.1f} · z {dz:+.1f}) · Esc: cancel", weite=math.hypot(dx, dz), dx=dx, dz=dz)
         elif self.mode in ENV_MODES:
             hint = self._env_hint()
         elif self.mode == "nachzeichnen" and self.trace is not None:
@@ -745,7 +841,8 @@ class MapView(QGraphicsView):
                     tr("Click inserts a point at the nearest place on the track · V or Esc: back to selection"))
         elif self.document.rotatable():
             what = tr("whole track") if self.document.rotatable() == "strecke" else tr("{count} points", count=count)
-            hint = tr("{what} selected · drag or arrow keys: move · round handle: rotate · Del: delete", what=what)
+            hint = tr("{what} selected · drag or square handle: move · round handle: rotate · arrow keys: 0.1 m · Del: delete",
+                      what=what)
         elif count == 1:
             hint = (tr("Drag end: length/angle · yellow square: radius · right-click: commands") if self.input["segments"]
                     else tr("Drag point: move · Del: delete · right-click: commands"))
@@ -766,7 +863,7 @@ class MapView(QGraphicsView):
                 self._chip(painter, 12, top, self.notice[0], "#3DDC84")
             else:
                 self.notice = None
-        if self.show_frame:
+        if self.show_frame and self.frame_counts:
             shift = self.document.project.manifest.get("versatz", [0, 0, 0])
             corner = QPointF(*to_view(-1024 - shift[0], -1024 - shift[2]))
             if -200 < corner.x() < width - 60 and -20 < corner.y() < height - 20:
@@ -1022,6 +1119,14 @@ class MapView(QGraphicsView):
                     chosen.append((o, x, y, radius, form, dx, dy))
                     continue
                 color = umgebung.objekt_farbe(o, self.env_index)
+                if form is not None and form["ecken"] and umgebung.ist_kachel(o, radius / scale):
+                    # importierte Kulissenkachel: nur ein dünner Umriss, sonst verdeckt sie Strecke und Bäume
+                    line = QColor(color)
+                    line.setAlpha(150 if active else 70)
+                    painter.setBrush(Qt.NoBrush)
+                    painter.setPen(QPen(line, 1, Qt.DashLine))
+                    painter.drawPolygon(view_points(form, 0, 0))
+                    continue
                 if radius < 2.0:
                     points.setdefault(color, []).append(QPointF(x, y))
                     continue
@@ -1714,8 +1819,8 @@ class MapView(QGraphicsView):
             painter.setPen(text_color)
             painter.drawText(center + QPointF(12, -12), f"{math.degrees(self.rotate_angle):+.1f}°")
             return
-        if self.drag_point is not None or self.rubber_origin is not None:
-            return
+        if self.drag_point is not None or self.rubber_origin is not None or self.mode != "auswahl":
+            return                                         # Griffe wirken nur im Auswahlwerkzeug
         handle = self.rotation_handle()
         if handle is None:
             return
@@ -1729,6 +1834,22 @@ class MapView(QGraphicsView):
         painter.drawEllipse(point, 7, 7)
         painter.setPen(text_color)
         painter.drawText(point + QPointF(12, 5), tr("rotate"))
+        self._draw_move_handle(painter, self.move_handle(), text_color)
+
+    def _draw_move_handle(self, painter, point, text_color):
+        """Verschiebegriff: Quadrat mit Kreuzpfeilen, Beschriftung links daneben."""
+        painter.setPen(QPen(QColor("#FFD184"), 2))
+        painter.setBrush(QColor("#101820"))
+        painter.drawRoundedRect(QRectF(point.x() - 10, point.y() - 10, 20, 20), 4, 4)
+        painter.setPen(QPen(QColor("#FFD184"), 1.4))
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            tip = point + QPointF(7 * dx, 7 * dy)
+            painter.drawLine(point, tip)
+            for side in (-1, 1):
+                painter.drawLine(tip, point + QPointF(4.5 * dx + 2.5 * side * dy, 4.5 * dy + 2.5 * side * dx))
+        painter.setPen(text_color)
+        text = tr("move")
+        painter.drawText(point + QPointF(-15 - painter.fontMetrics().horizontalAdvance(text), 5), text)
 
     # ------------------------------------------------------------------ Eingaben
     def wheelEvent(self, event):
@@ -1867,8 +1988,12 @@ class MapView(QGraphicsView):
             if anchor is not None and abs(anchor.x() + 40 - event.position().x()) < 45 and abs(label_y - event.position().y()) < 12:
                 self.zone_clicked.emit(zone["art"], zone["index"])
                 return
-        handle = self.rotation_handle()
-        if handle is not None and (handle[0] - event.position()).manhattanLength() < 14:
+        grip = self.grip_at(event.position())
+        if grip == "schieben":
+            self.click_single = None
+            self._start_group_drag(event)
+            return
+        if grip == "drehen":
             frame = self.rotation_frame()
             self.rotate_center = QPointF((frame[0] + frame[2]) / 2, (frame[1] + frame[3]) / 2)
             self.rotate_start = math.atan2(scene_point.y() - self.rotate_center.y(), scene_point.x() - self.rotate_center.x())
@@ -1892,6 +2017,10 @@ class MapView(QGraphicsView):
                 self.drag_index = index
                 self.press_position = event.position()
                 self.drag_geometry = self.input if self.document.ml.get("art") == "segmente" else None
+                self.drag_group = self.drag_click_clears = False
+        elif not event.modifiers() and self.marked_line_at(event.position()):
+            self.click_single = None
+            self._start_group_drag(event, click_clears=True)
         elif self.input["segments"]:
             click = event.position()
             to_view = self._to_view()
@@ -1906,6 +2035,8 @@ class MapView(QGraphicsView):
                         best, best_distance = i, d
             if best >= 0:
                 self._click_select(best, event.modifiers())
+                if not event.modifiers() and self.document.rotatable() == "strecke" and len(self.document.selected_indices) > 1:
+                    self._start_group_drag(event)          # ganze Strecke gewählt: an jeder Stelle der Linie ziehen
             else:
                 self._start_rubber(event)
         else:
@@ -2275,8 +2406,10 @@ class MapView(QGraphicsView):
         self.hover_changed.emit(self.preview["s"][best] if best is not None else None)
 
     def mouseMoveEvent(self, event):
-        if self.track_hover and event.buttons() == Qt.NoButton:
-            self._track_hover(event.position())
+        if event.buttons() == Qt.NoButton:
+            if self.track_hover:
+                self._track_hover(event.position())
+            self._hover_cursor(event)
         if self.right_press is not None and event.buttons() & Qt.RightButton and not self.right_dragged:
             if (event.position() - self.right_press).manhattanLength() > RIGHT_DRAG_PX:
                 self.right_dragged = True                  # ab hier verschieben (rechts ziehen wie mittlere Taste)
@@ -2342,7 +2475,7 @@ class MapView(QGraphicsView):
             self.drag_point = self.mapToScene(event.position().toPoint())
             self.drag_delta = self.drag_point - self.mapToScene(self.press_position.toPoint())
             ml = dict(self.document.ml)          # flache Kopie: nur geänderte Einträge werden ersetzt
-            if whole_track and len(self.document.selected_indices) > 1:
+            if whole_track and (self.drag_group or len(self.document.selected_indices) > 1):
                 ml = self.document.moved_track_ml(self.drag_delta.x(), self.drag_delta.y())
             elif ml.get("art") == "segmente":
                 segments = list(ml["segmente"])
@@ -2422,8 +2555,12 @@ class MapView(QGraphicsView):
             index, point = self.drag_index, self.drag_point
             self.drag_index, self.drag_point = -1, None
             geometry, self.drag_geometry = self.drag_geometry, None
+            group, self.drag_group = self.drag_group, False
+            clears, self.drag_click_clears = self.drag_click_clears, False
+            if group:
+                self.unsetCursor()
             if point is not None:
-                if self.document.rotatable() == "strecke" and len(self.document.selected_indices) > 1:
+                if self.document.rotatable() == "strecke" and (group or len(self.document.selected_indices) > 1):
                     self.document.move_track(self.drag_delta.x(), self.drag_delta.y())
                 elif self.document.ml.get("art") == "segmente":
                     self.document.drag_segment(index, point, self.drag_handle, geometry)
@@ -2431,6 +2568,8 @@ class MapView(QGraphicsView):
                     self.document.move_selection(self.drag_delta.x(), self.drag_delta.y())
             elif self.click_single is not None:
                 self.document.select(self.click_single)
+            elif clears:
+                self.document.select_many(set())
             self.click_single = None
             self.viewport().update()
         else:
@@ -2455,6 +2594,8 @@ class MapView(QGraphicsView):
             if gruppe:
                 self.document.env_select(self.document.env_group(gruppe), hit)     # ganze Gruppe wählen
             return
+        if self.mode == "auswahl" and self.grip_at(event.position()):
+            return                                         # Doppelklick auf einen Griff setzt keinen Punkt
         if event.button() == Qt.LeftButton and self.document.ml.get("art") == "kontrollpunkte" and not self.document.project.readonly:
             self.insert_at(self.mapToScene(event.position().toPoint()))
 
@@ -2494,6 +2635,7 @@ class MapView(QGraphicsView):
             self.right_press, self.right_dragged = None, False
             self.drag_geometry = None
             self.rotate_center, self.rotate_angle = None, 0.0
+            self.drag_group = self.drag_click_clears = False
             self.click_single = None
             if self.rubber_origin is not None:
                 self.document.select_many(self.rubber_base)

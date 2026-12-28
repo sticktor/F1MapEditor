@@ -29,7 +29,7 @@ import numpy as np
 from ego import erp, grafik as g, grafik_textur as gx
 
 #: Fassung der Zwischenspeicher-Inhalte (bei Änderungen der Rechnung erhöhen)
-FASSUNG = 5
+FASSUNG = 10
 MATERIALIEN = 'eaid://environment_package/tracks/%s/terrain/materials/'
 #: Klasse → (Material, Albedo-Slot, UV-Faktor u/v aus den Materialkonstanten, Tönungskonstante)
 OBERFLAECHEN = {
@@ -56,7 +56,7 @@ AUSSEN_LUFTBILD = {'por_terrain_b.material': 'me_diffuse2Map', 'por_terrain_c.ma
 #: Welt: Ebenen ohne sichtbare Modelle bzw. mit deckungsgleichen Varianten
 WELT_EBENEN_AUS = ('sky', 'vfx')
 #: Garagen: nur eine Variante zeigen (die übrigen Ebenen liegen für andere Spielmodi deckungsgleich darüber)
-WELT_GARAGEN = ('objects_garages_f1',)
+WELT_GARAGEN = ('objects_garages_f1', 'objects_garages_f1_reverse')
 #: Modelle ohne sichtbaren Körper (Schattenkörper, Regenblocker) oder Bodendecals mit Transparenz
 WELT_MODELLE_AUS = ('garage_shadow', 'rainblocker', 'pit_decal')
 #: Albedo-Slots von Objektmaterialien nach Vorrang
@@ -260,6 +260,44 @@ def uv_profil(profil):
     return dataclasses.replace(profil, klassen=dict(p.klassen), grund=tuple(p.grund), kunstrasen=p.kunstrasen)
 
 
+#: Kachelgröße (m), in der die 3D-Ansicht Gras und Kies eines Grundpakets zeigt; außerhalb gilt die von Portimão
+BODEN_KACHEL_GRENZEN_M = (0.8, 40.0)
+
+
+def _boden_lage(m: Optional[g.Material], klasse: str, uv_mass=(32.0, 32.0)):
+    """(Albedo-Slot, Tönung, UV-Faktor) der Lage, die ein Bodenmaterial als Gras bzw. Kies zeigt; ``None`` bei anderem Aufbau.
+
+    ``uv_mass``: Meter je UV-Einheit im Bau. Die Ansicht rechnet mit 32 m, der Faktor gleicht den Unterschied aus. Lagen mit
+    Weltprojektion (``…wsm``) nehmen statt der UV die Weltkoordinate mal ``wsm_scale``; die Kachelung ``uscale`` gilt für beide."""
+    from . import spiel_weltkarten
+    k, t = (m.konstanten(), m.texturen()) if m is not None else ({}, {})
+
+    def zahl(name, standard=0.0):
+        w = k.get(name, standard)
+        return float(w[0] if isinstance(w, (tuple, list)) else w)
+    if any(t.get('me_layer%d_albedoMap' % i) for i in range(1, 5)):
+        if klasse == 'kies':
+            lagen = spiel_weltkarten.kieslagen(m)
+            lage = 1 if 1 in lagen or not lagen else lagen[-1]       # Zandvoort: Kies ist die vierte Lage, die erste ist Sand
+        else:
+            lage = 2
+        vor = 'me_layer%d_' % lage
+        welt, mass = zahl(vor + 'wsm') > 0.5, zahl(vor + 'wsm_scale')
+        f = [zahl(vor + n, 1.0) * (32.0 * mass if welt else 32.0 / u) for n, u in zip(('uscale', 'vscale'), uv_mass)]
+        slot, tint = vor + 'albedoMap', vor + 'tint'
+    elif t.get('me_diffuseMap'):                                     # terrain_blended, terrain_single (Las Vegas, Spielberg, Montréal)
+        zwei = klasse == 'gras' and 'grass' in t.get('me_diffuse2Map', '').rsplit('/', 1)[-1].lower()
+        slot, tint = ('me_diffuse2Map', 'me_diffuse2Tint') if zwei else ('me_diffuseMap', 'me_diffuseTint')
+        vor = slot[:-3]
+        welt, mass = zahl(vor + 'WSM') > 0.5, zahl(vor + 'WSMScale')
+        f = [32.0 * mass if welt else 32.0 / u for u in uv_mass]
+    else:
+        return None
+    if not all(BODEN_KACHEL_GRENZEN_M[0] <= 32.0 / max(x, 1e-6) <= BODEN_KACHEL_GRENZEN_M[1] for x in f):
+        f = list(OBERFLAECHEN[klasse][2])
+    return slot, tint, (round(f[0], 4), round(f[1], 4))
+
+
 def oberflaechen_tabelle(tr: Traeger) -> dict:
     """``OBERFLAECHEN`` für den Träger: Portimão fest, Spielträger aus den Materialien des Profils (Albedo-Slot, UV-Faktor
     aus ``me_baseMapUScale/VScale`` und Tönung nach Shader; Grasmaterialien wie Portimão, gleicher Shader)."""
@@ -271,10 +309,17 @@ def oberflaechen_tabelle(tr: Traeger) -> dict:
         m = tr.material(material)
         shader = (m.shader if m else '').rsplit('/', 1)[-1]
         k = m.konstanten() if m else {}
-        if shader.startswith(('ts_ribbon', 'ts_rumble', 'ts_painted_line')):
+        if shader.startswith(('ts_ribbon', 'ts_rumble', 'ts_painted_line', 'lt_ribbon', 'ts_off_ribbon')):      # Abu Dhabi: Kies
             uv = (float(k.get('me_baseMapUScale', (1.0,))[0]), float(k.get('me_baseMapVScale', (1.0,))[0]))
-            erg[klasse] = (material, 'me_albedoMap', uv, 'me_baseMapTint' if shader.startswith('ts_ribbon') else None)
-        elif shader.startswith('terrain_single'):
+            lt = shader.startswith('lt_ribbon')              # Bahrain, Imola, Madrid, Melbourne, Suzuka (23.12.2026)
+            erg[klasse] = (material, 'me_baseAlbedoMap' if lt else 'me_albedoMap', uv,
+                           'me_baseMapTint' if lt or shader.startswith('ts_ribbon') else None)
+        elif klasse in ('gras', 'kies'):
+            gras_m = tr.profil.uv.get('PERIODE_GRAS', 32.0)
+            mass = tr.profil.uv.get('PERIODE_KIES', (32.0, 32.0)) if klasse == 'kies' else (gras_m, gras_m)
+            slot, tint, uv = _boden_lage(m, klasse, mass) or (por_slot, por_tint, por_uv)
+            erg[klasse] = (material, slot, uv, tint)
+        elif shader.startswith(('terrain_single', 'terrain_blended')):
             erg[klasse] = (material, 'me_diffuseMap', (1.0, 1.0), 'me_diffuseTint')
         else:
             erg[klasse] = (material, por_slot, por_uv, por_tint)
@@ -370,11 +415,13 @@ def oberflaechen_texturen(tr: Traeger, ordner: str, *, asphalt=None, kunstrasen=
             meldungen.append('Desert biome: %s' % exc)
     for klasse in BIOM_SCHICHT:
         erg[klasse]['tint'] = [round(min(t * f, 2.0), 4) for t, f in zip(erg[klasse]['tint'], faktor)]
-    # Gras (und damit der Boden): Mittelfarbe wie das Gras des Außengeländes im Bau (spiel_weltkarten.AUSSEN_FARBEN),
-    # sonst wirkt die Schichttextur ohne Makrokarte und Bodenbewuchs zu hell (Wüste) bzw. zu dunkel
-    ziel = np.asarray(wk.AUSSEN_FARBEN.get(biom, wk.AUSSEN_FARBEN['standard'])[0], float) * np.asarray(faktor) / 255.0
-    mittel = _mittelfarbe(erg['gras'].get('png'))
+    # Gras (und damit der Boden) auf Portimão und in der Wüste: Mittelfarbe wie das Gras des Außengeländes im Bau
+    # (spiel_weltkarten.AUSSEN_FARBEN), sonst wirkt die Schichttextur dagegen zu hell (Wüste) bzw. zu dunkel. Die Grundpakete aus dem Spiel
+    # zeigen als Umland das Luftbild der Spielstrecke in natürlichen Farben; dort leuchtete die Wiese mit diesem Ziel neongrün. Textur mal
+    # Tönung des Materials ergibt in der Ansicht die Farbe der Wiese im Spiel (Cockpitbilder Zandvoort 99/102/64, 25.12.2026)
+    mittel = None if tr.profil.aussen_behalten and biom == 'standard' else _mittelfarbe(erg['gras'].get('png'))
     if mittel is not None:
+        ziel = np.asarray(wk.AUSSEN_FARBEN.get(biom, wk.AUSSEN_FARBEN['standard'])[0], float) * np.asarray(faktor) / 255.0
         # bis 3-fach: Die Grastextur ist bräunlich (≈ 88/81/47), Farbton „saftig“ braucht Grün ×1,9 (27.11.2026)
         erg['gras']['tint'] = [round(float(np.clip(z / max(m, 1e-3), 0.25, 3.0)), 4) for z, m in zip(ziel, mittel)]
     for klasse, e in erg.items():
@@ -479,6 +526,11 @@ def aussengelaende(tr: Traeger, ordner: str, versatz, *, umgebung_daten=None, we
         npz = _netz_speichern(os.path.join(ordner, 'aussen_%s.npz' % material.split('.')[0]), p, nor, n.uvs,
                               n.dreiecke)
         erg['netze'].append({'npz': npz, 'png': png, 'tint': tint, 'material': material})
+    if spieltraeger:                         # größte Flächen zuerst, falls der Ansicht die Plätze ausgehen
+        groesse_von = {m: float(np.abs(np.cross(*(np.asarray(n.positionen, np.float64)[n.dreiecke][:, k][:, (0, 2)]
+                                                  - np.asarray(n.positionen, np.float64)[n.dreiecke][:, 0][:, (0, 2)] for k in (1, 2)))).sum())
+                       for m, n in netze.items()}
+        erg['netze'].sort(key=lambda e: -groesse_von[e['material']])
     if spieltraeger and not netze:          # ohne Anschlussgelände: Feld des Profils
         x0, z0, kante = tr.profil.loch
         loch = dict(x0=x0, z0=z0, kante=kante, rand=np.zeros((0, 3)))
@@ -489,6 +541,78 @@ def aussengelaende(tr: Traeger, ordner: str, versatz, *, umgebung_daten=None, we
     np.savez(rand_npz, rand=rand.astype(np.float32))
     erg['loch'] = [loch['x0'] - v[0], loch['z0'] - v[2], loch['kante']]
     erg['rand'] = rand_npz
+    return erg
+
+
+def aussen_schnitt(aussen: dict, szene_npz: str, ordner: str, boden: Optional[dict] = None) -> dict:
+    """Spielstrecke als Grundpaket: Anschlussgelände über der neuen Strecke weglassen und eine Böschung hineinlegen, wie es der Bau
+    macht (``spiel_umland``). Sonst liegt die Strecke auf Zandvoort oder Austin in der Ansicht unter dem alten Gelände. Rückgabe wie
+    ``aussengelaende`` mit neuen Netzen; ohne Überdeckung dasselbe Ergebnis."""
+    from . import spiel_geometrie as sg, spiel_umland as su
+
+    def lesen(pfad):
+        with np.load(pfad, allow_pickle=False) as z:            # sofort schließen: Windows sperrt offene Dateien
+            return {k: z[k] for k in z.files}
+    d = lesen(szene_npz)
+    V, D, o, namen = d['vertices'].astype(np.float64), d['dreiecke'], d['oberflaeche'], [str(n) for n in d['namen']]
+    ohne = [i for i, n in enumerate(namen) if n in ('mauer', 'gebaeude') or n in sg.NUR_SICHTBAR]
+    x0, z0, kante = (float(w) for w in aussen['loch'])
+    strecke = su.Oberflaeche.bauen(dict(x0=x0, z0=z0, kante=kante), V[D[~np.isin(o, ohne)]], None)
+    n, s = strecke.hoehe.shape[0] - 1, strecke.schritt
+    netze, alt = [], np.full(strecke.hoehe.shape, -np.inf)
+    for e in aussen['netze']:
+        q = lesen(e['npz'])
+        T = q['pos'].astype(np.float64)[q['idx'].reshape(-1, 3)]
+        netze.append((e, q, T))
+        alt = np.maximum(alt, sg._abdeckung(T, x0, z0, s, n))
+    oben = su.trichter(strecke.hoehe, strecke.strecke, s)
+    tiefer = np.isfinite(alt) & (oben < alt - su.GESENKT_M)
+    if not tiefer.any():
+        return aussen
+    os.makedirs(ordner, exist_ok=True)
+    neu = su.Oberflaeche(x0, z0, s, np.where(strecke.strecke, strecke.hoehe, np.where(tiefer, oben, alt)), strecke.strecke)
+    erg = dict(aussen, netze=[])
+    rest = np.full(alt.shape, -np.inf)
+    for e, q, T in netze:
+        weg = su.darueber(T, neu)
+        if weg.any():
+            pfad = os.path.join(ordner, os.path.basename(e['npz']))
+            _netz_speichern(pfad, q['pos'], q['nor'], q.get('uv'), q['idx'].reshape(-1, 3)[~weg])
+            e = dict(e, npz=pfad)
+        erg['netze'].append(e)
+        rest = np.maximum(rest, sg._abdeckung(T[~weg], x0, z0, s, n))
+    # Böschung: Zellen mit einer abgesenkten Ecke oder einem weggefallenen alten Dreieck; unter der Strecke etwas tiefer, am Rand
+    # auf der Höhe des alten Geländes
+    H = np.where(strecke.strecke, strecke.hoehe - 0.3, np.where(tiefer, oben, alt - 0.05))
+    offen = tiefer | (np.isfinite(alt) & ~np.isfinite(rest))
+    zelle = offen[:-1, :-1] | offen[1:, :-1] | offen[:-1, 1:] | offen[1:, 1:]
+    E = np.stack([H[:-1, :-1], H[1:, :-1], H[:-1, 1:], H[1:, 1:]])
+    jj, ii = np.nonzero(zelle & np.isfinite(E).all(0))
+    v = lambda j, i: j * (n + 1) + i                                         # noqa: E731
+    idx = np.stack([v(jj, ii), v(jj + 1, ii), v(jj, ii + 1), v(jj, ii + 1), v(jj + 1, ii), v(jj + 1, ii + 1)], 1).reshape(-1, 3)
+    if len(idx):
+        benutzt, lokal = np.unique(idx, return_inverse=True)
+        j, i = benutzt // (n + 1), benutzt % (n + 1)
+        p = np.c_[x0 + i * s, H[j, i], z0 + j * s]
+        lokal = lokal.reshape(-1, 3)
+        uv_m = float((boden or {}).get('uv_m') or 8.0)
+        npz = _netz_speichern(os.path.join(ordner, 'aussen_boeschung.npz'), p, g.normalen_berechnen(p.astype(np.float32), lokal),
+                              p[:, (0, 2)] / uv_m, lokal)
+        erg['netze'].append({'npz': npz, 'png': (boden or {}).get('png'), 'tint': (boden or {}).get('tint') or [0.36, 0.5, 0.24],
+                             'material': 'boeschung'})
+    # Freie Kanten des alten Geländes, die über dem neuen Boden enden: hier senkrecht hinunter, sein Verlauf ist in der Ansicht nicht bekannt
+    a, b, _na, _nb = su.randkanten(np.concatenate([T[~su.darueber(T, neu)] for _e, _q, T in netze]))
+    im = np.all([(q[:, 0] > x0 + 4) & (q[:, 0] < x0 + kante - 4) & (q[:, 2] > z0 + 4) & (q[:, 2] < z0 + kante - 4) for q in (a, b)], axis=0)
+    if im.any():
+        a, b, tief = a[im], b[im], np.array([0.0, 12.0, 0.0])
+        m, i = int(im.sum()), np.arange(int(im.sum()))
+        p, d = np.concatenate([a, b, b - tief, a - tief]), np.concatenate([np.c_[i, i + m, i + 2 * m], np.c_[i, i + 2 * m, i + 3 * m]])
+        p, d = np.concatenate([p, p]), np.concatenate([d, d[:, ::-1] + 4 * m])
+        uv_m = float((boden or {}).get('uv_m') or 8.0)
+        npz = _netz_speichern(os.path.join(ordner, 'aussen_kanten.npz'), p, np.tile([0.0, 1.0, 0.0], (len(p), 1)),
+                              np.c_[p[:, 0] + p[:, 2], p[:, 1]] / uv_m, d)
+        erg['netze'].append({'npz': npz, 'png': (boden or {}).get('png'), 'tint': (boden or {}).get('tint') or [0.36, 0.5, 0.24],
+                             'material': 'boeschung'})
     return erg
 
 
@@ -520,7 +644,7 @@ def _welt_instanzen(tr, logik, reste, boxen_korrektur, raster, protokoll):
     garagen = spiel_welt.garagen_modell(logik)
     if garagen == 'traeger':
         regeln = dict(spiel_welt.LAYER_REGELN)
-        for kurz in spiel_welt.GARAGEN_LAYER:
+        for kurz in spiel_welt.garagen_ebenen(a, zustand.code):
             regeln[kurz] = (spiel_welt.ANPASSEN, 'Garagenmodule des Trägers, an die neuen Boxen versetzt')
     spiel_welt.welt_aufraeumen(a, zustand, regeln)
     lg, plaetze, prot = spiel_welt.logik_vorbereiten(logik, zustand, 0.0, 0.0, boxen_korrektur_an=boxen_korrektur)
@@ -767,6 +891,14 @@ def vorbereiten(traeger, szene_npz: str, cache: str, *, welt_json: Optional[str]
         erg['boden'] = tex.get('_boden')
     if fertig.get('aussen') is not None:
         erg['aussen'] = fertig['aussen']
+        if profil.name != 'portimao' and fertig['aussen'].get('netze') and szene_npz and os.path.exists(szene_npz):
+            boden = (fertig.get('tex') or {}).get('_boden')
+            ordner = os.path.join(cache, 'schnitt_' + _schluessel('schnitt', stand, list(versatz), _datei_stand(szene_npz), boden))
+            schnitt = _info_lesen(ordner)
+            if schnitt is None:
+                schnitt = aussen_schnitt(fertig['aussen'], szene_npz, ordner, boden)
+                _info_schreiben(ordner, schnitt)
+            erg['aussen'] = schnitt
     if fertig.get('welt') is not None:
         erg['welt'] = fertig['welt']
     if offen:

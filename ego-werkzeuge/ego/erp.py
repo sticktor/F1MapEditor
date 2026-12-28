@@ -383,14 +383,15 @@ class ErpFile:
 
     # ------------------------------------------------------------ Ändern
     def add_resource(self, identifier: str, resource_type: str, fragments: Sequence[Tuple[bytes, bytes]],
-                     unknown: int = 1, flags: int = 16, compress: bool = True) -> ErpResource:
-        """Fügt eine neue Ressource hinzu. fragments = [(b"temp", daten), ...]"""
+                     unknown: int = 1, flags: int = 16, compress: bool = True, gepackt=None) -> ErpResource:
+        """Fügt eine neue Ressource hinzu. fragments = [(b"temp", daten), ...]; ``gepackt`` = je Fragment (gespeicherte Bytes,
+        Kompressionscode) derselben Daten oder None zum Komprimieren."""
         if self.find(identifier) is not None:
             raise ValueError("Ressource existiert bereits: %s" % identifier)
         res = ErpResource(identifier=identifier, resource_type=resource_type, unknown=unknown)
-        for name, data in fragments:
+        for i, (name, data) in enumerate(fragments):
             fr = ErpFragment(name=name, size=0, flags=flags, compression=COMP_STORED, packed_size=0, _archive=self)
-            fr.set_data(data, compress=compress)
+            fr.set_data(data, compress=compress, gepackt=gepackt[i] if gepackt else None)
             res.fragments.append(fr)
         res.update_hash()
         self.resources.append(res)

@@ -26,6 +26,7 @@ STATIONEN = (("fahrbahn", "abschnitte", ("von_s", "bis_s")),
              ("seitenraum", "abschnitte", ("von_s", "bis_s")),
              ("drs", "zonen", ("erkennung_m", "aktivierung_m", "ende_m")),
              ("x_mode", "zonen", ("von_m", "bis_m", "partial_versatz_m")),
+             ("kurven", "einzeln", ("von_m", "bis_m")),
              ("start_ziel", None, ("s",)),
              ("boxengasse", None, ("einfahrt_vor_start_m", "ausfahrt_nach_start_m")))
 
@@ -97,6 +98,16 @@ def anwenden(raw, umgebung, positionen, faktor):
             for k in felder:
                 if isinstance(e.get(k), (int, float)) and not isinstance(e.get(k), bool):
                     e[k] = round(float(e[k]) * faktor, 1)
+    # Streckenmeter in Listen (25.12.2026): Sektorgrenzen, roter Asphalt, Verlauf der Boxengasse, eigene Lage der Kameras
+    meter = lambda werte: [round(float(w) * faktor, 1) for w in werte]                                 # noqa: E731
+    for gruppe, feld in (("sektoren", "grenzen_m"), ("fahrbahn", "asphalt_rot")):
+        if (raw.get(gruppe) or {}).get(feld):
+            raw[gruppe][feld] = meter(raw[gruppe][feld])
+    if (raw.get("boxengasse") or {}).get("verlauf"):
+        raw["boxengasse"]["verlauf"] = [meter([u]) + [a] for u, a in raw["boxengasse"]["verlauf"]]
+    for e in ((raw.get("kameras") or {}).get("objekte") or {}).values():
+        if e.get("s") is not None:
+            e["s"] = meter([e["s"]])[0]
     if umgebung:
         for o in umgebung.get("objekte") or []:
             if "x" in o and "z" in o:

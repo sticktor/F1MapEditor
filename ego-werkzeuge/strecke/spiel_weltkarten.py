@@ -12,6 +12,7 @@ Erprobt in den Spieltests W1–W9 (29./30.10.2026, ``ego-werkzeuge/ergebnisse/we
 """
 
 import os
+import re
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -56,6 +57,17 @@ AUSSEN_FARBEN = {"standard": (AUSSEN_GRAS, AUSSEN_TROCKEN, AUSSEN_WALD, AUSSEN_F
 #: Reihenfolge der Lagen geschlossen): auf Silverstone sah das Kiesbett aus wie Rasen. Im Spiel verglichen 22.12.2026
 #: (``ergebnisse/assistenten_themen_test.md``).
 KIES_BLEND = (0, 160, 0, 0)
+#: Kanal der Mischkarte je Lage (1–4) eines Bodenmaterials. Lage 1 ist die Grundlage und liegt dort, wo R, G und B klein sind; A ist kein
+#: Anteil (0 und 255 zeigen dasselbe). Im Spiel gemessen am 25.12.2026 (``ergebnisse/bodenlagen.md``, je 285 m genau ein Kanal). Vorher galt
+#: R = Lage 1 … A = Lage 4 (Spieltest W2 falsch gedeutet): Wiesen bekamen große Flecken trockenes Gras, in Zandvoort das Luftbild der
+#: Umgebung samt Seen, in Madrid und Miami Asphalt.
+KANAL_DER_LAGE = {2: 0, 3: 1, 4: 2}
+#: Mittlere Mischung im Gras (RGBA) für Grundpakete ohne lesbare Mischkarte: Mitte der 25 Spielstrecken
+GRAS_BLEND = (160.0, 45.0, 70.0, 185.0)
+#: Grenzen, in denen die gemessene Mischung des Grundpakets gilt (die Karten enthalten auch Wald, Orte und Seen)
+GRAS_GRENZEN = ((110.0, 200.0), (0.0, 75.0), (0.0, 115.0), (0.0, 255.0))
+#: Lagen, die auf einer Wiese nichts zu suchen haben: Luft- und Satellitenbilder (Zandvoort, Miami), Asphalt (Madrid, Miami), Fels (Spa) …
+KEINE_WIESE = re.compile(r"macro|_sat_|asphalt|concrete|conrete|brick|paint|track_tint|glass|lattice|rock|gavel|gravel|bridge")
 NEUTRALE_NORMALE = "eaid://environment_package/core_assets/shared_textures/default/textures/blank_normal_a_01_n.tif"
 
 
@@ -116,6 +128,50 @@ def karte_schreiben(a, name, rgba, arbeit, tag, kennung=None):
     return erg
 
 
+#: Bodenkarten je Rolle: üblicher Name (``<k>_terrain_a_01_bm`` …) und Platz im Material
+KARTEN = {"blend": ("_terrain_a_01_bm", "me_blendMap"), "makro": ("_terrain_a_01_m", "me_macroMap"),
+          "grashoehe": ("_terrain_a_01_g", "me_grassHeightTex")}
+#: Graue und leere Karten, die sich viele Materialien teilen: keine Bodenkarten einer Strecke
+ALLGEMEINE_KARTE = re.compile(r"^(blank|default|flat|core)_")
+
+
+def bodenkarte_schreiben(a, profil, rolle, rgba, arbeit, tag):
+    """Karte ``rolle`` (``KARTEN``) des Bodens ersetzen; None, wenn das Grundpaket keine hat.
+
+    Bei den meisten Grundpaketen heißt sie ``<k>_terrain_a_01_…``. Fünf fielen durch dieses Raster (25.12.2026, Spieltest Zandvoort:
+    grüne Fahrbahn, bei 2.433 m das Luftbild eines Sees): Zandvoort und Shanghai nennen sie ``<k>_macro_a_01_…``, Baku die Farbkarte
+    ``baku_terrain_m``, Singapur und Las Vegas haben nur eine Farbkarte (``<k>_macro_a_01_m``). Dort bekommen die Materialien, aus denen
+    der Bau die Strecke macht, eine eigene Karte; die des Spiels bleibt, weil sie auch das Umland färbt."""
+    ende, slot = KARTEN[rolle]
+    name = (profil.kuerzel if profil is not None else "por") + ende
+    if a is None or profil is None:
+        return karte_schreiben(a, name, rgba, arbeit, tag)
+    try:
+        return karte_schreiben(a, name, rgba, arbeit, tag, textur_kennung(a, name))
+    except KeyError:
+        pass
+    from ego import modell_import
+    namen = {m for m, _code in profil.klassen.values()}
+    treffer = []
+    for r in a:
+        if r.resource_type == "GfxMaterialRes" and r.identifier.rsplit("/", 1)[-1] in namen:
+            m = grafik.Material.aus_bytes(r.data())
+            alt = m.texturen().get(slot)
+            if alt and not ALLGEMEINE_KARTE.match(alt.rsplit("/", 1)[-1]) and (rolle == "makro" or m.shader.endswith(GRAS_SHADER)):
+                treffer.append((r, alt))       # Mischkarten anderer Shader (Randstein) sind keine Bodenkarten
+    if not treffer:
+        return None
+    neu = "eaid://environment_package/tracks/%s/terrain/textures/mapeditor_%s.tif" % (profil.code, rolle)
+    if arbeit:
+        Image.fromarray(rgba, "RGBA").save(os.path.join(arbeit, "%s_mapeditor_%s.png" % (tag, rolle)))
+    for x in modell_import.textur_ressourcen(neu, rgba, 69):
+        a.add_resource(x.kennung, x.typ, [(n, d) for n, d, _flags, _k in x.fragmente], unknown=x.unknown,
+                       flags=modell_import.FRAGMENT_FLAGS)
+    for r, alt in treffer:
+        r.set_fragment_data(0, grafik.material_aendern(r.data(), texturen={alt: neu}))
+    return {"textur": neu, "statt": sorted({alt.rsplit("/", 1)[-1] for _r, alt in treffer}), "materialien": len(treffer)}
+
+
 def grasmaterialien(a):
     erg = []
     for r in a:
@@ -131,6 +187,58 @@ def kieslagen(m):
     t = m.texturen()
     return [i for i in range(1, 5) if any(w in t.get("me_layer%d_albedoMap" % i, "").rsplit("/", 1)[-1].lower()
                                           for w in ("gavel", "gravel"))]
+
+
+def wiesenlagen(m):
+    """Nummern der Lagen 2–4 eines Bodenmaterials, die der Bau als Wiese ausstreuen darf (``KEINE_WIESE``)."""
+    t = m.texturen()
+    namen = {i: t.get("me_layer%d_albedoMap" % i, "").rsplit("/", 1)[-1].lower() for i in KANAL_DER_LAGE}
+    return [i for i, n in namen.items() if n and not KEINE_WIESE.search(n)]
+
+
+def kies_blend(m):
+    """Mischung unter Kies: wie in den Originalen Grundlage und Lage 3; ist nur Lage 2 oder 4 Kies (Zandvoort), dann deren Kanal."""
+    lagen = kieslagen(m) if m is not None else []
+    if not lagen or 1 in lagen or 3 in lagen:
+        return KIES_BLEND
+    farbe = [0, 0, 0, 0]
+    farbe[KANAL_DER_LAGE[lagen[-1]]] = 255
+    return tuple(farbe)
+
+
+def gras_mischung(a, m):
+    """Mittlere Mischung (RGBA) der Wiesen in der Mischkarte des Grundpakets, solange sie noch im Archiv liegt; Vorlage für die Karte des
+    Baus, damit die Wiese aussieht wie an der Spielstrecke. ``GRAS_BLEND`` ohne lesbare Karte."""
+    from ego import grafik_textur
+    karte = m.texturen().get("me_blendMap", "") if m is not None else ""
+    if a is None or not karte or ALLGEMEINE_KARTE.match(karte.rsplit("/", 1)[-1]):
+        return GRAS_BLEND
+    try:                                                     # die größte Stufe im Archiv genügt, die feinen liegen daneben
+        bild = grafik_textur.textur_bild(grafik.Textur.aus_ressource(a.find(karte + ".image")))
+        w = np.asarray(bild.convert("RGBA").resize((512, 512), Image.BOX), float).reshape(-1, 4)
+    except (AttributeError, KeyError, ValueError, OSError, grafik_textur.TexturFehler):
+        return GRAS_BLEND
+    r, g, b = w[:, 0], w[:, 1], w[:, 2]
+    wiese = (r + g + b > 60) & ~((g > 90) & (r < 40) & (b < 40))     # ohne leere Flächen und Kies
+    if wiese.mean() < 0.02:
+        return GRAS_BLEND
+    return tuple(float(np.clip(x, lo, hi)) for x, (lo, hi) in zip(w[wiese].mean(0), GRAS_GRENZEN))
+
+
+def gras_blend(mischung, lagen, d_hart):
+    """Mischkarte (N, N, 4), Werte 0–255, einer Wiese: ``mischung`` im Mittel, großflächig wechselnd zwischen den Grasarten, trockenes
+    Gras in Flecken und am Rand harter Flächen. Lagen außerhalb von ``lagen`` bleiben aus, ihr Anteil geht an die erste erlaubte."""
+    n2, n3, n4 = _rauschen(2, 24, 1.8), _rauschen(3, 12, 1.8), _rauschen(4, 96, 1.4)
+    r, g, b, a = mischung
+    rand = np.clip(1.0 - (d_hart - 1.0) / 3.0, 0, 1) * (d_hart > 0)
+    anteil = {2: r * (0.7 + 0.4 * n2 + 0.2 * n4), 3: g * 2.6 * n3 ** 2 + 25.0 * rand * n4, 4: b * (0.3 + 1.4 * (1.0 - n2))}
+    erlaubt = [i for i in anteil if i in lagen]
+    bild = np.zeros((N, N, 4))
+    for i, w in anteil.items():
+        if erlaubt:
+            bild[..., KANAL_DER_LAGE[i if i in lagen else erlaubt[0]]] += w
+    bild[..., 3] = a
+    return np.clip(bild, 0, 255)
 
 
 def _rauschen(saat, zellen, staerke=1.0):
@@ -181,18 +289,17 @@ def klassenraster(npz, bereich):
     return masken
 
 
-def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True, profil=None, bereich=None):
+def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True, profil=None, bereich=None, wueste=False):
     """``flecken_bis_m``: Erdflecken nur bis zu diesem Abstand von harten Flächen (Spielbild W6: auf Hügeln hart begrenzt
     und mit sichtbar kachelnder Erdtextur); None = überall. ``bewuchs=False``: Grashöhe 0, kein Bodenbewuchs (Wüste).
     ``arbeit``: Ordner für PNG-Kopien der Karten oder None. ``profil``: Trägerprofil (Loch, Kartennamen), Standard Portimão.
     ``bereich``: Quadrat (x0, z0, Kante) der echten Welt-UV, wie die Geometrie es gesetzt hat (``geometrie_einsetzen`` →
     ``welt_uv_bereich``). Ohne Angabe aus dem Profil-Loch berechnet; das weicht ab, wenn der Bau ein anderes Loch misst
     (Suzuka als Grundpaket: Profil 2.560 m, gemessen 3.761 m; die Grashöhenkarte lag verschoben, Gras auf der Fahrbahn,
-    4.12.2026)."""
+    4.12.2026). ``wueste``: Die Lagen werden danach gegen Sand und Fels getauscht, dafür gilt die erprobte Mischung."""
     if bereich is None:
         bereich = welt_bereich(npz, profil.loch if profil is not None else None)
     bereich = tuple(float(v) for v in bereich)
-    k_ = profil.kuerzel if profil is not None else "por"
     m_je_texel = bereich[2] / N
     masken = klassenraster(npz, bereich)
     fahrbahn = np.zeros((N, N), bool)
@@ -202,7 +309,7 @@ def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True, pro
     mauer = masken.get("mauer", np.zeros((N, N), bool))
     hart = fahrbahn | kies | mauer
     d_hart = _abstand(hart, int(330 / m_je_texel) + 1) * m_je_texel     # Meter, bis ≈ 330 m
-    # Blendkarte: R Erde (Streifen 2–8 m neben harten Flächen, ausgefranst, dazu Flecken), G/B/A Grasarten
+    # Streifen 2–8 m neben harten Flächen, ausgefranst, dazu Flecken: kahler Boden für Farb- und Staubkarte (und die Wüste)
     n1, n2, n3, n4 = _rauschen(1, 48, 1.6), _rauschen(2, 24, 1.8), _rauschen(3, 12, 1.8), _rauschen(4, 96, 1.4)
     erde = np.clip(1.0 - (d_hart - 2.0) / (6.0 + 6.0 * n4), 0, 1) * (d_hart > 0)
     flecken = np.clip((n1 - 0.72) * 5, 0, 1)
@@ -211,10 +318,27 @@ def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True, pro
     # Flecken nie auf harten Flächen (Tutorial-Video 4.11.2026: braun-grüne Wolken auf dem Asphalt der Speedway-Strecke)
     flecken = flecken * ~hart
     erde = np.maximum(erde, flecken)
-    g2, g3, g4 = n2, 1.0 - n2, n3
-    blend = np.stack([erde, g2 * (1 - erde), g3 * (1 - erde), g4 * (1 - erde)], axis=2)
-    blend[kies] = np.array(KIES_BLEND) / 255.0
-    blend = (np.clip(blend, 0, 1) * 255).astype(np.uint8)
+    # Mischkarte: Lagen 2–4 über der Grundlage (KANAL_DER_LAGE)
+    material = {}
+    if a is not None and profil is not None:
+        gesucht = {profil.klassen["gras"][0], profil.grund[0], profil.klassen["kies"][0]}
+        material = {r.identifier.rsplit("/", 1)[-1]: m for r, m in grasmaterialien(a) if r.identifier.rsplit("/", 1)[-1] in gesucht}
+    mischung = {}
+    if wueste:
+        blend = np.stack([erde, n2 * (1 - erde), (1.0 - n2) * (1 - erde), n3 * (1 - erde)], axis=2) * 255.0
+    else:
+        blend = None
+        for klasse, name in (("grund", profil.grund[0] if profil else ""), ("gras", profil.klassen["gras"][0] if profil else "")):
+            m = material.get(name)
+            mitte, lagen = gras_mischung(a, m), wiesenlagen(m) if m is not None else list(KANAL_DER_LAGE)
+            mischung[klasse] = {"material": name, "lagen": lagen, "mitte": [round(x) for x in mitte]}
+            bild = gras_blend(mitte, lagen, d_hart)
+            if blend is None:
+                blend = bild
+            elif "gras" in masken:                           # Wiese an der Strecke: eigenes Material, andere Lagen möglich (Miami)
+                blend[masken["gras"]] = bild[masken["gras"]]
+    blend[kies] = kies_blend(material.get(profil.klassen["kies"][0]) if profil is not None else None)
+    blend = np.clip(blend, 0, 255).astype(np.uint8)
     # Makrokarte: Overlay um Grau 128 (W1: färbt auch den Asphalt). Werte wie der bisherige Bau mit konstanter Welt-UV
     # (bericht.json → geometrie.vorlagen.uv_welt_makrofarbe): Fahrbahn 128/128/127, Kies 141, Mauer 132, Gras 128/128/98;
     # nur das Gras wird großflächig variiert (±12 %), Erdstreifen leicht bräunlich.
@@ -246,10 +370,11 @@ def innenkarten(a, arbeit, npz, tag="bau", flecken_bis_m=None, bewuchs=True, pro
         hoehe = np.zeros_like(hoehe)
     gras[..., 0] = gras[..., 1] = np.clip(hoehe, 0, 255).astype(np.uint8)
     gras[..., 3] = 255
-    return {"blend": karte_schreiben(a, k_ + "_terrain_a_01_bm", blend, arbeit, tag),
-            "makro": karte_schreiben(a, k_ + "_terrain_a_01_m", makro_rgba, arbeit, tag),
-            "grashoehe": karte_schreiben(a, k_ + "_terrain_a_01_g", gras, arbeit, tag),
-            "texel_fahrbahn": int(fahrbahn.sum()), "texel_kies": int(kies.sum()),
+    karten = {rolle: bodenkarte_schreiben(a, profil, rolle, bild, arbeit, tag)
+              for rolle, bild in (("blend", blend), ("makro", makro_rgba), ("grashoehe", gras))}
+    if a is not None and karten["makro"] is None:
+        raise KeyError("no colour map in the ground materials")
+    return {**karten, **({"mischung": mischung} if mischung else {}), "texel_fahrbahn": int(fahrbahn.sum()), "texel_kies": int(kies.sum()),
             "welt_uv_bereich": [round(v, 3) for v in bereich], "m_je_texel": round(m_je_texel, 3)}
 
 
@@ -310,6 +435,16 @@ def trackinfo_bild(z, w, breite_m, hoehe=64, spalten=16384):
     bild[0, :, 1], bild[-1, :, 1] = 230, 233
     bild[..., 3] = np.round(105 + 150 * linie).astype(np.uint8)
     return bild
+
+
+def trackinfo_schreiben(a, profil, bild, arbeit):
+    """TrackInfo-Karte (Gummispur, Ideallinie) unter ihrem üblichen Namen, sonst die Karte, die der Asphalt benutzt."""
+    name = profil.kuerzel + "_trackinfo_a_01_inf"
+    try:
+        kennung = textur_kennung(a, name)
+    except KeyError:
+        kennung = material_textur_kennung(a, profil.klassen["asphalt"][0], "me_trackInfoMap")
+    return karte_schreiben(a, name, bild, arbeit, "bau", kennung)
 
 
 def hoehenraster(pos, tri, x0, z0, kante, n, block=20000):
@@ -583,10 +718,9 @@ def weltkarten_einsetzen(a, code, npz, ideallinie, biom="standard", farbton="sta
     bericht = {"biom": biom, "farbton": farbton, "traeger": profil.name}
     try:
         bericht["innen"] = innenkarten(a, arbeit, npz, flecken_bis_m=40.0, bewuchs=biom != "wueste", profil=profil,
-                                       bereich=welt_uv_bereich)
+                                       bereich=welt_uv_bereich, wueste=biom == "wueste")
         z, w, breite = ideallinie_stationen(a, ideallinie, profil.klassen["asphalt"][0])
-        bericht["trackinfo"] = karte_schreiben(a, profil.kuerzel + "_trackinfo_a_01_inf", trackinfo_bild(z, w, breite),
-                                               arbeit, "bau")
+        bericht["trackinfo"] = trackinfo_schreiben(a, profil, trackinfo_bild(z, w, breite), arbeit)
     except KeyError as e:
         if profil.name == traegerprofil.PORTIMAO.name:
             raise

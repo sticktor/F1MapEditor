@@ -1,5 +1,48 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.4.0
+
+**Build your tracks again to get the AI, road and ground fixes. Load imported game tracks again to use *keep the original track* and to get the better side areas.**
+
+### New
+
+- **Keep the original track:** load a track from your F1 25 and choose the same track as the base package. The build then leaves everything you don't change exactly as in the game (terrain, buildings, trees, crowds, lighting, race logic, AI) and rebuilds only the sections you change. The new road joins the original at both ends, and gravel, run-off and barriers beside it stay where there is room. You can also move the start/finish line, reverse the driving direction or change the pit lane: buildings, crowds and terrain stay. The map and the 3D view show the original around your track. Driven in the game on Suzuka, Monaco, Spielberg and Zandvoort; on the other tracks the builds are checked, but not driven yet
+- **Import from Assetto Corsa:** *New from template … → Assetto Corsa track* reads a track folder, an archive (.zip, .7z, .rar) or a .kn5 file. It takes over the layout, heights, road edges, banking, pit lane, DRS zones, starting grid, kerbs, run-off, barriers, terrain and the scenery with its textures. *Size* enlarges narrow tracks. Tested in the game with two tracks ([#12](https://github.com/sticktor/F1MapEditor/issues/12))
+- **Reverse the driving direction:** *Edit → Reverse driving direction*. The track stays where it is; pit lane, pole side, zones, corner settings and sectors turn with it. One undo step. Tested in the game
+- **Move a marked stretch by drag and drop:** next to the round rotate handle there is now a square handle that moves the selected points. You can also drag the yellow line between them
+- **New base packages:** Zandvoort, Spielberg and Silverstone in the reverse direction. Monaco can be changed too: load it from the game and it becomes its own base package
+- **Fixed height** for environment objects: the object stays at this height, whatever the ground does
+
+### AI and driving
+
+- **Faster AI:** corners now start for the AI where the cars turn in, the racing line is stored as finely as on the game's own tracks, and quick corners get an even arc. On an imported Suzuka the AI is almost 3 s a lap faster and now as fast as on the game's own Suzuka (90.7 s, game: 90.8 s)
+- **Banked corners:** cars lost contact with the road where it tilts into a banked corner, and AI cars could slide off. The road now tilts earlier and more gently where cars are fast. On a test oval the AI takes the corners at 240 instead of 175–205 km/h. New checks GE-06 and GE-07
+- **Smoother road:** small ridges across the road wherever its tilt changes are gone. They shook the cars in banked corners and on imported tracks such as Zandvoort and Monaco
+- **Tight hairpins:** the racing line is never tighter than the cars can steer, which cost the AI seconds in Monaco. On Spa the line stayed a rough draft for the whole lap because of La Source; it is now calculated fully
+- **Braking:** the AI braked too late where a fast kink lies in the braking zone of a slow corner, in long corners with two tight parts and on base packages with few braking lines (new check KI-09)
+- **Bridges:** the run-up to the first time trial lap could start right at a crossing, and the game shot the car off at 480 km/h. It now starts well clear of it
+
+### Base packages from your own game
+
+- **No more leftovers of the old track:** floating lamps, signs, windows and flags, parked cars, houses, trees and painted logos in the middle of your track are gone. Distant parts of the Las Vegas skyline that were removed by mistake are back
+- **Ground:** no more missing squares of ground, no old land above lower parts of your track (Spielberg, Interlagos, Hungaroring, Monza, Shanghai, Singapore, Austin, Zandvoort), no large brown patches in the grass
+- **Colours:** the road no longer takes on the colours of the aerial picture (Zandvoort, Shanghai, Baku, Singapore, Las Vegas), gravel is no longer stretched, and Las Vegas has grass instead of asphalt beside the track
+- **Road surfaces, artificial grass and red asphalt** now work on every base package. Before, the build stopped on Bahrain, Imola, Madrid, Melbourne and Suzuka. These five keep their own tyre marks
+- **Kerb colours** no longer stop the build and now work on 14 base packages. On the others the build log says why the kerbs stay as they are
+- **Fixed:** builds with own trees stopped on Losail and Austin, and one set of pit garages stayed at its old place on eight base packages
+
+### More fixes
+
+- **Fixed:** the game could crash while loading when the AI's pit exit joined the track exactly where a corner ends
+- **Fixed:** imported game tracks lost gravel traps and paved run-off, and some barriers were at the wrong distance
+- **Fixed:** the first metre or two of the white pit exit line had grass under one half
+- **Fixed:** small ovals could not be built ("too few corner gates for 15 braking lines")
+- **Fixed:** corner numbers in the editor did not match the game on tracks with more than 15 corners
+- **Fixed:** *Save as* left own 3D models, the flag and the loading pictures behind in the old folder
+- **Fixed:** *Scale track* left corner settings, sector limits, red asphalt, the shape of the pit lane and moved cameras at their old distances
+- **Fixed:** a road section over the whole lap had no effect on width or banking
+- **Faster builds:** placing the 3,000 objects of an imported track takes about ten seconds instead of minutes, and own models that share a texture store it only once
+
 ## New in 1.3.0
 
 - **Assistants:** eight helpers suggest what a track needs, based on its layout and racing line (*Assist* in the toolbar, Ctrl+Shift+G). Choose the settings, look at the *Preview* on the map, untick what you don't want and press *Apply*. Each apply is one undo step, and everything it writes is normal project data you can change by hand. Tested in the game
@@ -182,7 +225,7 @@ Thanks to **fb41974-lang** for most of this release ([PR #11](https://github.com
 
 ## Download
 
-`Mapeditor-1.3.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.4.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
@@ -206,7 +249,7 @@ Drawing and checking tracks works without the game.
 
 ## Known limitations
 
-- Monaco works as a layout (*New from template → Game track from F1 25*), not as a base package: its town climbs the slope right up to the barriers, so there is no free area for a new track. It is not offered as a base package; the layout is built into Silverstone.
+- Monaco is a base package only for Monaco itself (*New from template → Game track from F1 25 → Monaco*): the original is kept and only the sections you change are rebuilt. Its town climbs the slope right up to the barriers, so there is no free area for another track. The layout alone can also be built into Silverstone.
 - Bridges (a layout that crosses itself, such as Suzuka's figure eight) are tested in Time Trial with the AI driving; driving them yourself and races with a full field are not tested yet.
 - Pit lane on the left of the track is tested through Swofty Launcher, not yet through the EGO installer.
 - Lighting comes from the carrier track.
@@ -220,4 +263,4 @@ Use offline and at your own risk. Back up your save data and game database first
 
 ## Licence
 
-GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v1.3.0`.
+GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v1.4.0`.

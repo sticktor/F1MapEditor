@@ -4,6 +4,7 @@ Bevorzugt das Python-Paket ``zstandard`` (pip install zstandard).
 Ist es nicht installiert, wird das Kommandozeilenprogramm ``zstd`` verwendet.
 """
 
+import os
 import shutil
 import subprocess
 
@@ -13,7 +14,19 @@ except ImportError:  # pragma: no cover
     _zstd = None
 
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
-DEFAULT_LEVEL = 19
+
+
+def _stufe(wert, standard: int = 19) -> int:
+    """zstd-Stufe aus ``EGO_ZSTD_STUFE`` (1–19); leer oder unbrauchbar = Standard."""
+    try:
+        return min(max(int(wert), 1), 19) if wert else standard
+    except ValueError:
+        return standard
+
+
+#: Packstufe aller neu geschriebenen Fragmente: 19 wie bei den Paketen bisher. Testbauten setzen ``EGO_ZSTD_STUFE=9``
+#: (28.12.2026): rund zehnmal schneller gepackt, Paket 1,5 % größer, entpackt gleicher Inhalt. Arbeitsprozesse erben die Variable.
+DEFAULT_LEVEL = _stufe(os.environ.get("EGO_ZSTD_STUFE"))
 
 
 class CompressionError(RuntimeError):

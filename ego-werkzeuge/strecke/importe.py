@@ -127,8 +127,12 @@ def import_transform(meta):
 
 
 def _definition(name: str, beschreibung: str, xz, hoehe, bl, br, quelle: dict, breite=None,
-                hoehen_glaettung_m=None, fahrbahn=None, einpassen=False, rand_m=0.0, querneigung=None) -> dict:
+                hoehen_glaettung_m=None, fahrbahn=None, einpassen=False, rand_m=0.0, querneigung=None,
+                approximation_m=APPROXIMATION_M, original=False) -> dict:
     """Rohdefinition aus Punkten (N×2 Draufsicht), Höhen und Halbbreiten; zentriert auf die Bounding-Box.
+
+    ``original``: für das eigene Grundpaket der Spielstrecke (``strecke/original.py``) – nicht drehen, nicht verkleinern, die
+    Strecke bleibt an ihrem Ort in der Spielwelt (Versatz = Mitte der Bounding-Box).
 
     ``rand_m``: so weit ragt das Generatornetz (Auslauf, Barrieren, Boxengasse) über die Fahrbahn hinaus; zählt beim
     Einpassen in den Streckenbereich mit (``_mit_netzrand``)."""
@@ -151,7 +155,7 @@ def _definition(name: str, beschreibung: str, xz, hoehe, bl, br, quelle: dict, b
     massstab = 1.0
     a_ber, b_ber = _bereich()
     bx, bz = (float(v) for v in (b_ber - a_ber))
-    passt, versatz = _lage(xz, breit)
+    passt, versatz = (True, mitte) if original else _lage(xz, breit)
     # Passt die Strecke nicht, zuerst drehen (Form und Größe bleiben), erst danach verkleinern (4.11.2026)
     grad, nach = 0.0, np.zeros(2)
     if not passt:
@@ -183,7 +187,7 @@ def _definition(name: str, beschreibung: str, xz, hoehe, bl, br, quelle: dict, b
             "Extent %.0f × %.0f m (plus track edge) does not fit into the track area of the game world (%.0f × %.0f "
             "m); make the track smaller (import with fit) or move points in the editor."
             % (ausdehnung[0], ausdehnung[1], bx, bz))
-    if passt and np.any(versatz):
+    if passt and np.any(versatz) and not original:
         warnungen.append("Game world offset set to [%.0f, 0, %.0f] so the track lies in the hole of the outer terrain." % (versatz[0], versatz[1]))
     punkte = []
     for i in range(len(xz)):
@@ -194,7 +198,7 @@ def _definition(name: str, beschreibung: str, xz, hoehe, bl, br, quelle: dict, b
         if querneigung is not None:
             p["querneigung_grad"] = round(float(querneigung[i]), 2)
         punkte.append(p)
-    ml = {"art": "kontrollpunkte", "punkte": punkte, "approximation_m": APPROXIMATION_M}
+    ml = {"art": "kontrollpunkte", "punkte": punkte, "approximation_m": approximation_m}
     if hoehen_glaettung_m is not None:
         ml["hoehen_glaettung_m"] = hoehen_glaettung_m
     d = {"name": name, "beschreibung": beschreibung, "mittellinie": ml}
@@ -206,7 +210,7 @@ def _definition(name: str, beschreibung: str, xz, hoehe, bl, br, quelle: dict, b
     meta.update({"schema": "ego-import/1", "verschiebung_m": [round(float(mitte[0]), 3), 0.0, round(float(mitte[1]), 3)],
                  "punkte": len(punkte), "laenge_m": round(_laenge_geschlossen(xz), 1),
                  "ausdehnung_m": [round(float(ausdehnung[0]), 1), round(float(ausdehnung[1]), 1)],
-                 "approximation_m": APPROXIMATION_M, "massstab": round(massstab, 5),
+                 "approximation_m": approximation_m, "massstab": round(massstab, 5),
                  "drehung_grad": grad, "verschiebung_nach_drehung_m": [round(float(nach[0]), 3), round(float(nach[1]), 3)],
                  "passt_in_ao": bool(passt), "versatz_m": [float(versatz[0]), 0.0, float(versatz[1])] if passt
                  else [0.0, 0.0, 0.0], "rand_netz_m": round(float(rand_m), 1), "warnungen": warnungen})
@@ -382,7 +386,7 @@ def gpx(pfad, ziel_abstand_m: float = 5.0, einpassen: bool = False) -> dict:
         breite=STANDARD_BREITE_M, einpassen=einpassen, rand_m=rand_m))
     if luecke > GPX_WARN_LUECKE_M:
         d["editor_import"]["warnungen"].append(
-            "Anfang und Ende der Spur liegen %.0f m auseinander; die Runde wird dort geradlinig geschlossen." % luecke)
+            "Start and end of the trace are %.0f m apart; the lap is closed there with a straight line." % luecke)
     return d
 
 
@@ -406,7 +410,8 @@ class _Vorlage:
 
 
 def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, einpassen: bool = False,
-                 rennlogik: bool = True, seitenraum: bool = True, breiten_begrenzen: bool = True) -> dict:
+                 rennlogik: bool = True, seitenraum: bool = True, breiten_begrenzen: bool = True,
+                 original: bool = False) -> dict:
     """Mittellinie (TrackSpace-Knoten, Höhen) und Breiten (KI-Streckengrenzen) einer Spielstrecke → Rohdefinition.
 
     ``erp_pfad``: ERP, die die Streckenlogik enthält (Spiel: ``…/tracks/<code>/wep/<code>_common.erp``;
@@ -414,7 +419,8 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
     Alles nur lesend. Seit 4.11.2026 (``strecke/spielimport.py``): ``breiten_begrenzen`` hält die Halbbreite innen unter
     0,85 × Radius, ``rennlogik`` übernimmt Boxengasse, DRS-/Straight-Mode-Zonen und Startaufstellung, ``seitenraum``
     Randsteine, Grünstreifen, Auslauf und Barrierenabstand aus der Fahrphysik. Seit 22.12.2026 kommt auch die Querneigung
-    immer aus der Fahrphysik (``spielimport.querneigung``)."""
+    immer aus der Fahrphysik (``spielimport.querneigung``). ``original`` (24.12.2026): für das Grundpaket derselben Strecke, ohne
+    Drehen und Verkleinern; der Bau behält dann alles Unveränderte (``strecke/original.py``)."""
     from ego import erp as egoerp
     from . import spielgenerator
     erp_pfad = os.fspath(erp_pfad)
@@ -425,7 +431,7 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
         with tempfile.TemporaryDirectory(prefix="strecke_import_") as tmp:
             with paket.ModPaket(erp_pfad) as p:
                 erp_datei = p.erp_entpacken(os.path.join(tmp, "strecke.erp"))
-            return spielstrecke(erp_datei, code, punktabstand_m, einpassen, rennlogik, seitenraum, breiten_begrenzen)
+            return spielstrecke(erp_datei, code, punktabstand_m, einpassen, rennlogik, seitenraum, breiten_begrenzen, original)
     from . import spielimport
     try:
         with egoerp.open_erp(erp_pfad) as a:
@@ -483,7 +489,7 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
                     % (code, teile_text), xz, hoehe, links, rechts,
                     {"art": "spielstrecke", "datei": os.path.basename(erp_pfad), "code": code},
                     hoehen_glaettung_m=0, fahrbahn=roh.get("fahrbahn") or {"uebergang_m": 0}, einpassen=einpassen,
-                    rand_m=rand_m, querneigung=neigung)
+                    rand_m=rand_m, querneigung=neigung, original=original)
                 meta = d["editor_import"]
                 meta["warnungen"].extend(hinweise)
                 laenge = float(meta["laenge_m"])
@@ -510,7 +516,20 @@ def spielstrecke(erp_pfad, code: str, punktabstand_m: Optional[float] = None, ei
                         d["seitenraum"] = {"abschnitte": abschnitte}
                     meta["seitenraum"] = info
                 return d
-            d = _mit_netzrand(bauen)
+            d = bauen(0.0) if original else _mit_netzrand(bauen)
+            if original:
+                # Projekte liegen relativ zum Feld des Grundpakets (``traegerprofil.versatz_ausgleich``): so zeigt der Editor die
+                # Strecke im Feld dort, wo sie im Spiel liegt, auch wenn später doch alles neu gebaut wird
+                from . import original as modul_original, traegerprofil
+                try:
+                    ab = traegerprofil.ausgleich_messen(a)
+                    v = d["editor_import"]["versatz_m"]
+                    d["editor_import"]["versatz_m"] = [round(float(v[i]) - float(ab[i]), 3) for i in range(3)]
+                except ValueError as e:
+                    d["editor_import"]["warnungen"].append("Position of the game world not measured: %s" % e)
+                # Vergleichsstand für den Bau auf dem eigenen Grundpaket. Nur hier: Eine Kopie bringt ihre Kulisse als Umgebung mit,
+                # am Original stünde sie doppelt
+                modul_original.merken(d)
     except ImportFehler:
         raise
     except (ValueError, KeyError, StopIteration, OSError) as e:

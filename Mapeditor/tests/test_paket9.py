@@ -135,3 +135,20 @@ def test_settings_zeigt_benutzten_spielordner_und_kein_falsches_portimao(fenster
     assert "Vorgabe für neue Projekte: Spielberg" in d.base.text() and "Aus deinem Spiel extrahiert: Spielberg" in d.base.text()
     assert "f1.swofty.net" in d.swofty.text()
     d.close()
+
+
+def test_import_mit_erhaltenem_original_schaltet_zuschauer_und_werbung_ein(fenster):
+    """Baut der Bau später doch alles neu (Fahrtrichtung, Ziellinie), sollen Tribünen und Banden nicht leer sein (25.12.2026)."""
+    from mapeditor.aussehen_ui import look_values
+
+    def ergebnis(original):
+        herkunft = {"art": "spielstrecke", "code": "austria"}
+        if original:
+            herkunft["original"] = {"stand": {}}
+        return {"raw": {"name": "Vorlage austria (Spiel)", "editor_import": herkunft,
+                        "mittellinie": {"art": "kontrollpunkte", "punkte": [[0, 0], [100, 0], [100, 100]]}},
+                "manifest": {"schema": 1, "definition": "definition.json", "runde_geschlossen": True}, "info": {"laenge_m": 300}}
+    for original, erwartet in ((True, ("modell", "silverstone")), (False, ("aus", "aus"))):
+        fenster._create_from_tool(lambda fit: ergebnis(original), "…", False, "Vorlage")
+        look = look_values(fenster.document.project.manifest)
+        assert (look["zuschauer"], look["werbung"]) == erwartet

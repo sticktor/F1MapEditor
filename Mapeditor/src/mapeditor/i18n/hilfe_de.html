@@ -25,7 +25,7 @@ Vorgabe wieder her. Kartenebenen und Automatiken gelten überall gleich. <i>Ansi
 <tr><td><b>Rechtsklick</b></td><td>Befehle für die Stelle unter der Maus: Punkt oder Segment (Eigenschaften, Ecke, glatt, Runde hier öffnen, löschen), Linie (Punkt einfügen), Zone, Kamera, Kurve, Umgebungsobjekt oder leere Karte (ganze Strecke, Werkzeug); auch mit der Menütaste</td></tr>
 <tr><td><b>Pos1</b> · <b>F</b></td><td>Ganze Strecke einpassen · Auswahl zeigen</td></tr>
 <tr><td><b>Rahmen ziehen</b></td><td>Mehrere Objekte wählen (Umschalt ergänzt, Strg schaltet um, Strg+A alle)</td></tr>
-<tr><td><b>Gewählte Punkte ziehen</b></td><td>Verschieben; Pfeiltasten 0,1 m, Umschalt+Pfeil 1 m</td></tr>
+<tr><td><b>Auswahl ziehen</b></td><td>Alle gewählten Punkte verschieben: am eckigen Griff mit den Pfeilen, an der gelben Linie zwischen gewählten Nachbarpunkten oder an einem der Punkte ziehen; Pfeiltasten 0,1 m, Umschalt+Pfeil 1 m</td></tr>
 <tr><td><b>Runder Griff</b></td><td>Auswahl drehen (Umschalt: 15°-Schritte, R / Umschalt+R: ±1°)</td></tr>
 <tr><td><b>Doppelklick auf die Linie</b></td><td>Punkt einfügen</td></tr>
 <tr><td><b>Entf</b> · <b>Esc</b></td><td>Auswahl löschen · laufende Geste abbrechen</td></tr>
@@ -90,6 +90,44 @@ Gebäude, Zelte … als Umgebungsobjekte, ohne Objekte auf der neuen Fahrbahn). 
 sie zuerst gedreht (Monza, Spa, Baku); erst wenn das nicht reicht, fragt der Editor nach dem Verkleinern. Suzuka kreuzt sich selbst; der höhere Teil
 wird als Brücke gebaut (siehe <a href="#bridges">Brücken</a>). <i>Andere Datei …</i> liest die ERP oder das Paket eines Mods (Kulisse nur aus einer
 ERP).</p>
+<h3><a name="original"></a>Originalstrecke behalten</h3>
+<p>Eine Spielstrecke laden und <b>dieselbe Strecke als Grundpaket</b> wählen (der Editor schlägt sie vor): Dann ist <i>Originalstrecke
+behalten und nur meine Änderungen neu bauen</i> angehakt. Das Grundpaket enthält die Strecke schon genau wie im Spiel, und der Bau
+lässt alles, was du nicht änderst, wie es ist: Gelände, Gebäude, Bäume, Zuschauer, Licht, Rennlogik und KI-Fahrdaten. Ersetzt werden nur
+die Abschnitte, die du änderst:</p>
+<ul><li><b>Verlauf, Höhe, Breite, Querneigung:</b> Das neue Stück Fahrbahn schließt an beiden Enden ans Original an. Kiesbetten, Auslauf
+und Barrieren des Originals bleiben, wo die Strecke mindestens 12 m Auslauf hat und die Barriere mindestens 9 m neben der neuen Fahrbahn
+steht; sonst bekommt das neue Stück eigene Barrieren, die auf die alten treffen. Die alte Straße bekommt den Boden daneben (Gras, Kies oder
+Asphalt), und was im Weg steht, verschwindet. Die KI bekommt Ideallinie, Kurven und Bremslinien für das neue Stück.</li>
+<li><b>Randsteine, Auslauf, Barrieren:</b> Nur die geänderte Seite wird ersetzt, die Fahrbahn bleibt.</li>
+<li><b>Dazu oder ausgetauscht:</b> Umgebungsobjekte, eigene Modelle, Zuschauer auf Tribünen, DRS- und Straight-Mode-Zonen, Sektoren,
+Tempolimit der Boxengasse, Fahrbahnoberfläche, Reifenspuren, Randsteinfarbe, Flagge, Ladebilder und Name.</li>
+<li><b>Ziellinie:</b> Zeitnahme, Startaufstellung samt aufgemalten Startfeldern, Startampel und Startbrücke gehen mit. Die Boxengasse bleibt,
+wo sie ist, ebenso Fahrlinie, KI, Zonen und Umgebung.</li>
+<li><b>Fahrtrichtung:</b> Boxengasse, Garagen, Gebäude, Zuschauer und Gelände bleiben, wie bei den Rückwärtsstrecken des Spiels. Fahrlinie, KI,
+Startaufstellung, Entfernungstafeln und Schilder entstehen für die neue Richtung, und die Teams tauschen die Garagen.</li>
+<li><b>Boxengasse oder die Strecke daneben:</b> Nur der Boxenbereich wird neu gebaut, mit einer Boxengasse nach deinen Einstellungen. Was von der
+alten Boxengasse außerhalb liegt, bleibt als Asphalt.</li></ul>
+<p>Der Reiter <i>Prüfung</i> und das Baufenster sagen, was neu gebaut wird. Nur wenn ein neuer Abschnitt einen anderen Streckenteil berührt, kann
+das Original nicht erhalten bleiben; dann baut der Bau die ganze Strecke neu, holt Gebäude, Bäume und Gelände wieder aus dem Spiel, füllt die Tribünen und hängt Werbung an die Banden
+(<i>Eigenschaften → Aussehen und Name</i>, bei diesen Importen eingeschaltet) und nennt den Grund. Ohne Wirkung, solange das Original erhalten bleibt: Hügel und Geländepinsel,
+Landschaft und Farbton, Bandenwerbung, das Raster mit 26 Autos, Wiederholungskameras. Die Karte zeigt das Original unter deiner Strecke
+(Ebene <i>Originalstrecke</i>): Flächen, Gebäude, Tribünen, Barrieren und Bäume. Die 3D-Ansicht zeigt es ebenfalls,
+in einfachen Farben; deine eigene Strecke erscheint dort in den geänderten Abschnitten.</p>
+<h3><a name="assettocorsa"></a>Eine Strecke aus Assetto Corsa importieren</h3>
+<p><b>Projekt → Neu aus Vorlage …</b>, Quelle <i>Assetto-Corsa-Strecke</i>: den Streckenordner (content/tracks/&lt;Name&gt;), das
+heruntergeladene Archiv (.zip, .7z, .rar) oder die .kn5-Datei wählen, danach das Layout. Der Editor liest die Dateien nur. Er übernimmt
+<b>Verlauf und Höhen</b> aus der KI-Linie, die <b>echten Fahrbahnränder, Breiten und die Querneigung</b> aus dem Modell, auf Wunsch
+auch <b>Boxengasse, DRS-Zonen, Sektoren und Startaufstellung</b>, die <b>Seitenbereiche</b> (Randsteine, Grünstreifen, Kies,
+Asphaltauslauf, Leitplanken, Reifenstapel und Zäune; wo das Original keine Mauer hat, entsteht auch keine), das <b>Gelände</b> als
+Höhenkarte und die <b>Kulisse</b>. Gebäude und andere Objekte werden mit ihren Texturen zu eigenen Modellen des Projekts (große Kacheln,
+Gruppe <i>Assetto Corsa</i>), Bäume werden durch Bäume aus F1 25 ersetzt. Was auf der Fahrbahn, in der Boxengasse oder an den Barrieren
+stünde, bleibt weg, weil der Bau dort eigene Teile setzt.</p>
+<p>Eine Strecke ohne KI-Linie (ai/fast_lane.ai) wird ab der Startlinie aus ihrer Fahrbahn gelesen. Das klappt bei einfachen
+Rundkursen; den Verlauf bitte prüfen. Es gehen nur geschlossene Rundkurse, und vom Ersteller geschützte Modelle sind nicht lesbar. Viele
+Strecken sind schmaler als Formel-1-Strecken; <b>Größe</b> im Dialog vergrößert Fahrbahn, Höhen, Gelände und Kulisse gemeinsam. Licht, bewegte Objekte und
+Zuschauer werden nicht übernommen.</p>
+<p>Strecken gehören ihren Erstellern; bitte prüfen, ob der Ersteller das Umwandeln erlaubt.</p>
 <h3><a name="combine"></a>Strecken kombinieren: Punkte kopieren und einfügen</h3>
 <p>Gewählte Punkte (oder Segmente) mit <b>Strg+C</b> kopieren bzw. <b>Strg+X</b> ausschneiden, in einer anderen oder derselben
 Strecke mit <b>Strg+V</b> einfügen, auch zwischen zwei geöffneten Mapeditor-Fenstern. Die Kürzel gelten in der Karte, alle
@@ -111,6 +149,17 @@ auf eine <b>Länge</b> in Metern (Ausgangswert: Länge der aktuellen Vorschau). 
 bzw. Segmentlängen und Radien, Querschnittsabschnitte, Ziellinie, DRS- und Straight-Mode-Zonen, Boxenein- und -ausfahrt sowie
 die Lage von Umgebungsobjekten und Hügeln. Höhen in Metern, Breiten und die Größe der Objekte bleiben; eine längere Strecke
 wird also flacher. Ein Schritt, Strg+Z macht ihn rückgängig.</p>
+<h3><a name="reverse"></a>Fahrtrichtung umkehren</h3>
+<p><b>Bearbeiten → Fahrtrichtung umkehren</b> (auch als Knopf unter <i>Eigenschaften → Fahrbahn (ganze Strecke)</i> und <i>Start / Ziel</i>)
+lässt die Autos die Runde andersherum fahren. Die Strecke bleibt genau, wo sie ist, samt Kulisse und Gelände. Ziellinie und Boxengasse
+behalten ihren Platz: In Fahrtrichtung liegt die Boxengasse jetzt auf der anderen Seite, Ein- und Ausfahrt tauschen, und die Pole-Position
+bleibt auf derselben Seite der Fahrbahn. DRS- und Straight-Mode-Zonen behalten ihre Geraden; Abschnitte, Kurveneinstellungen und
+Sektorgrenzen bleiben an ihrem Ort. Ein Schritt, Strg+Z macht ihn rückgängig.</p>
+<p>Automatische Randsteine, Kiesbetten, Entfernungstafeln, Fahrlinie und KI folgen der neuen Richtung von selbst. Zwei Dinge lohnen danach
+einen Blick: Von Hand gesetzte Auslaufzonen waren für die andere Richtung gedacht (die Assistenten <i>Auslauf und Barrieren nach Tempo</i>
+und <i>Randsteine nach Ideallinie</i> schlagen neue Werte vor), und Schilder, die zu den Fahrern zeigten, sieht man jetzt von hinten. Eine mit
+<i>Originalstrecke behalten</i> importierte Strecke behält Gelände, Gebäude, Zuschauer und Boxengasse (siehe <a href="#original">Originalstrecke
+behalten</a>). F1 25 enthält Österreich, Silverstone und Zandvoort schon in Gegenrichtung mit eigener KI: über <i>Neu aus Vorlage</i> laden.</p>
 <h3><a name="segment"></a>Segmentstrecken</h3>
 <p>Ende eines Segments ziehen ändert Länge bzw. Winkel, das gelbe Quadrat am Bogen den Radius. Links: <i>+ Gerade</i>,
 <i>+ Bogen</i>, <i>Segment teilen</i> und <i>Löschen</i>; die Liste zeigt je Segment eine Zeile (der Tooltip alles).
@@ -131,7 +180,8 @@ Doppelklick zeigt die ganze Runde. Die Auswahl ist mit Karte und Liste gekoppelt
 <h3><a name="banking"></a>Querneigung (Neigung zur Seite)</h3>
 <p>Kurve(n) oder Punkte wählen, rechts im Feld <i>Querneigung</i> die Stärke einstellen (Schnellknöpfe Flach, 2°, 4°,
 FIA-Max) und die Seite wählen: <i>Kurveninnenseite tiefer</i> passt sich jeder Kurve selbst an, für Geraden
-<i>links höher</i> bzw. <i>rechts höher</i>. Die Änderung wirkt nur auf die Auswahl; Übergänge glättet der Generator.
+<i>links höher</i> bzw. <i>rechts höher</i>. Die Änderung wirkt nur auf die Auswahl; Übergänge glättet der Generator. Wo Autos schnell sind, neigt er die Fahrbahn
+früher, damit die Räder am Boden bleiben (Hinweis GE-07); in der Kurve selbst bleibt dein Wert.
 <i>Alle Kurven automatisch</i> neigt die ganze Strecke nach Kurvenradius (eng = eingestellte Stärke, ab R 500 m flach),
 <i>Alles flach</i> entfernt jede Querneigung. Kontrolle: Reiter <i>Querneigung</i> und <i>Querschnitt</i> unten.
 Im Reiter <i>Querneigung</i> lässt sich die Querneigung wie das Höhenprofil bearbeiten: Punkte (bei Segmenten die
@@ -224,7 +274,7 @@ Randstein davor.</p>
 <h3><a name="ground"></a>Boden und Umland</h3>
 <p>Unter <i>Aussehen und Name</i> ersetzt <b>Eigene Boden- und Umlandkarten</b> die Luftbilder der Vorlage: Der Boden entsteht aus den Flächen der Strecke, die Ideallinie liegt auf dem Asphalt, und das Umland passt zu Hügeln und Bergen. <b>Landschaft</b> wählt Gras oder Wüste (ohne Bodenbewuchs), <b>Farbton</b> färbt Gras und Umland trocken, saftig oder herbstlich. Die Option ist von Anfang an eingeschaltet.</p>
 <h3><a name="look"></a>Aussehen und Name</h3>
-<p><i>Eigenschaften → <b>Aussehen und Name</b></i> (im Arbeitsbereich <i>Umgebung</i> gleich vorne) enthält, wie die Strecke im Spiel aussieht und heißt: Streckenname in den Menüs, Flagge, Fahrbahn und Reifenspuren einer Spielstrecke sowie Boden- und Umlandkarten. Jeder Bau nutzt diese Werte, Strg+Z macht eine Änderung rückgängig; der Baudialog zeigt nur eine Zusammenfassung mit dem Link <i>ändern …</i>.</p>
+<p><i>Eigenschaften → <b>Aussehen und Name</b></i> (im Arbeitsbereich <i>Umgebung</i> gleich vorne) enthält, wie die Strecke im Spiel aussieht und heißt: Streckenname in den Menüs, Flagge, Fahrbahn und Reifenspuren einer Spielstrecke sowie Boden- und Umlandkarten. Jeder Bau nutzt diese Werte, Strg+Z macht eine Änderung rückgängig; der Baudialog zeigt nur eine Zusammenfassung mit dem Link <i>ändern …</i>. Eine andere Fahrbahnoberfläche wirkt auf jedem Grundpaket; Bahrain, Imola, Madrid, Melbourne und Suzuka behalten immer ihre eigenen Reifenspuren.</p>
 <p>Außerdem hier: <b>Zuschauer auf Tribünen</b> füllt Tribünen der Spielstrecken (aus dem Umgebungskatalog gesetzt) mit den Plätzen ihrer Originalstrecke, <b>Kleiderfarben der Zuschauer</b> übernimmt die Farben einer Spielstrecke (Swofty-Bau), <b>Bandenwerbung</b> wiederholt die Sponsoren von Silverstone, Baku oder Monaco auf Mauern, Leitplanken und Fangzäunen (braucht Silverstone im Spielordner), und <b>Ladebilder</b> ersetzt die sechs Lade- und Vorschaubilder durch eigene. Danke an fb41974-lang für diese Optionen (PR #11).</p>
 <h3><a name="env"></a>Umgebung (Bäume, Gebäude, Zelte …)</h3>
 <p>Reiter <i>Umgebung</i>: links der Katalog der Spielmodelle (Suche, Kategorie, Größe; eigene Modelle oben), rechts die Unterreiter <i>Modell</i> (Vorschau und Angaben), <i>Fläche bepflanzen</i> und <i>Reihe entlang der Strecke</i> – das Werkzeug wählt den passenden, und die rechte Spalte zeigt die Felder einer Auswahl erst, wenn etwas gewählt ist. Ein Modell wählen und auf die
@@ -284,7 +334,7 @@ neben dem Arbeitsordner; danach öffnet sich der Spieltest-Eintrag. Der EGO-Edit
 Mod dort deaktiviert, stellt die Übertragung die gemerkte Datenbank-Aktivierung selbst wieder her. Nur die
 Erstinstallation eines Streckencodes und seine erste Aktivierung („Activate mod“) laufen einmalig über den
 Track Installer bzw. EGO-Editor. Alte Bauten und Pakete löscht <i>Werkzeuge → Alte Bauten aufräumen …</i> nach Bestätigung.</p>
-<p><b>Grundpaket.</b> Beim Anlegen eines Projekts (<i>Neu</i>, <i>Neu aus Vorlage</i>, <i>Vorschlag erzeugen</i>) und im Baudialog wählst du, in welche Welt die Strecke gebaut wird: <i>Portimão-Mod (Download)</i> oder eine Strecke aus deinem eigenen F1 25 (alle Strecken des Kalenders außer Monaco – siehe <i>Warum nicht Monaco?</i> – von Melbourne bis Abu Dhabi, jede im Spiel getestet). Das Grundpaket bestimmt Oberflächen und Randsteine, Garagen und Boxengebäude, Licht, Himmel, das Umland außerhalb des 2 × 2 km großen Felds und die KI-Fahrdaten. Strecke, Höhen, Boxengasse, Streckenlogik, Minimap und deine Objekte erzeugt der Editor immer selbst. Eine Spielstrecke wird beim ersten Bau einmal aus deinem Spielordner extrahiert (nur lesend, etwa eine Minute, rund 620 MB). Monaco steht ausgegraut als <i>ungeeignet</i> in der Liste (Stadt am Steilhang, Teile des Umlands schweben). Jeder Eintrag erklärt sich im Tooltip.</p>
+<p><b>Grundpaket.</b> Beim Anlegen eines Projekts (<i>Neu</i>, <i>Neu aus Vorlage</i>, <i>Vorschlag erzeugen</i>) und im Baudialog wählst du, in welche Welt die Strecke gebaut wird: <i>Portimão-Mod (Download)</i> oder eine Strecke aus deinem eigenen F1 25 (alle Strecken des Kalenders von Melbourne bis Abu Dhabi, Spielberg, Silverstone und Zandvoort auch rückwärts; Monaco nur für sich selbst, siehe <i>Monaco als Grundpaket</i>, jede im Spiel getestet). Das Grundpaket bestimmt Oberflächen und Randsteine, Garagen und Boxengebäude, Licht, Himmel, das Umland außerhalb des 2 × 2 km großen Felds und die KI-Fahrdaten. Strecke, Höhen, Boxengasse, Streckenlogik, Minimap und deine Objekte erzeugt der Editor immer selbst. Eine Spielstrecke wird beim ersten Bau einmal aus deinem Spielordner extrahiert (nur lesend, etwa eine Minute, rund 620 MB). Jeder Eintrag erklärt sich im Tooltip.</p>
 <p><b>Einrichten.</b> Jeder Bau braucht ein Grundpaket: entweder eine Strecke aus deinem eigenen F1 25 (ganz ohne Download, empfohlen: im Dialog eine Strecke wählen und <i>Aus meinem Spiel bauen</i> klicken) oder den Portimão-Mod (etwa 2,9 GB, Version 1.0.2 empfohlen). Fehlt es,
 fragt <i>Prüfen und bauen</i>, ob du ihn anderswo gespeichert hast oder noch herunterladen musst; <i>Werkzeuge → Einstellungen → Grundpaket</i>
 macht dasselbe vorab. <i>Von Overtake herunterladen …</i> öffnet die Seite im Browser (der Download braucht ein kostenloses
@@ -297,9 +347,10 @@ wird über den Launcher, offline und ohne EA AntiCheat. Ein Schnellaustausch ist
 <p><b>Swofty Launcher</b> lädt deine Strecken in F1 25, ohne die Spieldateien zu ändern. Ist er noch nicht installiert, gibt es ihn auf <i>f1.swofty.net</i>; der Editor bietet den Link an, wann immer er <i>swofty.exe</i> nicht findet.</p>
 <p><b>Installieren und starten</b> (Hauptknopf nach dem Bau) und <b>Im Launcher installieren</b> (unter <i>Mehr</i>) erledigen das direkt; beim ersten Mal fragt der Editor nach <i>swofty.exe</i>. Nach dem Spiel zeigt der Dialog die Auswertung der Sitzung samt Absturzdaten und legt sie im Arbeitsordner ab, <b>Letzte Sitzung auswerten</b> (unter <i>Mehr</i>) auch für Starts aus dem Launcher.
 <b>Raster 26 Autos</b> legt die Plätze in der Welt an; die Autos selbst bringt ein Addon wie Custom Grid Size mit.</p>
-<h3><a name="monaco"></a>Warum nicht Monaco?</h3>
-<p>Deine Strecke wird in die Welt eines Grundpakets gebaut: Sie ersetzt das Innere einer freien Fläche von 2 × 2 km, die Umgebung des Grundpakets bleibt drumherum. Monaco hat keine solche Fläche – die Stadt steigt bis an die Leitplanken den Hang hinauf. Eine neue Strecke dort ließe Häuser, Fassaden und Bäume in der Luft schweben, deshalb gibt es Monaco nicht als Grundpaket. Es steht nicht in der Liste.</p>
-<p>Der <b>Verlauf</b> von Monaco funktioniert: <i>Projekt → Neu aus Vorlage … → Spielstrecke aus F1 25 → Monaco</i> übernimmt die Mittellinie mit ihren Höhen, Boxengasse, Zonen und Startaufstellung und baut sie in ein anderes Grundpaket. Der Editor schlägt Silverstone vor: im Spiel getestet, der Verlauf sieht in der flachen Welt sauber aus. Welten mit Meer oder Stadt auf anderer Höhe (Baku, Singapur) legen Wasser über den Hafenteil oder lassen Teile ihrer eigenen Strecke schweben.</p>
+<h3><a name="monaco"></a>Monaco als Grundpaket</h3>
+<p>Deine Strecke wird in die Welt eines Grundpakets gebaut: Sie ersetzt das Innere einer freien Fläche von 2 × 2 km, die Umgebung des Grundpakets bleibt drumherum. Monaco hat keine solche Fläche – die Stadt steigt bis an die Leitplanken den Hang hinauf, eine andere Strecke dort ließe Häuser, Fassaden und Bäume in der Luft schweben. Deshalb steht Monaco nur dann in der Liste, wenn dein Projekt Monaco <b>ist</b>.</p>
+<p><b>Monaco selbst ändern:</b> <i>Projekt → Neu aus Vorlage … → Spielstrecke aus F1 25 → Monaco</i>. Das Grundpaket ist dann ebenfalls Monaco, und das Original bleibt immer erhalten: Verschiebe Kurven, ändere Randsteine, Barrieren, Auslauf, Zonen oder die Boxengasse, verlege die Ziellinie oder kehre die Fahrtrichtung um, nur das wird neu gebaut. Berührt ein neuer Abschnitt einen anderen Streckenteil, kann das Original nicht bleiben; das Baufenster sagt das dann und verlangt ein anderes Grundpaket.</p>
+<p><b>Nur der Verlauf:</b> Wähle im selben Dialog ein anderes Grundpaket. Mittellinie, Höhen, Boxengasse, Zonen und Startaufstellung werden dann in diese Welt gebaut. Am besten passt Silverstone: im Spiel getestet, der Verlauf sieht in der flachen Welt sauber aus. Welten mit Meer oder Stadt auf anderer Höhe (Baku, Singapur) legen Wasser über den Hafenteil oder lassen Teile ihrer eigenen Strecke schweben.</p>
 <h2><a name="kap_care"></a>Einstellungen und Pflege</h2>
 <h3><a name="care"></a>Einstellungen, Spieltests und Aufräumen</h3>
 <p><b>Werkzeuge → Einstellungen …</b> (Strg+,) sammelt, was du einmal für alle Projekte einrichtest: Sprache, die tägliche Update-Suche, den F1-25-Spielordner, den Swofty Launcher (swofty.exe) und das Grundpaket. Jede Zeile zeigt den aktuellen Stand; <i>Ändern …</i> bzw. <i>Einrichten …</i> startet dieselben Schritte wie bisher. Einstellungen des offenen Projekts – Spielweltversatz, Werkzeugkasten – und das Öffnen einer Generatorausgabe oder eines Projektordners stehen unter <i>Werkzeuge → Erweitert</i>.</p>

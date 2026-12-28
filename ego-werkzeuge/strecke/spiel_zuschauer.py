@@ -126,8 +126,9 @@ def _layouts(donor, archive, code, models):
     return layouts
 
 
-def einsetzen(archive, code, tracks):
-    """Set the crowd layer after world cleanup, using the donor track of each model."""
+def einsetzen(archive, code, tracks, anhaengen=False):
+    """Set the crowd layer after world cleanup, using the donor track of each model. ``anhaengen``: keep the crowds that are already
+    in the layer (original track kept, docs/original_1zu1.md) and add those of the new stands."""
     prefix = "eaid://environment_package/tracks/" + code
     layer_resource = archive.find(f"{prefix}/wep/{code}-grandstand-crowd.layer")
     crowd_resource = archive.find(f"{prefix}/crowd/{code}.crowdplacement")
@@ -152,18 +153,25 @@ def einsetzen(archive, code, tracks):
         return {"stands": 0, "spectators": 0, "unmatched": unmatched}
     if layer_resource is None or crowd_resource is None:
         raise ValueError("The selected base package has no grandstand crowd layer or placement resource.")
-    _, _, origin_layer, origin_crowd, _ = layouts[_model(matched[0])]
-    layer = copy.deepcopy(origin_layer)
-    crowd = copy.deepcopy(origin_crowd)
-    placements = [i for i in layer.instanzen() if i._wert("template") == "CrowdPlacement"]
-    placement, = placements
-    _set(layer, placement.block, ("overrides", "CrowdPlacement", "placement"), crowd_resource.identifier)
-    layer_list, crowd_list = _list(layer, "instances"), _list(crowd, "zones")
-    layer_list.werte = [pkg.Verweis(128, 0, placement.block)]
-    crowd_list.werte = []
-    _list(crowd, "fin_zones").werte = []
+    if anhaengen:
+        layer, crowd = _read(layer_resource), _read(crowd_resource)
+        layer_list, crowd_list = _list(layer, "instances"), _list(crowd, "zones")
+        total = int(crowd.wert(_field(crowd, crowd.wurzel.ziel, "num_zone_members").wert))
+    else:
+        _, _, origin_layer, origin_crowd, _ = layouts[_model(matched[0])]
+        layer = copy.deepcopy(origin_layer)
+        crowd = copy.deepcopy(origin_crowd)
+        placements = [i for i in layer.instanzen() if i._wert("template") == "CrowdPlacement"]
+        placement, = placements
+        _set(layer, placement.block, ("overrides", "CrowdPlacement", "placement"), crowd_resource.identifier)
+        layer_list, crowd_list = _list(layer, "instances"), _list(crowd, "zones")
+        layer_list.werte = [pkg.Verweis(128, 0, placement.block)]
+        crowd_list.werte = []
+        _list(crowd, "fin_zones").werte = []
+        total = 0
+    before = total
     layer_values, crowd_values = {}, {}
-    zone_id, total = 1000000, 0
+    zone_id = 1000000
     for target in matched:
         count, stock, source_layer, source_crowd, zones = layouts[_model(target)]
         transform = np.linalg.inv(stock) @ np.array(target.matrix).reshape(4, 4)
@@ -187,4 +195,4 @@ def einsetzen(archive, code, tracks):
             raise pkg.PkgFormatError("Invalid generated crowd resource")
         resource.fragments[0].set_data(raw)
         resource.update_hash()
-    return {"stands": len(matched), "spectators": total, "unmatched": unmatched}
+    return {"stands": len(matched), "spectators": total - before, "unmatched": unmatched}

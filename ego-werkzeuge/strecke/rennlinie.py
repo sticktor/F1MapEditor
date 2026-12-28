@@ -17,6 +17,9 @@ Ideallinie
     begrenzt die linearisierte Krümmung (ADMM-Löser, dichte Matrix). Standard:
     eine Linearisierung um die Mittellinie, keine Krümmungsgrenze.
 
+    Danach ziehen ``scheitel_suchen`` und ``mindestzeit_verfeinern`` die Linie dorthin, wo die Runde schneller wird, und
+    ``kurvenbogen.ausrunden`` gibt schnellen Kurven einen gleichmäßigen Bogen am Scheitel (für die KI zählt der engste Radius).
+
 Geschwindigkeitsprofil
     Punktmasse mit Abtrieb und Luftwiderstand. Querbeschleunigung
     a_y,max(v) = mu * (g + k_A v^2); Längs: Antrieb min(P / (m v), Traktion) bzw.
@@ -274,6 +277,17 @@ def strahl_schnitt(p, r, Q, j0, fenster, mit_winkel=False):
     return erg
 
 
+def _ohne_treffer(p, Q, j0, fenster, d, sinus):
+    """Abstände ohne Schnittpunkt (``strahl_schnitt``) durch den Abstand zum nächsten Randpunkt im Fenster ersetzen."""
+    k = np.flatnonzero(~np.isfinite(d))
+    if len(k):
+        J = (np.asarray(j0)[k, None] + np.arange(-fenster, fenster + 1)[None, :]) % len(Q)
+        d, sinus = d.copy(), sinus.copy()
+        d[k] = np.linalg.norm(Q[J] - p[k, None, :], axis=2).min(axis=1)
+        sinus[k] = 1.0
+    return d, sinus
+
+
 def randreserve(ml, xz, s_ml, fenster_m=40.0):
     """Kleinster euklidischer Abstand von Punkten (x, z) zu den Fahrbahnrändern.
 
@@ -314,6 +328,35 @@ def kruemmungsbilanz(pkt):
     kappa = (d2[:, 0] * vz - d2[:, 2] * vx) / np.hypot(vx, vz) ** 3
     return {"laenge": spl.laenge, "kappa": kappa, "ds": h,
             "int_abs": float(np.sum(np.abs(kappa)) * h), "int_quadrat": float(np.sum(kappa**2) * h)}
+
+
+def linienraum(ml, qp, pi):
+    """Mittellinie mit den Rändern, zwischen denen die Ideallinie liegen darf: Randsteinanteil dazu (``mit_randstein``), neben Mauern des
+    Originals schmaler. ``pi``: Abschnitt ``ideallinie``; ``wandgrenzen`` darin setzt nur der Bau mit erhaltenem Original
+    (``original_rand.wandgrenzen``)."""
+    m2 = mit_randstein(ml, qp, pi.get("randstein_nutzen", 0.0))
+    if not pi.get("wandgrenzen"):
+        return m2
+    import copy
+    links, rechts = wandgrenzen_an(ml, pi)
+    m2, sicher = copy.copy(m2), float(pi["sicherheitsabstand_m"])
+    # mindestens ein schmaler Rest bleibt offen, sonst wäre dort gar keine Linie möglich
+    m2.wl = np.maximum(np.minimum(m2.wl, links + sicher), -np.minimum(m2.wr, rechts + sicher) + 2.0 * sicher + 0.05)
+    m2.wr = np.maximum(np.minimum(m2.wr, rechts + sicher), -m2.wl + 2.0 * sicher + 0.05)
+    m2.ref = m2.stationen(m2.s)
+    return m2
+
+
+def wandgrenzen_an(ml, pi):
+    """(links, rechts): größter Querabstand der Fahrlinie zur Mittellinie je Station von ``ml``; unendlich ohne Grenze."""
+    links, rechts = np.full(len(ml.s), np.inf), np.full(len(ml.s), np.inf)
+    for s, l, r in pi.get("wandgrenzen") or []:
+        i = int(round(float(s) / ml.ds)) % len(ml.s)
+        k = np.arange(i - int(math.ceil(1.5 / ml.ds)), i + int(math.ceil(1.5 / ml.ds)) + 1) % len(ml.s)
+        for feld, w in ((links, l), (rechts, r)):
+            if w is not None:
+                feld[k] = np.minimum(feld[k], float(w))
+    return links, rechts
 
 
 def mit_randstein(ml, qp, anteil):
@@ -381,6 +424,10 @@ def minimale_kruemmung(ml, schritt=3.0, sicherheit=1.5, iterationen=1, kruemmung
         j0 = np.round(lin["s_ml"] / ml.ds).astype(int) % m_fein
         dl, sl = strahl_schnitt(lin["pos"], lin["nl"], links, j0, fenster, mit_winkel=True)
         dr, sr = strahl_schnitt(lin["pos"], -lin["nl"], rechts, j0, fenster, mit_winkel=True)
+        # In einer engen, breiten Kehre (Spa, La Source) läuft die Normale am Innenrand vorbei: dort zählt der nächste Punkt des Rands. Ohne das
+        # brach die Rechnung für die ganze Runde nach der ersten Näherung ab
+        dl, sl = _ohne_treffer(lin["pos"], links, j0, fenster, dl, sl)
+        dr, sr = _ohne_treffer(lin["pos"], rechts, j0, fenster, dr, sr)
         if not (np.all(np.isfinite(dl)) and np.all(np.isfinite(dr))):
             verlauf.append({"iteration": it, "abbruch": "Normale schneidet Fahrbahnrand nicht"})
             break
@@ -811,6 +858,14 @@ def geschwindigkeitsprofil(kappa, ds, fahrzeug):
 
 
 # =========================================================================== Mindestzeit-Feinschliff
+#: Kleinster Radius (m), den das Auto im Spiel bei vollem Einschlag noch fährt (Monaco, Haarnadel: Linie des Spiels 10–11 m mit 41 km/h; auf
+#: einer Linie mit 8 m rutschte die KI 2 m nach außen und fiel auf 17 km/h). Das Bewertungsfahrzeug kennt keinen Lenkanschlag.
+RADIUS_LENKEN_M = 9.5
+#: Zuschlag auf die bewertete Rundenzeit, wo die Linie enger ist (s je m Weg und 1/m Krümmung darüber): Scheitelsuche und Feinschliff hielten eine
+#: V-Linie mit 8 m Radius für schneller (Spa umgekehrt, La Source, 28.12.2026). Ohne so enge Stellen ändert sich nichts
+LENK_ZUSCHLAG = 10.0
+
+
 def _linien_rundenzeit(ml, alpha, fz, glaettung_m=4.0, schritt=1.0):
     """Rundenzeit einer Linie (Versatz ``alpha`` auf dem feinen Bezugsgitter) mit geglätteter Krümmung.
     1-m-Abtastung: bei 2 m schwankt die Zeit derselben Linie je nach Stützstellenlage um ±0,07 s (1 m: ±0,01 s);
@@ -825,7 +880,9 @@ def _linien_rundenzeit(ml, alpha, fz, glaettung_m=4.0, schritt=1.0):
     k = (d2[:, 0] * d1[:, 2] - d2[:, 2] * d1[:, 0]) / np.hypot(d1[:, 0], d1[:, 2]) ** 3
     if glaettung_m > 0:
         k = periodisch_gauss(k, glaettung_m / h)
-    return profil_berechnen(k, h, fz, hoehe=p[:, 1])["rundenzeit"]
+    zeit = profil_berechnen(k, h, fz, hoehe=p[:, 1])["rundenzeit"]
+    zu_eng = np.maximum(np.abs(k) - 1.0 / RADIUS_LENKEN_M, 0.0)
+    return zeit + LENK_ZUSCHLAG * h * float(zu_eng.sum()) if zu_eng.any() else zeit
 
 
 def _platz(alpha, lo, hi, form, richtung):
@@ -957,6 +1014,42 @@ def mindestzeit_verfeinern(ml, alpha, lo, hi, fz, kurven, schritte=(3.0, 1.5, 0.
                    "verformungen": len(basen), "fahrzeug": getattr(fz, "param", {}).get("parametersatz")}
 
 
+#: Übergang zwischen eigener Linie und Vorlage vor und nach der Kurve (m)
+VORLAGE_UEBERGANG_M = 30.0
+
+
+def _kleinster_radius(ml, alpha, maske, glaettung_m=4.0) -> float:
+    p = ml.ref.punkt(alpha)[:, [0, 2]]
+    a, b = np.roll(p, -1, axis=0) - p, p - np.roll(p, 1, axis=0)
+    w = np.arctan2(b[:, 0] * a[:, 1] - b[:, 1] * a[:, 0], np.einsum("ij,ij->i", a, b))
+    k = periodisch_gauss(w / (0.5 * (np.linalg.norm(a, axis=1) + np.linalg.norm(b, axis=1))), glaettung_m / 2.0 / ml.ds)
+    return float(1.0 / max(np.abs(k[maske]).max(), 1e-6))
+
+
+def vorlage_uebernehmen(ml, alpha, vorlage, fz, kurven, min_gewinn_s=0.03):
+    """Linie des Spiels (``ideallinie.vorlage``: [Station, Querabstand], nur beim Umkehren einer Spielstrecke) je Kurve übernehmen, wo die Runde
+    damit kürzer wird oder die eigene Linie enger ist, als das Auto lenken kann. Dazwischen geht eine in die andere über."""
+    L, s = ml.laenge, ml.ref.s
+    v = np.array(sorted((float(a) % L, float(b)) for a, b in vorlage))
+    v = v[np.r_[True, np.diff(v[:, 0]) > 0.05]]
+    ziel = periodisch_pchip(s, v[:, 0], v[:, 1], L)
+    alpha = np.asarray(alpha, float).copy()
+    best = start = _linien_rundenzeit(ml, alpha, fz)
+    aus = []
+    for nr, kv in enumerate(kurven):
+        a, lang = kv["i_anfang"] * ml.ds, ((kv["i_ende"] - kv["i_anfang"]) * ml.ds) % L
+        r = np.mod(s - a + L / 2, L) - L / 2
+        aussen = np.maximum(np.maximum(-r, r - lang), 0.0) / VORLAGE_UEBERGANG_M
+        w = np.where(aussen < 1.0, 0.5 + 0.5 * np.cos(np.pi * np.minimum(aussen, 1.0)), 0.0)
+        probe = alpha + w * (ziel - alpha)
+        t, eng, eng_neu = _linien_rundenzeit(ml, probe, fz), _kleinster_radius(ml, alpha, w > 0), _kleinster_radius(ml, probe, w > 0)
+        if (t < best - min_gewinn_s and eng_neu >= min(eng, RADIUS_LENKEN_M)) or (eng < RADIUS_LENKEN_M and eng_neu > eng + 0.5):
+            aus.append({"kurve": nr + 1, "s_m": round(float(kv["i_scheitel"] * ml.ds), 1), "gewinn_s": round(float(best - t), 3),
+                        "radius_m": [round(eng, 1), round(eng_neu, 1)]})
+            alpha, best = probe, t
+    return alpha, {"kurven": aus, "rundenzeit_vorher_s": float(start), "rundenzeit_nachher_s": float(best)}
+
+
 # =========================================================================== Ideallinie
 class Ideallinie:
     """Ideallinie, gleichmäßig nach ihrer eigenen Bogenlänge abgetastet."""
@@ -1008,6 +1101,16 @@ def ideallinie_berechnen(ml, param):
         opt["info"]["mindestzeit"]["scheitel"] = scheitel
         opt["info"]["mindestzeit"]["rundenzeit_vorher_s"] = scheitel["rundenzeit_vorher_s"]
         opt["info"]["mindestzeit"]["gewinn_s"] = scheitel["rundenzeit_vorher_s"] - opt["info"]["mindestzeit"]["rundenzeit_nachher_s"]
+    if pi.get("vorlage"):
+        from .mittellinie import kurven_finden
+        from .definition import STANDARD
+        pk, satz = param["kurven"], pi.get("mindestzeit_fahrzeug")
+        alpha, opt["info"]["vorlage"] = vorlage_uebernehmen(
+            ml, alpha, pi["vorlage"], fahrzeug_erzeugen(dict(STANDARD["fahrzeug"], parametersatz=satz) if satz else param["fahrzeug"]),
+            kurven_finden(ml, pk["kruemmung_schwelle"], pk["mindestwinkel_grad"], pk["zusammenfassen_m"]))
+    if pi.get("kurven_ausrunden"):
+        from . import kurvenbogen
+        alpha, opt["info"]["kurvenbogen"] = kurvenbogen.ausrunden(ml, alpha, float(pi["sicherheitsabstand_m"]))
     pkt = st.punkt(alpha)
     pkt[:, 1] = ml.hoehe_quer(st, alpha)
     spl = PeriodischerSpline(pkt)

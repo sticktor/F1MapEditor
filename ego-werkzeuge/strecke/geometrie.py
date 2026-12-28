@@ -66,6 +66,44 @@ def startbox_flaechen(param):
     return rechtecke
 
 
+#: Höchster Knick (m) in der Diagonale eines Fahrbahnvierecks, wo sich die Fahrbahn verwindet. Ein Viereck über die ganze Breite knickte im Übergang zur
+#: Steilkurve alle 2 m um bis zu 36 mm, ein Waschbrett, auf dem bei 250 km/h Räder abhoben (27.12.2026, ``ergebnisse/ki_schnelle_kurven.md``). Die
+#: Spielstrecken teilen dort in 1–2 m breite Felder (Zandvoort, Madrid): Knick höchstens 2 mm
+KNICK_MAX_M = 0.002
+
+
+def fahrbahn_teilung(bank, breite):
+    """Bereiche mit quer geteilter Fahrbahn: [(erster Abschnitt, Zahl der Abschnitte, Querstreifen)], ringförmig über alle Längsabschnitte.
+
+    ``bank`` (rad) und ``breite`` (m) je Station; Abschnitt i liegt zwischen Station i und i + 1, erste und letzte Station sind derselbe Ort."""
+    b = np.asarray(breite, float)
+    knick = np.abs(np.diff(np.tan(bank))) * 0.5 * (b[:-1] + b[1:]) / 4.0
+    n = len(knick)
+    an = knick > KNICK_MAX_M
+    if not an.any():
+        return []
+    if an.all():
+        return [(0, n, int(np.ceil(knick.max() / KNICK_MAX_M)))]
+    start = int(np.flatnonzero(~an & np.roll(an, -1))[0]) + 1              # hier beginnt ein Bereich
+    r = np.roll(an, -start)
+    beginn = np.flatnonzero(r & ~np.r_[False, r[:-1]])
+    ende = np.flatnonzero(r & ~np.r_[r[1:], False]) + 1
+    lauf = [[int(beginn[0]), int(ende[0])]]
+    for a, e in zip(beginn[1:], ende[1:]):
+        if a - lauf[-1][1] < 4:                                            # kurze Lücken mit teilen: je Rand ein Übergangsabschnitt
+            lauf[-1][1] = int(e)
+        else:
+            lauf.append([int(a), int(e)])
+    if n - lauf[-1][1] + lauf[0][0] < 4 and len(lauf) > 1:                 # Lücke über den Anfang hinweg
+        lauf[0][0] = lauf.pop()[0] - n
+    aus = []
+    for a, e in lauf:
+        if n - (e - a) < 4:                                                # fast die ganze Runde: alles teilen
+            return [(0, n, int(np.ceil(knick.max() / KNICK_MAX_M)))]
+        aus.append(((a + start) % n, e - a, int(np.ceil(knick[(np.arange(a, e) + start) % n].max() / KNICK_MAX_M))))
+    return aus
+
+
 class Netz:
     """Sammelt Dreiecksstreifen; ``fertig()`` liefert die Arrays."""
 
@@ -114,6 +152,23 @@ class Netz:
         self.anzahl_dreiecke += int(gut.sum())
         if indizes:
             return np.arange(index, self.anzahl_dreiecke), np.flatnonzero(gut) % (m - 1)
+
+    def flaeche(self, verts, uv, tri, oberflaeche, hinweis):
+        """Freie Dreiecke mit gemeinsamen Vertices; ``oberflaeche`` je Dreieck, ``hinweis`` = gewünschte Normale."""
+        tri = np.asarray(tri, np.int64).copy()
+        nrm = np.cross(verts[tri[:, 1]] - verts[tri[:, 0]], verts[tri[:, 2]] - verts[tri[:, 0]])
+        dreh = nrm @ np.asarray(hinweis, float) < 0
+        tri[dreh] = tri[dreh][:, [0, 2, 1]]
+        gut = 0.5 * np.linalg.norm(nrm, axis=1) > 1e-6
+        self.entfernt += int((~gut).sum())
+        self._v.append(np.asarray(verts, float))
+        self._uv.append(np.asarray(uv, float))
+        self._f.append(tri[gut] + self.nv)
+        self._o.append(np.asarray(oberflaeche)[gut])
+        self._u.append(np.zeros(int(gut.sum()), bool))
+        self._g.append(np.zeros(int(gut.sum()), bool))
+        self.nv += len(verts)
+        self.anzahl_dreiecke += int(gut.sum())
 
     def fertig(self):
         v = np.vstack(self._v)
@@ -168,6 +223,42 @@ def _boxenmauer_abschnitte(P0, P1, H0, H1, logik, box):
     return runs
 
 
+def _fahrbahn_geteilt(netz, punkte, d0, d1, u0, u1, v, o, bereiche, oben):
+    """Asphalt in ``bereiche`` (``fahrbahn_teilung``) quer teilen; an beiden Enden schließt ein Fächer ohne T-Stoß an das eine Viereck an.
+
+    Rückgabe: Maske der Abschnitte, die ein Viereck über die ganze Breite behalten."""
+    n = len(v) - 1
+    ganz = np.ones(n, bool)
+    for a, anzahl, teile in bereiche:
+        k = np.arange(teile + 1) / teile
+        quer = [punkte(d1 if i == teile else d0 + (d1 - d0) * k[i]) for i in range(teile + 1)]
+        uv = [np.column_stack([u0 + (u1 - u0) * k[i], v]) for i in range(teile + 1)]
+        # Reihen der Stationen; über den Rundenanfang hinweg zwei Blöcke, denn erste und letzte Station haben verschiedene v-Werte
+        zellen = (a + np.arange(anzahl)) % n
+        ganz[zellen] = False
+        for block in np.split(zellen, np.flatnonzero(np.diff(zellen) != 1) + 1):
+            st = np.r_[block, block[-1] + 1]
+            P = np.stack([q[st] for q in quer], 1).reshape(-1, 3)
+            U = np.stack([q[st] for q in uv], 1).reshape(-1, 2)
+            i, j = np.meshgrid(np.arange(len(block)), np.arange(teile), indexing="ij")
+            e = (i * (teile + 1) + j).ravel()
+            f = e + teile + 1
+            netz.flaeche(P, U, np.vstack([np.column_stack([e, f, e + 1]), np.column_stack([e + 1, f, f + 1])]), np.tile(np.repeat(o[block], teile), 2), oben)
+        if anzahl >= n:
+            continue
+        # Fächer: davor grenzt die geteilte Reihe hinten an, dahinter vorn
+        for zelle, geteilt, offen in (((a - 1) % n, 1, 0), ((a + anzahl) % n, 0, 1)):
+            ganz[zelle] = False
+            r, w = zelle + geteilt, zelle + offen
+            P = np.vstack([[q[r] for q in quer], quer[0][w], quer[-1][w]])
+            U = np.vstack([[q[r] for q in uv], uv[0][w], uv[-1][w]])
+            m = teile // 2
+            links, rechts = teile + 1, teile + 2
+            f = [(links, i, i + 1) for i in range(m)] + [(links, m, rechts)] + [(rechts, i, i + 1) for i in range(m, teile)]
+            netz.flaeche(P, U, np.array(f), np.full(len(f), o[zelle], np.int16), oben)
+    return ganz
+
+
 def netz_erzeugen(ml, qp, param, pit_markierungen=None, *, werbung=False, logik=None):
     """Erzeugt das Netz der ganzen Strecke (interne Koordinaten)."""
     pg = param["geometrie"]
@@ -195,6 +286,9 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None, *, werbung=False, logik=
     baender = [bR[:, 4], bR[:, 3], bR[:, 2], bR[:, 1], bR[:, 0],
                np.full(M, linie), np.full(M, asph), np.full(M, linie),
                bL[:, 0], bL[:, 1], bL[:, 2], bL[:, 3], bL[:, 4]]
+    if pit_markierungen and param["boxengasse"].get("aktiv") and qp.box is not None:
+        _asphalt_unter_randlinien(baender[8 if param["boxengasse"]["seite"] == "links" else 4], s_geo, L, qp.box["s_einfahrt"],
+                                  pit_markierungen)
     startlinie = s_geo < lb - 1e-9
     tl = float(pg["textur_laenge_m"])
     tk = float(pg["randstein_textur_m"])
@@ -224,7 +318,9 @@ def netz_erzeugen(ml, qp, param, pit_markierungen=None, *, werbung=False, logik=
             uB = np.abs(D[:, j + 1] - rand) / tl
         laenge_v = tk if j in (2, 10) else tl
         v = s_geo / laenge_v
-        netz.streifen(A, B, np.column_stack([uA, v]), np.column_stack([uB, v]), o, oben)
+        bereiche = fahrbahn_teilung(st.bank, D[:, 7] - D[:, 6]) if j == 6 else []
+        ganz = _fahrbahn_geteilt(netz, punkte, D[:, 6], D[:, 7], uA, uB, v, o, bereiche, oben) if bereiche else None
+        netz.streifen(A, B, np.column_stack([uA, v]), np.column_stack([uB, v]), o, oben, ganz)
 
     # ---- Startboxen: eigene Klasse knapp über dem Asphalt (nur sichtbar)
     pga = param["startaufstellung"]
@@ -463,6 +559,19 @@ def _wulst_netz(netz, ml, qp, param, tl, oben):
         for j in range(len(t) - 1):
             netz.streifen(linien[j], linien[j + 1], np.column_stack([np.full(k, t[j]), v]),
                           np.column_stack([np.full(k, t[j + 1]), v]), o, oben)
+
+
+def _asphalt_unter_randlinien(band, s_geo, L, s_ein, markierungen):
+    """Grünstreifen neben der Boxengasse in jedem Netzfeld mit einer weißen Randlinie als Asphalt (``band`` wird geändert).
+
+    Das Querprofil pflastert den Streifen ab der ersten Station der Linie, ein Netzfeld nimmt aber die Oberfläche seiner
+    ersten Station. Beginnt die Ausfahrtslinie mitten im Feld, blieb es Gras und die Linie lag dort zur Hälfte darauf
+    (28.12.2026): Das Linienmaterial ist ohne Fahrbahn darunter durchsichtig."""
+    feld = np.diff(s_geo)
+    for mark in markierungen.values():
+        a, b = float(mark["u"][0]), float(mark["u"][-1])
+        ab_linie = np.mod(s_geo[:-1] - (s_ein + a), L)            # Weg vom Anfang der Linie bis zum Anfang des Felds
+        band[:-1][(ab_linie < b - a - 1e-6) | (ab_linie + feld > L + 1e-6)] = OBERFLAECHE["boxengasse"]
 
 
 def _boxengasse_ausstattung(netz, ml, qp, pbox, oben, tl, markierungen=None):

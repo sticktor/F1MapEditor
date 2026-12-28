@@ -12,6 +12,7 @@ from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
+from typing import Optional
 
 import numpy as np
 
@@ -194,10 +195,128 @@ KURVENFAKTOR_A, KURVENFAKTOR_B = 2.089, -0.246
 KURVENFAKTOR_GRENZEN = (1.0, 1.30)
 
 
-def kurvenfaktor(radius_m):
-    """Kurvenfaktor einer Bremslinie aus dem Radius der Ideallinie (m) an ihrem Tor."""
+#: Querneigung (25.12.2026, 381 Bremslinien aller 28 Spielstrecken, ``ergebnisse/ki_schnelle_kurven.md``): Der Faktor steigt mit der Neigung
+#: zur Kurveninnenseite, Ausgleich ln f = … + 1,03 · Neigung. Die Formel nach Radius stammt von Portimão und gilt für 5 %. Bei 8–12 % liegt
+#: der Faktor der Originale im Mittel bei 1,18, über 12 % (Zandvoort, Madrid) bei 1,27, größter Wert 1,5. Auf ebener Fahrbahn wird er 5 %
+#: kleiner: Mit dem Wert nach Radius kam die KI in Hanoi in den engen Kurven 1,3–1,6 m von ihrer Linie ab
+KURVENFAKTOR_NEIGUNG, KURVENFAKTOR_BEZUG, KURVENFAKTOR_MAX = 1.03, 0.05, 1.5
+#: Neigung nach außen zählt doppelt: In den Originalen liegt der Faktor dann bei 1,00–1,05 statt nach Radius bei 1,1–1,2 (46 Linien). Auf
+#: LongBoy (−5 %) kam die KI mit dem Wert nach Radius in jeder solchen Kurve 1,9–2,5 m von ihrer Linie ab
+KURVENFAKTOR_AUSSEN = 2.0
+#: Auf einer Kuppe gibt es den Zuschlag für Überhöhung nur, soweit das Auto dort höchstens so viel Auflast verliert (m/s²). Originale: am
+#: Scheitel nie mehr als 3,6, in 99 % höchstens 1,8. LongBoy (41 % überhöht, Kuppe am Ausgang, 6,7): Die KI flog 14 m neben die Linie
+KUPPE_MAX = 3.5
+#: Mittelschnelle Kurven (26.12.2026): Zwischen 55 und 130 m folgt der Faktor der Spielstrecken kaum noch dem Radius, aber der Neigung und der
+#: Senke: ln f = 0,032 − 0,042·ln(R/60) + 1,36·Neigung + 26,7·Höhenkrümmung (161 Linien, Streuung 6 %). Die Formel nach Radius endet dort bei
+#: 1,00; in Suzukas S-Kurven (3 % geneigt) steht 1,13. Die Neigung zählt bis 9 %, die Senke bis 0,003 1/m, darüber gibt es kaum Beispiele.
+#: Von 110 bis 130 m läuft der Zuschlag aus: Weitere Kurven fährt die KI fast mit Vollgas, die Spielstrecken lassen dort 1,00 stehen
+MITTEL_M, MITTEL_FAKTOR = (55.0, 110.0, 130.0), (0.032, -0.042, 1.36, 26.7)
+MITTEL_NEIGUNG_MAX, MITTEL_SENKE_MAX = 0.09, 0.003
+#: Scheitel einer Bremslinie: engstes Tor unter so vielen dahinter
+SCHEITEL_TORE = 8
+#: So viele Tore hinter der Bremslinie zählen für eine Kuppe in der Kurve
+KUPPE_TORE = 12
+
+
+def kurvenfaktor(radius_m, neigung=0.0):
+    """Kurvenfaktor einer Bremslinie aus dem Radius der Ideallinie (m) an ihrem Tor und der Querneigung nach innen (m je m; negativ = nach
+    außen)."""
     f = KURVENFAKTOR_A + KURVENFAKTOR_B * math.log(max(float(radius_m), 1.0))
-    return min(max(f, KURVENFAKTOR_GRENZEN[0]), KURVENFAKTOR_GRENZEN[1])
+    f = min(max(f, KURVENFAKTOR_GRENZEN[0]), KURVENFAKTOR_GRENZEN[1])
+    n = float(neigung)
+    f *= math.exp(KURVENFAKTOR_NEIGUNG * (max(n, 0.0) - KURVENFAKTOR_BEZUG) + KURVENFAKTOR_AUSSEN * min(n, 0.0))
+    return min(max(f, KURVENFAKTOR_GRENZEN[0]), KURVENFAKTOR_MAX)
+
+
+def faktor_mittelschnell(radius_m, neigung=0.0, senke=0.0) -> float:
+    """Kurvenfaktor der Spielstrecken in geneigten Kurven mit 55–130 m Radius nach Neigung (nach innen +) und Höhenkrümmung (Senke +);
+    sonst 1,0."""
+    ab, bis, ende = MITTEL_M
+    if not ab <= radius_m < ende or neigung <= 0.0:
+        return 1.0
+    a, b, c, d = MITTEL_FAKTOR
+    ln = a + b * math.log(float(radius_m) / 60.0) + c * min(float(neigung), MITTEL_NEIGUNG_MAX) + d * min(max(float(senke), 0.0), MITTEL_SENKE_MAX)
+    return max(math.exp(ln * min((ende - radius_m) / (ende - bis), 1.0)), 1.0)
+
+
+def neigung_am_scheitel(neigungen: dict, radien: dict, tor: int) -> float:
+    """Querneigung nach innen am Scheitel hinter der Bremslinie an Haupttor ``tor`` (0 ohne Angabe)."""
+    if not neigungen or not radien:
+        return 0.0
+    return float(neigungen.get(scheitel_tor(radien, tor), 0.0))
+
+
+def scheitel_tor(radien: dict, tor: int) -> int:
+    """Haupttor mit dem engsten Radius hinter der Bremslinie an Haupttor ``tor``."""
+    n = len(radien)
+    return min(((tor + j) % n for j in range(SCHEITEL_TORE + 1)), key=lambda i: radien.get(i, math.inf))
+
+
+def hoehenkruemmung(gates) -> dict:
+    """{Haupttor: Krümmung der KI-Linie in der Höhe (1/m, negativ = Kuppe)}, über drei Tore gemittelt."""
+    haupt = sorted((g for g in gates.values() if 'pit' not in str(g['name'])), key=lambda g: int(g['id']))
+    if len(haupt) < 5:
+        return {}
+    P = np.asarray([g['position'] for g in haupt], float)
+    d = np.maximum(np.hypot(*(np.roll(P, -1, axis=0) - P)[:, [0, 2]].T), 1e-6)                     # Weg zum nächsten Tor
+    steigung = (np.roll(P[:, 1], -1) - P[:, 1]) / d
+    k = (steigung - np.roll(steigung, 1)) / ((d + np.roll(d, 1)) / 2.0)
+    k = np.convolve(np.r_[k[-1:], k, k[:1]], np.ones(3) / 3, 'valid')
+    return {int(g['id']): float(x) for g, x in zip(haupt, k)}
+
+
+def kuppe_in_der_kurve(kruemmung: dict, radien: dict, tor: int) -> float:
+    """Stärkste Kuppe (1/m, ≤ 0) von der Bremslinie an Haupttor ``tor`` bis zum Kurvenausgang (Radius das 1,6-Fache des engsten)."""
+    if not kruemmung or not radien:
+        return 0.0
+    n, engster, tiefste = len(radien), math.inf, 0.0
+    for j in range(KUPPE_TORE + 1):
+        i = (tor + j) % n
+        r = radien.get(i, math.inf)
+        engster = min(engster, r)
+        if j > 1 and r > 1.6 * engster:
+            break
+        tiefste = min(tiefste, kruemmung.get(i, 0.0))
+    return tiefste
+
+
+def faktoren_berechnen(linien, radien: dict, neigungen: dict, kruemmung: Optional[dict] = None) -> dict:
+    """{Bremslinien-ID: Kurvenfaktor} nach Radius am Tor und Neigung am Scheitel für alle Haupt-Bremslinien; ``kruemmung``: Höhenkrümmung
+    je Tor (``hoehenkruemmung``), begrenzt den Zuschlag für Überhöhung auf Kuppen.
+
+    Vom 25. bis 27.12.2026 bekam die erste Bremslinie langer Bögen nur 0,9, weil die KI auf einem Oval am Kurveneingang abflog. Die Ursache war der zu kurze
+    Übergang der Querneigung (``neigungsrampe``); seit er stimmt, fährt sie dort mit vollem Faktor auf der Linie."""
+    from .ki_tempo import kurventempo
+    aus = {}
+    for l in linien:
+        tor = int(l['gate_id'])
+        if tor not in radien:
+            continue
+        r, neigung = radien[tor], neigung_am_scheitel(neigungen, radien, tor)
+        scheitel = scheitel_tor(radien, tor)
+        f = max(kurvenfaktor(r, neigung), faktor_mittelschnell(radien[scheitel], neigung, (kruemmung or {}).get(scheitel, 0.0)))
+        kuppe = kuppe_in_der_kurve(kruemmung, radien, tor) if neigung > 0.0 else 0.0
+        if kuppe < 0:
+            f = min(f, max(math.sqrt(KUPPE_MAX / -kuppe) / float(kurventempo(r)), kurvenfaktor(r, KURVENFAKTOR_BEZUG)))
+        aus[int(l['id'])] = round(f, 4)
+    return aus
+
+
+def neigungen_nach_ort(gates: dict, orte, weit_m: float = 8.0) -> dict:
+    """{Haupttor: Neigung} für Tore des Archivs aus ``orte`` = [(Position, Neigung)] in denselben Koordinaten (erhaltenes Original:
+    seine Tore haben andere Nummern als die des Generators)."""
+    if not orte:
+        return {}
+    P, w = np.asarray([p for p, _n in orte], float)[:, [0, 2]], [float(x) for _p, x in orte]
+    aus = {}
+    for i, g in gates.items():
+        if 'pit' in str(g['name']):
+            continue
+        d = np.hypot(P[:, 0] - g['position'][0], P[:, 1] - g['position'][2])
+        k = int(d.argmin())
+        if d[k] <= weit_m:
+            aus[int(i)] = w[k]
+    return aus
 
 
 def eigene_kurvenfaktoren(linien, bereiche, n_haupt) -> dict:
@@ -509,8 +628,8 @@ def ki_daten_anpassen(archiv, logik_json, vorlage='portimao', **optionen):
     kurvenfaktoren = {}
     if optionen.get('kurvenfaktor', 'radius' if modus == 'profil' else 'traeger') == 'radius':
         radien = tor_radien(gates)
-        kurvenfaktoren = {int(l['id']): round(kurvenfaktor(radien[int(l['gate_id'])]), 4)
-                          for l in linien if int(l['gate_id']) in radien}
+        neigungen = {int(x['gate_id']): float(x['neigung']) for x in (logik.get('ki_neigung') or [] if isinstance(logik, dict) else [])}
+        kurvenfaktoren = faktoren_berechnen(linien, radien, neigungen, hoehenkruemmung(gates))
     # eigene Faktoren je Kurve (kurven.einzeln, 30.11.2026) gehen vor, auch ohne Profil
     kurvenfaktoren.update(eigene_kurvenfaktoren(linien, (logik.get('kurven_ki_faktor') if isinstance(logik, dict) else None),
                                                 sum(1 for g in gates.values() if 'pit' not in g['name'])))

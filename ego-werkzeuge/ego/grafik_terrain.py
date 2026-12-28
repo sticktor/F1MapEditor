@@ -54,11 +54,13 @@ class TerrainRaster:
 
     Standard: floor(Ausdehnung / kachelgroesse), mindestens eine Zelle je Achse.
     Die tatsächlichen Zellbreiten ergeben sich aus Ausdehnung / Anzahl.
+    offen: Geometrie darf über die Grenzen ragen und fällt dann in die Randzellen.
     """
 
     minimum: Tuple[float, float]
     maximum: Tuple[float, float]
     anzahl: Tuple[int, int]
+    offen: bool = False
 
     @classmethod
     def aus_positionen(cls, positionen: Sequence[np.ndarray], kachelgroesse=100.0):
@@ -69,6 +71,43 @@ class TerrainRaster:
         n = np.maximum(1, np.floor((mx.astype(float) - mn) / kachelgroesse).astype(np.int64))
         return cls(tuple(float(v) for v in mn), tuple(float(v) for v in mx), tuple(int(v) for v in n))
 
+    @classmethod
+    def aus_terrain(cls, quelle, kennung: str, offen: bool = False) -> "TerrainRaster":
+        """Raster eines vorhandenen Geländes, zurückgerechnet aus seinen Dreiecken und ihren gespeicherten Zellen.
+
+        Wer ein Spielgelände umbaut, muss es übernehmen: Die Sichtbarkeitsliste (PVS) nennt jedes Geländestück nach seiner Zelle
+        (``Terrain$TerrainRender_x8_y40``). Mit anderer Zellgröße gelten die Sichtbarkeiten fremder Zellen, und das Gelände
+        verschwindet (Zandvoort, Zellen von 32 m, 25.12.2026). Für jede Achse begrenzt ``i <= u * anzahl < i + 1`` (u =
+        Schwerpunkt zwischen 0 und 1) die Zellzahl; ``max(Raster-x) + 1`` wäre bei leeren Randzellen zu klein.
+        """
+        idx = g._als_index(quelle)
+        t = g.Terrain.aus_bytes(idx[kennung].data())
+        ib = g.GfxPuffer.aus_ressource(idx[t.ib_kennung]).indizes()
+        pos = {v: _matrix(g.GfxPuffer.aus_ressource(idx[t.vb_kennungen[v]])) for v in {m[0] for m in t.material_puffer if m[0] >= 0}}
+        mitten, codes = [], []
+        for n, start, _dup, code in t.knoten_zuordnung:
+            for z in t.zeichnungen[start:start + n]:
+                tri = (ib[z.start_index:z.start_index + z.index_anzahl].astype(np.int64) + z.basis_vertex).reshape(-1, 3)
+                mitten.append((pos[t.material_puffer[z.material][0]][tri].sum(1) * np.float32(1.0 / 3.0))[:, (0, 2)])
+                codes.append(np.full(len(tri), code, np.int64))
+        if not mitten:
+            raise g.GrafikFormatFehler("Terrain ohne Dreiecke: %s" % kennung)
+        cc, codes = np.concatenate(mitten), np.concatenate(codes)
+        mn = np.min([p.min(0) for p in pos.values()], axis=0)[[0, 2]]
+        mx = np.max([p.max(0) for p in pos.values()], axis=0)[[0, 2]]
+        anzahl = []
+        for achse, zelle in enumerate((codes & 65535, codes >> 16)):
+            if mx[achse] <= mn[achse]:
+                anzahl.append(1)
+                continue
+            u = (cc[:, achse].astype(float) - float(mn[achse])) / float(mx[achse] - mn[achse])
+            ok = u > 0
+            mitte = int(round((np.max(zelle[ok] / u[ok]) + np.min((zelle[ok] + 1) / u[ok])) * 0.5))
+            v = (cc[:, achse] - mn[achse]) / (mx[achse] - mn[achse])
+            anzahl.append(min(range(max(1, mitte - 1), min(65536, mitte + 1) + 1), key=lambda k: int(np.sum(
+                np.clip(np.floor(v * np.float32(k)), 0, k - 1).astype(np.int64) != zelle))))
+        return cls(tuple(float(v) for v in mn), tuple(float(v) for v in mx), tuple(anzahl), offen)
+
     def zellen(self, pos: np.ndarray, tri: np.ndarray) -> np.ndarray:
         mn, mx = np.asarray(self.minimum, '<f4'), np.asarray(self.maximum, '<f4')
         anzahl = np.asarray(self.anzahl)
@@ -77,7 +116,7 @@ class TerrainRaster:
                 or anzahl.dtype.kind not in 'iu' or np.any(anzahl < 1) or np.any(anzahl > 65536)):
             raise ValueError("Ungültige Rastergrenzen oder Zellzahl (1..65536)")
         verwendet = pos[np.unique(tri)][:, (0, 2)]
-        if np.any(verwendet < mn) or np.any(verwendet > mx):
+        if not self.offen and (np.any(verwendet < mn) or np.any(verwendet > mx)):
             raise ValueError("Geometrie liegt außerhalb der Rastergrenzen")
         # Die Reihenfolge dieser float32-Operationen reproduziert Grenzfälle der Originale.
         cc = (pos[tri].sum(1) * np.float32(1.0 / 3.0))[:, (0, 2)]
@@ -104,8 +143,8 @@ def _matrix(puffer):
     return np.frombuffer(puffer.daten, dt).reshape(puffer.anzahl, -1)
 
 
-def terrain_lesen(quelle, kennung: str) -> List[TerrainNetz]:
-    """Liest Dreiecke je Material inklusive aller Attribute, ohne Knoten/Zeichnungen.
+def terrain_lesen(quelle, kennung: str, nur=None) -> List[TerrainNetz]:
+    """Liest Dreiecke je Material inklusive aller Attribute, ohne Knoten/Zeichnungen. ``nur``: nur diese Materialindizes.
 
     Damit kann der Erzeuger dieselbe Geometrie neu kompilieren. Materialslots mit
     derselben Kennung bleiben durch numerische Materialindizes unterscheidbar.
@@ -116,7 +155,7 @@ def terrain_lesen(quelle, kennung: str) -> List[TerrainNetz]:
     cache = {}
     out = []
     for m, gruppe in enumerate(t.material_puffer):
-        zeichnungen = [z for z in t.zeichnungen if z.material == m]
+        zeichnungen = [z for z in t.zeichnungen if z.material == m] if nur is None or m in nur else []
         if not zeichnungen:
             continue
         vbs = [v for v in gruppe if v >= 0]

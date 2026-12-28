@@ -15,7 +15,7 @@ import zipfile
 from PySide6.QtCore import QElapsedTimer, QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QGridLayout, QScrollArea, QSizePolicy, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QScrollArea, QSizePolicy, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget,
     QSplitter, QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -27,7 +27,7 @@ from .adapter import (BUILD_PVS, TRACK_CODES, BuildJob, ProcessJob, build_comman
 from .i18n import N_, meldung, tr, trn
 from .paths import writable_path
 from . import traeger
-from .traeger_ui import BaseChoice
+from .traeger_ui import KEEP_LABEL, KEEP_TIP, BaseChoice
 from .aussehen_ui import flag_path, look_summary, look_values, template_key
 from .ux import PRIMARY_BUTTON_STYLE, help_key, zahl
 
@@ -309,9 +309,25 @@ class BuildDialog(QDialog):
         if base_key != traeger.FILE_KEY and traeger.key_for_carrier(start) != base_key:
             start = str(traeger.carrier_for_key(base_key, app_settings(), root) or start)
         self.carrier = QLineEdit(start)
-        self.base = BaseChoice(root, base_key, with_file=True)
+        import_code = (self.project.raw.get("editor_import") or {}).get("code")
+        self.base = BaseChoice(root, base_key, with_file=True,          # Monaco nur für den eigenen Import (traeger.self_only)
+                               own_track=traeger.original_state(self.project.raw, traeger.game_key(import_code or ""))[0])
         self.base.changed.connect(self._base_changed)
         form.addRow(tr("Base package"), self.base)
+        # Import und Grundpaket sind dieselbe Spielstrecke: Der Bau behält das Original (docs/original_1zu1.md)
+        self.keep_box = QWidget()
+        keep = QVBoxLayout(self.keep_box)
+        keep.setContentsMargins(0, 0, 0, 0)
+        keep.setSpacing(2)
+        self.keep_original = QCheckBox(tr(KEEP_LABEL))
+        self.keep_original.setChecked(settings.get("original") is not False)
+        self.keep_original.setToolTip(tr(KEEP_TIP))
+        self.keep_original.toggled.connect(self._update_keep)
+        self.keep_info = QLabel()
+        self.keep_info.setWordWrap(True)
+        keep.addWidget(self.keep_original)
+        keep.addWidget(self.keep_info)
+        form.addRow("", self.keep_box)
         # Ordner und Träger ändert man selten: eingeklappt mit Einzeiler, klappen bei einem Fehler von selbst auf
         self.paths_box = QWidget()
         paths_form = QFormLayout(self.paths_box)
@@ -340,7 +356,6 @@ class BuildDialog(QDialog):
         options_grid.setColumnStretch(1, 1)
         options_grid.setColumnStretch(3, 1)
         fields_layout.addLayout(options_grid)
-        from PySide6.QtWidgets import QCheckBox
         self.ki_profil = QCheckBox(tr("Adapt AI driving data to the track"))
         self.ki_profil.setChecked(bool(settings.get("ki_profil", True)))
         self.ki_profil.setToolTip(tr("Braking points of the driving assist and AI pace.") + " " + tr("Generates the AI time/speed curve (VPTimes) from the track's own profile instead "
@@ -655,6 +670,7 @@ class BuildDialog(QDialog):
         self.set_state("ready")
         self.validate()
         self._update_code_info()
+        self._update_keep()
         self.refresh_game_status()
 
     # ------------------------------------------------------------------ Größe
@@ -826,6 +842,9 @@ class BuildDialog(QDialog):
             problems[self.carrier] = tr("Please enter a value.")
         elif not Path(carrier).expanduser().is_file():
             problems[self.carrier] = tr("Base package missing: {carrier}", carrier=carrier)
+        self._self_only_problem = self.self_only_problem()
+        if self._self_only_problem:
+            problems[self.base] = self._self_only_problem
         self.carrier_banner.setVisible(self.carrier in problems)
         for field in (self.name, self.output, self.packages, self.carrier):
             field.setStyleSheet("border: 1px solid #F07878;" if field in problems else "")
@@ -932,11 +951,74 @@ class BuildDialog(QDialog):
         try:
             self._update_look_summary()
             self._update_profile_hint()
+            self._update_keep()
         except RuntimeError:                               # Dialog schon gelöscht
             pass
 
+    # ------------------------------------------------------------------ Original behalten
+    def _original_status(self):
+        """Vergleich mit dem Original aus der Vorschau des Hauptfensters; None, solange sie rechnet oder für ein anderes Grundpaket
+        gilt."""
+        preview = getattr(self.main, "preview", None) or {}
+        aktuell = getattr(self.main, "preview_revision", None) == getattr(self.main.document, "revision", None)
+        gilt = traeger.game_track(self.base.key()) == (getattr(self.main, "kept_original", lambda: None)() or "")
+        return preview.get("original") if aktuell and gilt else None
+
+    def keeps_original(self):
+        """Behält der nächste Bau das Original? (Auswahl des Dialogs; ``None``, wenn die Frage sich nicht stellt.)"""
+        track, _reason = traeger.original_state(self.project.raw, self.base.key())
+        return self.keep_original.isChecked() if track else None
+
+    def _update_keep(self, *_):
+        if not hasattr(self, "keep_box") or not hasattr(self, "pvs"):
+            return
+        track, reason = traeger.original_state(self.project.raw, self.base.key())
+        self.keep_box.setVisible(bool(track or reason))
+        self.keep_original.setVisible(track is not None)
+        nur_selbst = traeger.self_only(self.base.key())
+        self.keep_original.setEnabled(not nur_selbst)
+        if nur_selbst and not self.keep_original.isChecked():
+            self.keep_original.setChecked(True)                         # ruft diese Stelle noch einmal auf
+            return
+        kept = False
+        if track is None:
+            text = reason
+        elif not self.keep_original.isChecked():
+            text = tr("The whole track is rebuilt from the project. Buildings, trees and terrain are placed again from the game.")
+        else:
+            status = self._original_status()
+            kept = not status or bool(status.get("behalten"))
+            text = traeger.original_summary(status)
+        self.keep_info.setText(text)
+        self.base.set_kept(kept)
+        for field in (self.pvs, self.pvs_corridor, self.ki_profil, self.grid_size):     # gilt nur für den vollständigen Neubau
+            field.setEnabled(not kept)
+        if not kept:
+            self.pvs_corridor.setEnabled(self.pvs.currentData() == "strecke")
+        if nur_selbst or getattr(self, "_self_only_problem", ""):
+            self.validate()
+
+    def self_only_problem(self):
+        """Grundpaket nur für die Strecke selbst (Monaco): Grund, aus dem der Bau dort nicht geht, sonst leer."""
+        track = traeger.self_only(self.base.key())
+        if not track:
+            return ""
+        status = self._original_status()
+        reason = "" if not status or status.get("behalten") else meldung(status.get("grund", ""))
+        if traeger.original_state(self.project.raw, self.base.key())[0] and not reason:
+            return ""
+        return tr("The base package {track} only works while the original track is kept. {reason} Undo that or choose another base "
+                  "package.", track=traeger.track_name(track), reason=reason).replace("  ", " ")
+
+    def _swofty_path(self):
+        """``swofty.exe`` für die Renndaten des Originals (Spieldatenbank), ohne nachzufragen."""
+        from .ansicht import settings as app_settings
+        settings = self.project.manifest.get("bauen", {})
+        return swofty_programm(app_settings().value("swofty/programm") or None) or swofty_programm(settings.get("swofty_programm"))
+
     def _update_look_summary(self):
-        self.look_summary.setText(html.escape(look_summary(self.project)) + ' &nbsp;<a href="aussehen" '
+        base = self.base.key() if hasattr(self, "base") else None
+        self.look_summary.setText(html.escape(look_summary(self.project, base)) + ' &nbsp;<a href="aussehen" '
                                   'style="color: #63BFCF;">' + html.escape(tr("change …")) + "</a>")
 
     def options(self):
@@ -945,6 +1027,7 @@ class BuildDialog(QDialog):
                 "traeger_teilen": self.shared_carrier.isChecked() and not self._game_base(),
                 "flagge": str(flag_path(self.project, look["flagge"]) or ""),
                 "streckencode": self.code.currentData(),
+                "original": self.keeps_original(),
                 "renndaten": self.race_data.isChecked(), "raster": self.grid_size.currentData(),
                 "streckenname": look["streckenname"], "zuschauer": look["zuschauer"],
                 "zuschauer_farben": look["zuschauer_farben"], "werbung": look["werbung"],
@@ -952,7 +1035,7 @@ class BuildDialog(QDialog):
                 "weltkarten": bool(look["weltkarten"]), "biom": look["biom"], "farbton": look["farbton"],
                 "asphalt_vorlage": template_key(self.project, "asphalt", look["asphalt_vorlage"]),
                 "asphalt_farbton": "vorlage" if look["asphalt_farbton"] == "vorlage" else "neutral",
-                "skid_vorlage": template_key(self.project, "skid", look["skid_vorlage"])}
+                "skid_vorlage": template_key(self.project, "skid", look["skid_vorlage"], self.base.key())}
 
     def _grid_changed(self, *_):
         """Raster sofort im Projekt merken (UX A11, 2.12.2026): Startplätze, Boxen, Vorschau und SA-01 rechnen mit
@@ -1104,7 +1187,7 @@ class BuildDialog(QDialog):
                 return
             self.command = build_command(root, self.project.folder, output, packages, self.name.text(), carrier=carrier,
                                          ki_profil=self.ki_profil.isChecked(), options=self.options(),
-                                         umgebung=self.umgebung_datei())
+                                         umgebung=self.umgebung_datei(), swofty=self._swofty_path())
             self.busy(True)
             self.result = None
             self.record = None
@@ -1125,7 +1208,14 @@ class BuildDialog(QDialog):
             self.progress.setValue(0)
             shift = self.project.manifest.get("versatz", [0, 0, 0])
             eingabe = generator_raw(self.project.raw, self.project.manifest)       # wie der Bau (Raster, UX A11)
-            self.check_key = check_key(eingabe, self.project.folder, shift)
+            kept = traeger.kept_original(self.project.raw, self.project.manifest)
+            status = self._original_status() if kept else None
+            if status and status.get("behalten") and status.get("unveraendert"):
+                self.phase.setText(tr("Nothing to check: the original track is unchanged"))
+                self.log.appendPlainText(tr("Pre-check skipped: the original track is unchanged."))
+                self.launch()
+                return
+            self.check_key = check_key(eingabe, self.project.folder, shift, kept)
             cached = getattr(self.main, "check_cache", {}).get(self.check_key)
             if cached is not None:
                 self.phase.setText(tr("Pre-check: using the result of the last check of this state"))
@@ -1136,7 +1226,8 @@ class BuildDialog(QDialog):
             self.job = ProcessJob(self)
             self.job.done.connect(self.checked)
             self.job.start(worker_command(), {"task": "analyse", "raw": eingabe,
-                                              "basis": str(self.project.folder), "toolkit": str(root), "shift": shift})
+                                              "basis": str(self.project.folder), "toolkit": str(root), "shift": shift,
+                                              "original": kept})
         except (ValueError, OSError) as error:
             self.phase.setText(meldung(error))
             self.set_state("error")
@@ -1173,6 +1264,8 @@ class BuildDialog(QDialog):
         self._update_paths_summary()
         self._update_shared_carrier()
         self._update_profile_hint()
+        self._update_look_summary()                        # Bahrain, Suzuka …: eigene Reifenspuren bleiben
+        self._update_keep()
 
     def _carrier_edited(self, text):
         """Träger von Hand gewählt: Auswahl folgt (unbekannter Pfad → „Andere Träger-Datei“)."""
@@ -1186,6 +1279,8 @@ class BuildDialog(QDialog):
             self.validate()
             self._update_shared_carrier()
             self._update_profile_hint()
+            self._update_look_summary()
+            self._update_keep()
 
     def _extract_base(self):
         """Träger der gewählten Spielstrecke aus dem eigenen Spiel bauen (``paket_tool.py spieltraeger``), dann bauen."""
@@ -1205,7 +1300,7 @@ class BuildDialog(QDialog):
         self.set_state("preparing")
         self._puls(True)                                # UX B17: (0, 0) zeichnete das Stylesheet als vollen Balken
         self.phase.setText(tr("Extracting the base package {track} from your game folder (read only, about a minute) …",
-                              track=traeger.GAME_CARRIERS.get(track, track)))
+                              track=traeger.track_name(track)))
         self._update_buttons()
         self.job = ProcessJob(self)
         self.job.done.connect(self._extracted)

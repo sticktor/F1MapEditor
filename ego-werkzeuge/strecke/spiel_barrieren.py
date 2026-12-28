@@ -142,12 +142,13 @@ def einsetzen(archiv, zustand, barrieren, spielordner=None, protokoll=None) -> d
     r, im_traeger = umgebung._layer(archiv, umgebung.LAYER_KULISSE, zustand.code)
     p = pkg.lesen(r.fragments[0].read())
     vorlage = umgebung._vorlage(p, im_traeger)
+    bekannt = pkg.register(p)
     farbbindungen = _farbbindungen(archiv, modelle)
     for nr, b in enumerate(barrieren, 1):
         m = platzierung.matrix(b["matrix"])
         name = "%s$%s%05d" % (im_traeger, PRAEFIX, nr)
         uid = uuid.uuid5(uuid.NAMESPACE_URL, "ego-strecke:barriere:" + name).bytes
-        inst = pkg.instanz_hinzufuegen(p, vorlage, [float(v) for v in m[12:15]], name, uid)
+        inst = pkg.instanz_hinzufuegen(p, vorlage, [float(v) for v in m[12:15]], name, uid, register=bekannt)
         umgebung._text_setzen(p, inst.block, ("overrides", "Model", "model"), b["modell"] + ".idf?context=render")
         palette = farbbindungen.get(b["modell"])
         bindung = palette[((b["nr"] - 1) // 3) % len(palette)] if palette else b["modell"] + ".emb?context=default"

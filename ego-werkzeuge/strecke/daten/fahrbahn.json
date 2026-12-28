@@ -444,7 +444,14 @@
     "quelle": "eaid://environment_package/core_assets/shared_textures/terrain/textures/skidmarks/core_track_skidmark_a_00_bm.tif",
     "vorschau": "silverstone.png"
    }
-  }
+  },
+  "ohne_tausch": [
+   "bahrain",
+   "imola",
+   "madrid",
+   "melbourne",
+   "suzuka"
+  ]
  },
  "fehler": {
   "austria_reverse": "no track material",

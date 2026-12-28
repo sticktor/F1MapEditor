@@ -64,7 +64,11 @@ BOX_TRENNUNG_M = 4.0
 BOX_ABSTAND_GRENZEN = (6.0, 40.0)
 #: Seitenbereiche: Abtastung (m) längs und quer, größte Suchweite neben dem Fahrbahnrand
 SEITE_SCHRITT_M, SEITE_QUER_M, SEITE_WEITE_M = 5.0, 0.5, 70.0
-SEITE_MIN_ABSCHNITT_M = 40.0
+#: Ein Wechsel des Seitenraums lohnt sich, wenn der Abstand sonst auf dieser Länge um den Faktor 2 danebenläge
+SEITE_WECHSEL_M = 20.0
+#: Barrierenabstände, zwischen denen die Aufteilung wählt (der Wert eines Abschnitts ist danach sein Median)
+SEITE_STUFEN_M = (2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 18.0, 22.0, 27.0, 33.0, 40.0, 48.0, 58.0, 70.0)
+SEITE_MIN_BARRIERE_M, SEITE_SCHMAL_M = 2.0, 6.0
 #: Randsteine bekommen eigene, feinere Abschnitte (5.12.2026, Suzuka: kurze Randsteine nur in den Kurven gingen in
 #: den 40-m-Abschnitten unter)
 RANDSTEIN_MIN_ABSCHNITT_M = 10.0
@@ -426,6 +430,13 @@ def _profil_seite(physik, mitte, rechts_n, y, w) -> dict:
     for d in weg[weg < grenze]:
         q = rand + rechts_n * d
         codes.append(physik.boden(q[0], q[1], y))
+    return profil_werte(codes, None if wand is None else grenze, wand_code)
+
+
+def profil_werte(codes, wand_m=None, wand_code=None) -> dict:
+    """Auswertung eines Querschnitts: ``codes`` = Oberflächencodes ab dem Fahrbahnrand alle ``SEITE_QUER_M`` nach außen
+    (None = kein Boden), ``wand_m``/``wand_code`` = Abstand und Code der ersten Mauer (None = keine).
+    Auch für den Import aus Assetto Corsa (``strecke/ac_import.py``)."""
     i = 0
     while i < len(codes) and i < 3 and codes[i] not in KERB_CODES:   # Randstein beginnt höchstens 1 m neben dem Rand
         i += 1
@@ -443,7 +454,8 @@ def _profil_seite(physik, mitte, rechts_n, y, w) -> dict:
     n = max(1, sum(zaehl.values()))
     auslauf = ("kies" if zaehl["kies"] / n >= 0.3 else "asphalt" if zaehl["asphalt"] / n >= 0.4 else "gras")
     # ohne Mauer: wo der Boden endet (Gelände außerhalb der Fahrphysik), sonst die größte Suchweite
-    if wand is None:
+    grenze = wand_m
+    if wand_m is None:
         leer = [j for j, c in enumerate(codes) if c is None and j * SEITE_QUER_M > 2.0]
         grenze = leer[0] * SEITE_QUER_M if leer else SEITE_WEITE_M
     return {"randstein": kerb * SEITE_QUER_M, "gruen": gruen * SEITE_QUER_M, "auslauf": auslauf,
@@ -499,17 +511,61 @@ def _glaetten(werte, fenster):
     return np.median(werte[idx], axis=1)
 
 
-def _modus(werte, fenster):
-    n = len(werte)
-    h = fenster // 2
-    return [Counter(werte[(i + k) % n] for k in range(-h, h + 1)).most_common(1)[0][0] for i in range(n)]
+def _beste_laeufe(kosten: np.ndarray, wechsel: float) -> np.ndarray:
+    """Zustand je Station der geschlossenen Runde mit der kleinsten Summe aus Abweichung (``kosten``: Station × Zustand) und
+    ``wechsel`` je Zustandswechsel. Drei Runden hintereinander; die mittlere hängt nicht mehr vom Anfang ab."""
+    n, m = kosten.shape
+    k = np.concatenate([kosten] * 3)
+    summe, alle = k[0].copy(), np.arange(m)
+    woher = np.zeros((3 * n, m), np.int32)
+    for i in range(1, 3 * n):
+        j = int(np.argmin(summe))
+        neu = summe[j] + wechsel
+        woher[i] = np.where(summe <= neu, alle, j)
+        summe = np.minimum(summe, neu) + k[i]
+    aus = np.zeros(3 * n, int)
+    aus[-1] = int(np.argmin(summe))
+    for i in range(3 * n - 1, 0, -1):
+        aus[i - 1] = woher[i][aus[i]]
+    return aus[n:2 * n]
+
+
+def _seite_laeufe(werte: List[dict], schritt_m: float) -> List[Tuple[int, int, tuple]]:
+    """Läufe [von, bis) einer Seite mit (Grünstreifen, Auslauf, Barrierenabstand, Barrierenart).
+
+    Gesucht ist die Aufteilung der ganzen Runde, die Abstand, Boden und Barrierenart zusammen am besten trifft; jeder Wechsel
+    kostet so viel wie ``SEITE_WECHSEL_M`` mit doppeltem oder halbem Abstand. Bis 24.12.2026 übernahm jeder Lauf unter 40 m den
+    Wert davor: Neben einem Kiesbett ändert sich der Abstand alle paar Meter, das ganze Bett verschwand (Imola 23 % → 10 %)."""
+    b = np.clip(np.array([w["barriere"] for w in werte], float), 1.0, SEITE_WEITE_M)
+    stufen = np.array(SEITE_STUFEN_M)
+    boeden = sorted({w["auslauf"] for w in werte})
+    arten = sorted({w["barriere_art"] for w in werte})
+    kb = np.minimum(np.abs(np.log2(np.maximum(b, SEITE_MIN_BARRIERE_M)[:, None] / stufen[None, :])), 3.0)
+    breit = np.where(b > SEITE_SCHMAL_M, 1.0, 0.4)           # auf einem schmalen Streifen fällt der Boden kaum auf
+    ka = np.array([[0.0 if w["auslauf"] == a else 1.0 for a in boeden] for w in werte]) * breit[:, None]
+    kk = np.array([[0.0 if w["barriere_art"] == a else 0.5 for a in arten] for w in werte])
+    kosten = (kb[:, :, None, None] + ka[:, None, :, None] + kk[:, None, None, :]).reshape(len(werte), -1)
+    z = _beste_laeufe(kosten, SEITE_WECHSEL_M / schritt_m)
+    grenzen = np.r_[0, np.flatnonzero(np.diff(z)) + 1, len(z)]
+    laeufe = []
+    for a, e in zip(grenzen[:-1], grenzen[1:]):
+        _stufe, boden, art = np.unravel_index(z[a], (len(stufen), len(boeden), len(arten)))
+        m = float(np.median(b[a:e]))
+        m = round(2 * m) / 2 if m < 10 else float(round(m))
+        gruen = min(float(round(np.median([w["gruen"] for w in werte[a:e]]))), 10.0)
+        s = (gruen if boeden[boden] != "gras" else None, boeden[boden], max(m, SEITE_MIN_BARRIERE_M), arten[art])
+        if laeufe and laeufe[-1][2] == s:
+            laeufe[-1] = (laeufe[-1][0], int(e), s)
+        else:
+            laeufe.append((int(a), int(e), s))
+    return laeufe
 
 
 def seitenraum(archiv, st, laenge_m: float, halbbreite) -> Tuple[List[dict], dict]:
     """``seitenraum.abschnitte`` (beide Seiten) aus der Fahrphysik der Spielstrecke.
 
-    Rückgabe: (Abschnitte, Info). Abschnitte unter ``SEITE_MIN_ABSCHNITT_M`` gehen im Vorgänger auf; Werte gerundet
-    (Randstein 0,5 m, Grünstreifen 1 m, Barriere 2 m), damit die Liste im Editor überschaubar bleibt."""
+    Rückgabe: (Abschnitte, Info). Abschnitte nach ``_seite_laeufe``; Werte gerundet (Randstein 0,5 m, Grünstreifen 1 m,
+    Barriere 0,5 m, ab 10 m 1 m)."""
     physik = _physik_laden(archiv)
     if physik is None:
         return [], {"hinweis": "Game track without driving physics (TRN~): side areas automatic."}
@@ -525,34 +581,20 @@ def seitenraum(archiv, st, laenge_m: float, halbbreite) -> Tuple[List[dict], dic
         wl, wr = halbbreite(float(f))
         proben["rechts"].append(_profil_seite(physik, mitte, rn, c[1], wr))
         proben["links"].append(_profil_seite(physik, mitte, -rn, c[1], wl))
+    return abschnitte_aus_proben(proben, laenge_m)
+
+
+def abschnitte_aus_proben(proben, laenge_m: float) -> Tuple[List[dict], dict]:
+    """Abschnitte des Seitenraums aus gleichmäßig verteilten Querschnitten: ``proben`` = {"links"/"rechts":
+    [``profil_werte`` je Station]}; Rückgabe wie ``seitenraum``."""
+    n = len(proben["links"])
     L = float(laenge_m)
     schritt_m = L / n
-    min_n = max(1, int(round(SEITE_MIN_ABSCHNITT_M / schritt_m)))
     abschnitte = []
     for seite, werte in proben.items():
         k = np.round(2 * _glaetten([w["randstein"] for w in werte], 3)) / 2
         k = np.where(k < 0.5, 0.0, np.minimum(k, 3.0))
-        g = np.minimum(np.round(_glaetten([w["gruen"] for w in werte], 5)), 10.0)
-        b = np.clip(2 * np.round(_glaetten([w["barriere"] for w in werte], 7) / 2), 2.0, SEITE_WEITE_M)
-        a = _modus([w["auslauf"] for w in werte], 7)
-        art = _modus([w["barriere_art"] for w in werte], 7)
-        schluessel = [(float(g[i]) if a[i] != "gras" else None, a[i], float(b[i]), art[i]) for i in range(n)]
-        # Läufe gleicher Werte; zu kurze Läufe übernehmen den Wert des Vorgängers
-        laeufe = []
-        for i, s in enumerate(schluessel):
-            if laeufe and laeufe[-1][1] == s:
-                laeufe[-1][2] = i + 1
-            else:
-                laeufe.append([i, s, i + 1])
-        zusammen = []
-        for lauf in laeufe:
-            if zusammen and (lauf[2] - lauf[0] < min_n):
-                zusammen[-1][2] = lauf[2]
-            elif zusammen and zusammen[-1][1] == lauf[1]:
-                zusammen[-1][2] = lauf[2]
-            else:
-                zusammen.append(list(lauf))
-        for a0, s, a1 in zusammen:
+        for a0, a1, s in _seite_laeufe(werte, schritt_m):
             gruen, auslauf, barriere, barriere_art = s
             ab = {"von_s": round(a0 * schritt_m, 1), "bis_s": round(min(a1 * schritt_m, L), 1), "seite": seite,
                   "auslauf": auslauf, "barriere_abstand": barriere}

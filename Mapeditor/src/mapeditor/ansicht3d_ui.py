@@ -74,18 +74,18 @@ def _hat(mods, modifier) -> bool:
     """Umschalttaste gedrückt? ``mods`` als Zahl (aus QML) oder als Qt-Flag."""
     return bool(_wert(mods) & _wert(modifier))
 TEMPO = (0.25, 0.5, 1.0, 2.0, 4.0)
-EBENEN = (("umgebung", N_("Environment objects")), ("baeume", N_("Trees and plants")),
+EBENEN = (("original", N_("Original track")), ("umgebung", N_("Environment objects")), ("baeume", N_("Trees and plants")),
           ("ideallinie", N_("Racing line (speed)")), ("drs", N_("DRS zones")), ("bremstafeln", N_("Braking boards")),
           ("startplaetze", N_("Grid slots")), ("sektoren", N_("Sector lines")), ("bereich", N_("Track area")),
           ("barrieren", N_("Barrier models")),
           ("berge", N_("Mountains")), ("aussen", N_("Outer terrain (game look)")),
           ("welt", N_("Pit buildings and boards (game look)")))
 #: Plätze für echte Modelle in der Szene (Spielmodelle je Modelltyp, eigene Modelle je Objekt)
-SPIEL_PLAETZE, EIGENE_PLAETZE = 128, 40
+SPIEL_PLAETZE, EIGENE_PLAETZE = 128, 96
 #: Höchstens so viele Spielmodell-Typen laden (je Typ ein bis mehrere Teile = Plätze)
 SPIEL_TYPEN = 60
 #: Spielgrafik (docs/3d_spielassets.md): Netze der Trägerwelt (je Albedo-Textur eines) und des Außengeländes
-WELT_PLAETZE, AUSSEN_PLAETZE = 128, 2
+WELT_PLAETZE, AUSSEN_PLAETZE = 128, 16          # Außengelände: Portimão 2 Materialien, Spielstrecken bis 14
 #: Entfernungstafeln der Einblendungen: je Meterzahl ein Netz mit eigener Textur
 TAFEL_PLAETZE = 8
 #: Aussehen der Klassen ohne Spielgrafik: (selbst erzeugte Textur oder None, Farbe, Rauheit)
@@ -159,6 +159,9 @@ def szene_qml(texturen: dict) -> str:
         teile.append(textur("wt_%d" % i))
         teile.append('    Model { objectName: "w_%d"; visible: false; pickable: true; materials: %s }'
                      % (i, mat_wahl("wt_%d" % i, "#b8b8b8", 0.8)))
+    for art, farbe in ansicht3d.ORIGINAL_FARBEN.items():       # Original der Spielstrecke, solange der Bau es behält
+        teile.append('    Model { objectName: "og_%s"; visible: false; pickable: true; materials: PrincipledMaterial { baseColor: "%s"; '
+                     'roughness: 0.95; specularAmount: 0.2; cullMode: Material.NoCulling } }' % (art, farbe))
     teile.append(textur("bt", _url(texturen["gras"])))
     for i in range(TAFEL_PLAETZE):                     # Entfernungstafeln: Vorderseite mit der Meterzahl
         teile.append('    Texture { id: tft_%d; objectName: "tft_%d"; generateMipmaps: true; mipFilter: Texture.Linear }'
@@ -338,6 +341,9 @@ class Ansicht3D(QMainWindow):
         self.assets = None               # Ergebnis von ``spielassets_3d`` (docs/3d_spielassets.md)
         self.assets_anfrage = None       # Signatur der Anfrage, zu der ``assets`` gehört
         self.assets_job = None
+        self.original = None             # Original der Spielstrecke: Vierecke der geänderten Abschnitte, Bodenhöhe
+        self.original_signatur = None    # Strecke und Netz, zu denen es gehört (oder gerade geladen wird)
+        self.original_job = None
         self._assets_neu = False         # während eines Laufs geänderte Eingaben: danach erneut anfragen
         self._lochrand = (None, None)
         self._boden_schluessel = None
@@ -537,6 +543,7 @@ class Ansicht3D(QMainWindow):
         if sz is None:
             return
         env = self.haupt.document.env
+        self._original_anfordern()
         self._spielgrafik_anwenden()
         if self.spielgrafik and self.assets_anfrage != self._assets_signatur():
             self._assets_anfordern()          # neues Netz: Oberflächen und Welt passend dazu
@@ -614,7 +621,7 @@ class Ansicht3D(QMainWindow):
             u = self._obj("u_%d" % platz)
             if u is None:
                 break
-            y = float(self.boden_hoehe(o["x"], o["z"])) + float(o.get("hoehe_m", 0.0))
+            y = umgebung.objekt_hoehe(o, self.boden_hoehe)
             k = float(o.get("skala", 1.0))
             u.setProperty("source", QUrl.fromLocalFile(str(pfad)))
             u.setProperty("position", QVector3D(o["x"], y, o["z"]))
@@ -941,6 +948,9 @@ class Ansicht3D(QMainWindow):
             anz.zeigen(tr("Preparing the game look …"),
                        tr("Textures, outer terrain and pit buildings from the base package (the first time about "
                           "15 seconds)."))
+        elif self.original_job is not None:
+            anz.zeigen(tr("Loading the original track …"), tr("Terrain, buildings, barriers and trees from the game (the first time about "
+                                                             "10 seconds)."))
         elif self.modell_job is not None or self._echte_warten:
             anz.zeigen(tr("Loading real models …"), self.status.text())
         else:
@@ -968,12 +978,70 @@ class Ansicht3D(QMainWindow):
             m.setProperty("baseColor", QColor(farbe) if isinstance(farbe, str) else
                           QColor.fromRgbF(*[min(max(float(c), 0.0), 1.0) for c in farbe[:3]]))
 
+    # ------------------------------------------------------------------ Original der Spielstrecke (docs/original_1zu1.md)
+    def _original_anfordern(self):
+        """Behält der Bau das Original, kommt es als Netz in die Ansicht (Arbeitsprozess, 3–10 s); die eigene Strecke zeigt sie dann
+        nur in den geänderten Abschnitten."""
+        haupt = self.haupt
+        code = haupt.kept_original() if hasattr(haupt, "kept_original") else None
+        if code is None or self.szene is None:
+            self.original, self.original_signatur = None, None
+            return
+        signatur = json.dumps([code, str(self.szene_stand)])
+        if signatur == self.original_signatur or self.original_job is not None:
+            return
+        from .adapter import ProcessJob, generator_raw, original_view_folder, toolkit_path, worker_command
+        project = haupt.document.project
+        try:
+            root = toolkit_path(project.manifest.get("werkzeugkasten"))
+        except ValueError:
+            return
+        self.original_signatur = signatur
+        self.original_job = ProcessJob(self)
+        self.original_job.done.connect(lambda ende, text, s=signatur: self._original_fertig(s, ende, text))
+        self.original_job.start(worker_command(), {"task": "original_3d", "code": code, "toolkit": str(root), "ordner": str(original_view_folder()),
+                                                   "raw": generator_raw(project.raw, project.manifest)})
+        self._ladeanzeige_aktualisieren()
+
+    def _original_fertig(self, signatur, ende, text):
+        job, self.original_job = self.original_job, None
+        if job:
+            job.deleteLater()
+        if self.original_signatur is None:                    # inzwischen ein anderes Projekt
+            return
+        try:
+            from .adapter import antwort_lesen
+            erg = antwort_lesen(text)
+            if ende or "error" in erg:
+                raise ValueError(erg.get("error", text))
+            netze, hoehe = ansicht3d.original_netze(erg["netz"], erg["versatz"])
+            for art in ansicht3d.ORIGINAL_FARBEN:
+                self._geo("og_" + art, netze.get(art))
+            self.original = {"vierecke": erg["vierecke"], "hoehe": hoehe, "arten": set(netze)}
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            self.original = None
+            self.status.setText(tr("The original track can't be shown in 3D: {error}", error=str(error)[:200]))
+        self._env_schluessel = None                           # Objekte auf die Höhe des Originals stellen
+        self._spielgrafik_anwenden()
+        self._original_anfordern()                            # Strecke inzwischen neu gerechnet
+        self.aktualisieren()
+
+    def _original_aktiv(self):
+        """Angaben zum gezeigten Original oder None."""
+        return self.original if self.ebenen.get("original", True) else None
+
     def _spielgrafik_anwenden(self):
         """Strecke, Boden, Außengelände und Trägerwelt mit oder ohne Spielgrafik setzen."""
         sz = self.szene
         if sz is None:
             return
         a = self._aktive_assets()
+        orig = self._original_aktiv()
+        for art in ansicht3d.ORIGINAL_FARBEN:
+            m = self._obj("og_" + art)
+            if m is not None:
+                m.setProperty("visible", bool(orig) and art in orig["arten"])
+        nur = (lambda netz: ansicht3d.im_abschnitt(netz, orig["vierecke"])) if orig else (lambda netz: netz)
         ober = (a or {}).get("oberflaechen") or {}
         standard = sz.klassen_netze()
         for k in ansicht3d.KLASSEN:
@@ -986,14 +1054,14 @@ class Ansicht3D(QMainWindow):
                 except (OSError, KeyError, ValueError):
                     netz = None
             if netz is not None:
-                self._geo("k_" + k, netz)
+                self._geo("k_" + k, nur(netz))
                 if e.get("png"):
                     self._textur("kt_" + k, e["png"], e.get("uv_faktor") or (1, 1), e.get("tint") or (1, 1, 1),
                                  spiel=True)
                 else:
                     self._textur("kt_" + k, None, farbe=farbe)
             else:
-                self._geo("k_" + k, standard.get(k))
+                self._geo("k_" + k, nur(standard.get(k)))
                 self._textur("kt_" + k, self.texturen[tex] if tex else None, farbe=farbe)
         aussen = ((a or {}).get("aussen") or {}).get("netze") or []
         for i in range(AUSSEN_PLAETZE):
@@ -1018,9 +1086,12 @@ class Ansicht3D(QMainWindow):
                 except (OSError, KeyError, ValueError):
                     e = None
             if m is not None:
-                m.setProperty("visible", bool(e) and self.ebenen["welt"])
+                m.setProperty("visible", bool(e) and self.ebenen["welt"] and not orig)
         self._boden_setzen()
         self._tafeln_sichtbar()
+        kaesten = self._obj("e_barrieren")
+        if kaesten is not None:
+            kaesten.setProperty("visible", self.ebenen["barrieren"] and not orig)
 
     def _tafeln_setzen(self, tafeln):
         """Entfernungstafeln je Meterzahl in die Plätze ``tf_*`` (Textur mit der Zahl)."""
@@ -1036,7 +1107,7 @@ class Ansicht3D(QMainWindow):
     def _tafeln_sichtbar(self):
         """Ersatztafeln nur ohne die echten Tafeln der Spielgrafik (Trägerwelt) zeigen."""
         echt = bool(((self._aktive_assets() or {}).get("welt") or {}).get("netze")) and self.ebenen.get("welt", True)
-        an = self.ebenen.get("bremstafeln", True) and not echt
+        an = self.ebenen.get("bremstafeln", True) and not echt and not self._original_aktiv()
         e = self._obj("e_bremstafeln")
         if e is not None:
             e.setProperty("visible", an)
@@ -1049,6 +1120,16 @@ class Ansicht3D(QMainWindow):
         """Boden: mit Spielgrafik echte Grastextur, mit Außengelände genau im Loch und zum Lochrand hin angeglichen."""
         sz = self.szene
         if sz is None:
+            return
+        orig = self._original_aktiv()
+        boden = self._obj("boden")
+        if boden is not None:
+            boden.setProperty("visible", not orig)
+        if orig:                                              # Gelände des Originals statt Grundfläche und Bergen
+            self.boden_hoehe, self._boden_schluessel = orig["hoehe"], None
+            berge = self._obj("berge")
+            if berge is not None:
+                berge.setProperty("visible", False)
             return
         gelaende = self.haupt.document.env.get("gelaende")
         a = self._aktive_assets()
@@ -1091,6 +1172,13 @@ class Ansicht3D(QMainWindow):
         if name == "bremstafeln":
             self._tafeln_sichtbar()
             return
+        if name == "original":
+            self._env_schluessel = None
+            self._spielgrafik_anwenden()
+            return
+        orig = self._original_aktiv()
+        if orig and name in ("welt", "berge", "barrieren"):    # davon zeigt die Ansicht die des Originals
+            an = False
         if name in ("aussen", "welt", "berge"):
             a = self._aktive_assets() or {}
             if name == "welt":

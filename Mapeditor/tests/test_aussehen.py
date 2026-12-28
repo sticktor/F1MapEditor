@@ -91,6 +91,37 @@ def test_vorlage_aliase_und_unbekanntes():
     assert aussehen_ui.template_key(project, "asphalt", None) == "traeger"
 
 
+def test_reifenspuren_gesperrt_wenn_das_grundpaket_eigene_behaelt(window):
+    """23.12.2026: Bahrain, Imola, Madrid, Melbourne und Suzuka haben einen anderen Fahrbahn-Shader ohne Platz für fremde
+    Reifenspuren. Die Oberfläche wirkt überall; die gespeicherte Wahl der Spuren bleibt für ein anderes Grundpaket."""
+    w = window
+
+    def grundpaket(key):
+        w.document.edit("x", lambda raw, meta: meta.update(bauen=dict(
+            meta.get("bauen") or {}, grundpaket=key, asphalt_vorlage="silverstone", skid_vorlage="losail")))
+
+    w.category.setCurrentIndex(w.category.findData("aussehen"))
+    panel = w.look_panel
+    grundpaket("spiel:bahrain")
+    project = w.document.project
+    assert not panel.skid.isEnabled() and panel.skid.currentData() == "traeger"
+    assert not panel.skid_note.isHidden() and "Bahrain" in panel.skid_note.text() and panel.skid_preview.isHidden()
+    assert panel.asphalt.isEnabled() and panel.asphalt.currentData() == "silverstone"
+    assert project.manifest["bauen"]["skid_vorlage"] == "losail"
+    assert aussehen_ui.template_key(project, "skid", "losail") == "traeger"
+    assert aussehen_ui.template_key(project, "asphalt", "silverstone") == "silverstone"
+    assert "Fahrbahn: Silverstone" in aussehen_ui.look_summary(project)
+    assert "Reifenspuren: wie das Grundpaket" in aussehen_ui.look_summary(project)
+    # im Baudialog zählt das dort gewählte Grundpaket
+    assert aussehen_ui.template_key(project, "skid", "losail", "spiel:monza") == "losail"
+    assert "Losail" in aussehen_ui.look_summary(project, "spiel:monza")
+    for key in ("spiel:silverstone", "portimao", "datei"):
+        grundpaket(key)
+        assert panel.skid.isEnabled() and panel.skid.currentData() == "losail" and panel.skid_note.isHidden(), key
+        assert not panel.skid_preview.isHidden()
+    assert aussehen_ui.own_marks_track(project, "spiel:suzuka") == "suzuka"
+
+
 def test_loading_photo_is_copied_to_project_and_undo_restores_default(app, tmp_path, monkeypatch):
     from mapeditor.document import Document
 

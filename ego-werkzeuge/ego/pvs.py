@@ -1,7 +1,8 @@
 """PVS-Sichtbarkeitsdaten (PVSObjIDRes ``*.header.pvsbin`` und PVSVisRes ``*.volumedata.pvsbin``).
 
 Format siehe ``docs/formate/pvs.md``. Gesichert: Aufbau, Zellentabelle, beide
-RLE-Varianten, XOR-Referenzen, Anhang. Vermutung: Bit ``i`` = Objekt ``i`` (ID ``i+1``).
+RLE-Varianten, XOR-Referenzen, Anhang. Bit ``i`` = Hüllkugel ``i`` = Objekt mit der ID ``i`` (Bit 0 ist frei; belegt 25.12.2026:
+Die leeren Kugeln der Geländestücke, und was nahe an einer Zelle liegt, passen nur ohne Versatz).
 
 Rundlauf: ``vis_schreiben(vis_lesen(b)) == b`` (Rohbytes unveränderter Zellen bleiben erhalten).
 Geänderte Zellen werden mit dem eigenen Kodierer neu gepackt.
@@ -67,6 +68,19 @@ def obj_schreiben(eintraege: List[ObjEintrag]) -> bytes:
         teile.append(struct.pack("<II", groesse, len(roh)) + roh.ljust(groesse, b"\0")
                      + struct.pack("<II", e.id, e.wert))
     return b"".join(teile)
+
+
+_FELDNAME = re.compile(r"^(.*)_x(-?\d+)_y(-?\d+)$")
+
+
+def gelaendefelder(eintraege: List[ObjEintrag]) -> dict:
+    """Geländestücke der Liste: ``{Ebene$Instanz: {(Rasterfeld x, z): ID}}`` (``Terrain$PhysicsTerrain_x19_y0``)."""
+    gruppen: dict = {}
+    for e in eintraege:
+        m = _FELDNAME.match(e.name)
+        if m:
+            gruppen.setdefault(m[1], {})[(int(m[2]), int(m[3]))] = e.id
+    return gruppen
 
 
 # --------------------------------------------------------------------------- Kodierung
@@ -300,7 +314,7 @@ def _bit_setzen(menge: bytes, bit: int, wert: bool) -> bytes:
 
 
 def objekt_ueberall(vis: PvsVis, bit: int, sichtbar: bool = True) -> int:
-    """Setzt Bit ``bit`` (= Objekt-ID − 1, Vermutung) in allen Zellen und Teilströmen.
+    """Setzt Bit ``bit`` (= Objekt-ID) in allen Zellen und Teilströmen.
 
     Gibt die Zahl geänderter Zellen zurück."""
     alle = [vis.mengen(k) for k in range(len(vis.zellen))]
@@ -313,6 +327,47 @@ def objekt_ueberall(vis: PvsVis, bit: int, sichtbar: bool = True) -> int:
         else:
             vis.zellen[k].neu = list(m)
     vis._cache = {k: vis.zellen[k].neu for k in range(len(vis.zellen))}
+    return geaendert
+
+
+def objekte_zeigen(vis: PvsVis, nummern) -> int:
+    """Objekte (IDs aus ``PVSObjIDRes``) von überall sichtbar machen; Rückgabe: Zahl geänderter Zellen.
+
+    Kommt ohne aufgelöste Verweisketten aus (≈ 10 s statt Minuten): Vollständige Ströme bekommen die Bits, Unterschiede zu
+    einer anderen Zelle verlieren sie, denn danach steht das Bit in beiden Zellen."""
+    n = vis.bytes_je_menge
+    maske = 0
+    for i in set(nummern):
+        if not 0 <= i < vis.bits:
+            raise PvsFormatError(f"Objekt {i}: nur {vis.bits} Bits je Zelle")
+        maske |= 1 << i
+    if not maske:
+        return 0
+    gemerkt, geaendert = {}, 0
+    for k, z in enumerate(vis.zellen):
+        if z.neu is not None:
+            raise PvsFormatError("Zellen erst schreiben (vis_schreiben), dann Objekte zeigen")
+        absolut = z.referenz == 0
+        neu = []
+        for s in vis.teilstroeme_roh(k):
+            e = gemerkt.get((absolut, s))
+            if e is None:
+                alt = int.from_bytes(strom_dekodieren(s, absolut, n), "little")
+                wert = alt | maske if absolut else alt & ~maske
+                e = s if wert == alt else strom_kodieren(wert.to_bytes(n, "little"), absolut)
+                if len(gemerkt) < 4096:
+                    gemerkt[(absolut, s)] = e
+            neu.append(e)
+        roh = b"".join(neu)
+        if roh == z.roh:
+            continue
+        grenzen = [sum(len(s) for s in neu[:j]) for j in range(1, TEILSTROEME)]
+        if grenzen[-1] > 0xFFFF:
+            raise PvsFormatError("Teilstromgrenze > 65535")
+        z.roh, z.grenzen = roh, grenzen
+        geaendert += 1
+    vis._cache.clear()
+    vis.quelle = b""
     return geaendert
 
 

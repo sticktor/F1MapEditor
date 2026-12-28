@@ -57,6 +57,8 @@ sofort ohne Neustart; Projekt, Rückgängig-Verlauf, Vorschau und Kartenausschni
 - **F1** öffnet die gegliederte Bedienhilfe (Schnellstart, Karte, Segmente, Eigenschaften, Farben).
 - **Eigene 3D-Modelle aus Blender (16.11.2026):** Reiter *Environment* → *Import model …*; Anleitung für Endnutzer:
   [`docs/own_models_blender.md`](docs/own_models_blender.md) (englisch), Kurzfassung [`docs/own_models_blender.de.md`](docs/own_models_blender.de.md).
+- **Fahrtrichtung umkehren (25.12.2026):** *Edit → Reverse driving direction*; Strecke bleibt liegen, Boxengasse, Zonen und Abschnitte drehen
+  mit ([`docs/fahrtrichtung.md`](docs/fahrtrichtung.md)).
 - **3D-Ansicht (21.11.2026):** Menü *View → 3D view …* (Strg+3): zweites Fenster mit Probefahrt (Onboard/Verfolger/TV/frei, Abspielen mit Tempo der Ideallinie), Texturen, Himmel, Sonne, Einblendungen, eigene und echte Spielmodelle, Bearbeiten in 3D (wählen, verschieben, drehen, setzen, löschen) und gemerkten Ansichten. Details: [`docs/3d_ansicht.md`](docs/3d_ansicht.md).
 - **Umgebungswerkzeuge (20.11.2026):** Reiter *Environment* → *Row along the track* (Tribünen, Zäune, Fahnen in gleichem Abstand, zur Strecke ausgerichtet), Bepflanzen als *Band along the track* oder *Infield* (*Plant now*), Haken *Over the track* für Tore/Brücken, Bodenart *Foundation* (Gelände unter dem Objekt eingeebnet), *Library …*/*Save to library* (Modellbibliothek über alle Projekte), Menü *Tools → Swofty add-ons …*, im Baudialog *Visibility corridor*. Details: [`../docs/mapeditor/umgebung_werkzeuge.md`](../docs/mapeditor/umgebung_werkzeuge.md).
 - **Höhe/Steigung (25.10.2026):** Im Reiter *Höhenprofil* ist jeder Kontrollpunkt bzw. jedes Segmentende ein
@@ -106,7 +108,7 @@ sofort ohne Neustart; Projekt, Rückgängig-Verlauf, Vorschau und Kartenausschni
   Ist die Vorlage größer als die Spielwelt (z. B. Monza, Spa), fragt der Editor, ob sie gleichmäßig
   verkleinert werden soll (Breiten und Höhen bleiben); bei „Nein“ meldet die Prüfung `LAGE_AUSSERHALB_AO`.
   Bekannte Grenzen: Suzuka ist eine Acht mit Brücke (die Fahrbahnränder schneiden sich → nicht baubar),
-  Monaco nur als Verlauf (in Silverstone gebaut), nicht als Grundpaket angeboten (keine freie Fläche, Hilfe *Why not Monaco?*),
+  Monaco nur für Monaco selbst (keine freie Fläche, Hilfe *Monaco as the base package*) oder als Verlauf in Silverstone,
   enge Haarnadeln mit großer Originalbreite (Bahrain) falten die Ränder; dort Breite oder Punkte anpassen.
 - **Vorschlag erzeugen (Projekt → Vorschlag erzeugen …):** Zufallsstrecke als neuer, ungespeicherter Entwurf.
   Eingaben: Seed (mit „Würfeln“), Länge 4000–6000 m, Kurvenzahl (Richtwert; die gezählte Zahl steht in

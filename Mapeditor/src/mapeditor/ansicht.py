@@ -14,6 +14,9 @@ from .ux import help_key
 #: (Schlüssel, Gruppe, Beschriftung, Tooltip, Standard)
 FEATURES = [
     ("raster", N_("Map layers"), N_("Grid"), N_("Guide lines; spacing see scale bottom right"), True),
+    ("original", N_("Map layers"), N_("Original track"),
+     N_("Surfaces, buildings, stands, barriers and trees of the game track in the base package, as long as the build keeps the "
+        "original"), True),
     ("raender", N_("Map layers"), N_("Track edges"), N_("Computed kerbs, grass and gravel strips"), True),
     ("richtung", N_("Map layers"), N_("Driving direction"), N_("Arrows in driving direction"), True),
     ("spielbereich", N_("Map layers"), N_("Play area ±1024 m"), N_(("The track must lie completely inside this "

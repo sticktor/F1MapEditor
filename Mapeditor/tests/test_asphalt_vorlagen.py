@@ -33,6 +33,18 @@ def test_fahrbahn_katalog_liegt_im_repo():
     assert "type1" in skid["vorlagen"]["abu_dhabi"]["aliase"]
 
 
+def test_katalog_nennt_grundpakete_mit_eigenen_reifenspuren():
+    """23.12.2026: genau die Strecken mit dem Shader ``lt_ribbon`` (kein Platz für fremde Reifenspuren); ihre Grundkarten haben
+    dieselbe Bedeutung unter anderem Namen, also passt jede Oberfläche auf jedes Grundpaket."""
+    daten = asphalt_vorlagen.katalog_laden()
+    anders = {k for k, e in daten["asphalt"]["vorlagen"].items() if e.get("shader") == "lt_ribbon"}
+    assert set(daten["skid"]["ohne_tausch"]) == anders == {"bahrain", "imola", "madrid", "melbourne", "suzuka"}
+    lt = asphalt_vorlagen.ziel_plaetze("eaid://shaders/track/lt_ribbon.nefx2")
+    assert lt == {"me_albedoMap": "me_baseAlbedoMap", "me_normalMap": "me_baseNormalMap", "me_surfaceMap": "me_baseSurfaceMap"}
+    ts = asphalt_vorlagen.ziel_plaetze("eaid://shaders/track/ts_ribbon.nefx2")
+    assert ts["me_albedoMap"] == "me_albedoMap" and len(ts) == 5 and asphalt_vorlagen.ziel_plaetze("unbekannt") == ts
+
+
 def test_vorschaubilder_vollstaendig():
     """Jeder Katalogeintrag hat sein Vorschaubild, und es liegen keine übrigen Bilder herum."""
     daten = asphalt_vorlagen.katalog_laden()

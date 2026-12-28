@@ -32,6 +32,7 @@ Sicherheit: Spielordner und Downloads werden nur gelesen; Ausgaben dort werden v
 
 import argparse
 import zipfile
+from types import SimpleNamespace
 import contextlib
 import datetime
 import subprocess
@@ -598,6 +599,8 @@ def cmd_bauen(args):
             raise BauFehler("unzulässiger Streckencode %s" % args.streckencode)
         if args.ohne_pakete:
             _log("Hinweis: --streckencode wirkt nur beim Verpacken (--ohne-pakete gesetzt)")
+    if args.versatz is None:
+        args.versatz = _versatz_aus_import(args.definition)
     if args.versatz is not None:
         platzierung.setzen(args.versatz)
     # Prüfregeln rechnen im Bezug des Portimão-Felds (Lochgrenzen ``umgebung.LOCH`` usw.) wie der Editor; der Ausgleich
@@ -637,18 +640,23 @@ def cmd_bauen(args):
                     ohne_minimap=args.ohne_minimap,
                     asphalt_vorlage=getattr(args, "asphalt_vorlage", None) or "traeger",
                     skid_vorlage=getattr(args, "skid_vorlage", None) or "traeger")
+    bezug = _original_bezug(args, bericht)
+    if bezug is not None:             # Grundpaket = importierte Strecke: Unverändertes bleibt das Original (strecke/original.py)
+        return _bauen_original(args, SimpleNamespace(t0=t0, aus=aus, paket_ordner=paket_ordner, bericht=bericht,
+                                                     regel_meldungen=regel_meldungen, gesehen=gesehen, geprueft=geprueft,
+                                                     optionen=optionen), *bezug)
     _phase("pruefen_vorab")
     if args.pruefregeln != "aus":
         b = pruefregeln.vorab_pruefen(args.definition, versatz=versatz_regeln, bauoptionen=optionen)
         geprueft |= set(b["geprueft"])
-        _streng_pruefen(args, _meldungen_senden(b, "eingabe", regel_meldungen, gesehen), "eingabe")
+        _streng_pruefen(args, _meldungen_senden(_am_ort(args, b), "eingabe", regel_meldungen, gesehen), "eingabe")
     _phase("generator")
     npz, logik_pfad = generator(args)
     if args.pruefregeln != "aus":
         b = pruefregeln.vorab_pruefen(args.definition, versatz=versatz_regeln, generator=args.generator_ausgabe,
                                       **({"umgebung": args.umgebung} if args.umgebung else {}))
         geprueft |= set(b["geprueft"])
-        _streng_pruefen(args, _meldungen_senden(b, "generator", regel_meldungen, gesehen), "generator")
+        _streng_pruefen(args, _meldungen_senden(_am_ort(args, b), "generator", regel_meldungen, gesehen), "generator")
     with open(logik_pfad, encoding="utf-8") as f:
         logik = json.load(f)
     netz = _netz_platziert(npz)
@@ -746,13 +754,28 @@ def cmd_bauen(args):
             for z in (geo.get("zusatzgelaende") or []) if isinstance(geo, dict) else []:
                 _log("Zusatzgelände %s: %d von %d Dreiecken im Feld entfernt"
                      % (z["kennung"], z["entfernt"], z["dreiecke_vorher"]))
+            aussen = (geo.get("aussen") or {}) if isinstance(geo, dict) else {}
+            if aussen.get("entfernt"):
+                _log("Anschlussgelände: %d von %d Dreiecken über der neuen Strecke und ihrem Boden herausgenommen (%d m²)"
+                     % (aussen["entfernt"], aussen["dreiecke"], aussen["flaeche_m2"]))
             farbe = _randstein_farbe(args.definition)
             if farbe != "rot":
                 # I8-13: rote Randsteinstreifen in der gewählten Farbe (Textur aus dem Trägerpaket, vollständig im Paket)
                 from strecke import randstein_farbe
-                rf = randstein_farbe.einsetzen(a, args.traeger, farbe, profil=zustand.profil)
+                try:
+                    rf = randstein_farbe.einsetzen(a, args.traeger, farbe, profil=zustand.profil)
+                    _log("Randsteinfarbe %s: %.0f %% der Texel umgefärbt" % (farbe, 100 * rf.get("anteil", 0)))
+                except randstein_farbe.RandsteinFarbeFehler as e:
+                    # Randsteine mancher Spielstrecken lassen sich nicht umfärben: Farbe des Grundpakets behalten statt abbrechen
+                    rf = {"farbe": farbe, "geaendert": False, "grund": str(e)}
+                    meldung = "Kerb colour %s not applied, the kerbs keep the colour of the base package: %s" % (farbe, e)
+                    bericht["warnungen"].append(meldung)
+                    _log("WARNING: " + meldung)
                 bericht["schritte"]["randstein_farbe"] = rf
-                _log("Randsteinfarbe %s: %.0f %% der Texel umgefärbt" % (farbe, 100 * rf.get("anteil", 0)))
+            skid = (geo.get("skid_vorlage") or {}) if isinstance(geo, dict) else {}
+            if skid.get("warnung"):
+                bericht["warnungen"].append(skid["warnung"])
+                _log("WARNING: " + skid["warnung"])
             if isinstance(geo, dict) and (geo.get("asphalt_vorlage") or geo.get("skid_vorlage")):
                 bericht["schritte"]["fahrbahn"] = {
                     k: {kk: vv for kk, vv in (geo.get(k) or {}).items() if kk != "mipmaps"}
@@ -870,7 +893,7 @@ def cmd_bauen(args):
     if garagen == "traeger":
         # 29.10.2026: Portimãos Garagenmodule bleiben und werden nach der Platzberechnung an die neuen Boxen versetzt
         welt_regeln = dict(welt_regeln or spiel_welt.LAYER_REGELN)
-        for kurz in spiel_welt.GARAGEN_LAYER:
+        for kurz in spiel_welt.garagen_ebenen(a, zustand.code):
             welt_regeln[kurz] = (spiel_welt.ANPASSEN, "Garagenmodule des Trägers, an die neuen Boxen versetzt")
     if args.traeger_reste:
         # I8-16: Startampel und Wiederholer vor dem Leeren von objects_sponsors klonen; spiel_reste versetzt sie später
@@ -879,8 +902,16 @@ def cmd_bauen(args):
         bericht["schritte"]["startampel_geklont"] = sa["geklont"]
     _log("Welt aufräumen …")
     welt = spiel_welt.welt_aufraeumen(a, zustand, welt_regeln)
+    reste = [e for e in welt if e["grund"] == spiel_welt.UNBEKANNT_GERAEUMT]
+    if reste:
+        _log("Objekte der alten Strecke aus Ebenen ohne eigene Regel entfernt: %s" % ", ".join(
+            "%s %d" % (e["layer"], e["entfernt"]) for e in reste))
+    verwaist = [n for e in welt for n in e.get("verwaist", ())]
+    if verwaist:
+        _log("Schilder und Kleinteile ohne ihr geräumtes Gebäude entfernt: %d (%s)" % (len(verwaist), ", ".join(verwaist[:8])))
     for e in welt:      # Ebenen, die die Regeltabelle nicht kennt (neue Mod-Version): bleiben, aber nicht unbemerkt
-        if e["grund"] == spiel_welt.UNBEKANNTER_LAYER and e["vorher"] > 0:
+        # (auf Spiel-Grundpaketen sind es dann nur noch Klang, Licht, Kameras: kein Hinweis)
+        if e["grund"] == spiel_welt.UNBEKANNTER_LAYER and e["vorher"] > 0 and not getattr(zustand.profil, "aussen_behalten", False):
             text = "Ebene %s (%d Instanzen) hat keine Regel und bleibt unverändert" % (e["layer"], e["vorher"])
             _log("WARNUNG: " + text)
             bericht["warnungen"].append(text)
@@ -916,6 +947,9 @@ def cmd_bauen(args):
         feld = (loch["x0"], loch["z0"], loch["kante"]) if loch.get("kante") else None
         bericht["schritte"]["billboard_baeume"] = spiel_vegetation.billboards_anpassen(
             a, gelaende_kennung=_sg.TERRAIN, feld=feld, protokoll=_log)
+        if getattr(zustand.profil, "aussen_behalten", False):
+            bericht["schritte"]["landmarken"] = spiel_vegetation.landmarken_anpassen(
+                a, zustand.code, zustand.profil.im_feld, evgt_uids=zustand.evgt_uids, gelaende_kennung=_sg.TERRAIN, protokoll=_log)
     physik = spiel_welt.verbliebene_physik(a)
     bericht["schritte"]["physik_verblieben"] = physik
     # --- Logik
@@ -924,21 +958,31 @@ def cmd_bauen(args):
     kurven_alle = bool(getattr(args, "kurven_alle", False))
     if kurven_alle and getattr(args, "ki_daten", "vorlage") != "profil":
         raise BauFehler("--kurven-alle braucht --ki-daten profil (neue Bremslinien-IDs in den KI-Daten)")
+    # Reichen die Bremslinien des Trägers nicht für alle Bremsvorgänge, kommen weitere dazu; ihre IDs legt die KI-Datenanpassung in
+    # den Daten aller Autos an, deshalb nur, wenn sie alle Pakete und Typen anfasst
+    neue_ids = (getattr(args, "ki_daten", "vorlage") == "profil" and not getattr(args, "ki_ohne_pakete", "")
+                and not getattr(args, "ki_nur_typen", ""))
     lg, plaetze, protokoll = spiel_welt.logik_vorbereiten(logik, zustand, args.logik_dy, args.plaetze_dy,
                                                           boxen_korrektur_an=args.boxen_korrektur,
-                                                          kurven_alle=kurven_alle)
+                                                          kurven_alle=kurven_alle, neue_ids=neue_ids)
+    neue_ids = kurven_alle or bool(protokoll.get("bremslinien_neue_ids"))
+    bv = protokoll.get("bremsvorgaenge") or {}
+    if bv.get("nachher"):
+        _log("Bremslinien nach Bremsvorgängen: %d Vorgänge, %d Linien; vorher %d ohne Linie und %d verdeckt, jetzt %d und %d" % (
+            bv["vorgaenge"], bv["linien"], len(bv["vorher"]["ohne_linie"]), len(bv["vorher"]["verdeckt"]),
+            len(bv["nachher"]["ohne_linie"]), len(bv["nachher"]["verdeckt"])))
     _phase("pruefen_logik")
     if args.pruefregeln != "aus":
         orig = zustand.schreiber.original
-        ids = ({int(l["id"]) for l in lg["spielformate"]["AISplineData"]["brake_lines"]} if kurven_alle
+        ids = ({int(l["id"]) for l in lg["spielformate"]["AISplineData"]["brake_lines"]} if neue_ids
                else {int(l["id"]) for l in orig.linien["brake_lines"]})
         b = pruefregeln.logik_pruefen(lg, vorlage_zeitfahr_m=pruefregeln.zeitfahr_vorlage(orig), bremslinien_ids=ids)
         if physik:
             b["meldungen"].append(pruefregeln.meldung(
                 "PHYSIK_VERBLIEBEN", "%d Träger-Instanzen mit Kollision verblieben" % len(physik), ist=len(physik), soll=0))
         geprueft |= set(b["geprueft"]) | {"PHYSIK_VERBLIEBEN"}
-        _streng_pruefen(args, _meldungen_senden(b, "logik", regel_meldungen, gesehen), "logik")
-    geschrieben = spiel_welt.logik_schreiben(a, zustand, lg, neue_ids=kurven_alle)
+        _streng_pruefen(args, _meldungen_senden(_am_ort(args, b), "logik", regel_meldungen, gesehen), "logik")
+    geschrieben = spiel_welt.logik_schreiben(a, zustand, lg, neue_ids=neue_ids)
     n_platz = spiel_welt.platz_layer_setzen(a, zustand, plaetze)
     if garagen == "traeger":
         g = spiel_welt.garagen_versetzen(a, zustand, lg, protokoll)
@@ -981,7 +1025,7 @@ def cmd_bauen(args):
                                    for t in args.ki_bremstempo.split(",") if t.strip()}
         if args.ki_ohne_pakete:
             extra["ohne_pakete"] = tuple(p.strip() for p in args.ki_ohne_pakete.split(",") if p.strip())
-        if kurven_alle and "bremsmodus" not in extra:
+        if neue_ids and "bremsmodus" not in extra:
             extra["bremsmodus"] = "erweitern"     # neue Bremslinien-IDs in allen Fahrzeugdaten anlegen
         bericht["schritte"]["ki_daten"] = spiel_ki.ki_daten_anpassen(
             a, lg, vorlage=traeger, modus=args.ki_daten, **extra)
@@ -1100,6 +1144,195 @@ def cmd_bauen(args):
                                     args.name, len(umg_daten["objekte"]))))
     bericht["bilder"] = [_relativ(b) for b in bilder]
 
+    return _pakete_und_abschluss(args, SimpleNamespace(
+        t0=t0, aus=aus, paket_ordner=paket_ordner, bericht=bericht, manifest=manifest, images_roh=images_roh, minimap_roh=minimap_roh,
+        zustand=zustand, lg=lg, geo=geo, minimap_json=minimap_json, umg_bericht=umg_bericht, poller_mips=poller_mips,
+        welt_mips=welt_mips, erp_a=erp_a, erp_b=erp_b, regel_meldungen=regel_meldungen, gesehen=gesehen, geprueft=geprueft,
+        zusatz=None, bericht_schreiben=lambda: bericht_md(bericht, zustand, args.bericht_md)))
+
+
+# =============================================================================== Original behalten (24.12.2026)
+def _versatz_aus_import(definition):
+    """Spielweltversatz eines Imports mit „Original behalten“ als ``x,y,z``, sonst None. Mit ``--projekt`` steht er im Projekt; ohne ihn
+    läge die Strecke beim vollständigen Neubau neben ihrem Platz."""
+    from strecke import original
+    try:
+        with open(definition, encoding="utf-8-sig") as f:
+            d = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return None                                  # die fehlende Definition meldet der Generator
+    v = (d.get("editor_import") or {}).get("versatz_m") if isinstance(d, dict) else None
+    return ",".join(str(float(x)) for x in v) if v and original.stand(d) is not None else None
+
+
+def _original_bezug(args, bericht):
+    """(Definition, Vergleich), wenn das Grundpaket die importierte Strecke selbst ist und der Bau das Original behalten kann; sonst
+    None. Mit ``auto`` baut er dann alles neu und sagt im Bericht, warum."""
+    from strecke import original, original_bau, traegerprofil
+    modus = getattr(args, "original", "auto")
+    with open(args.definition, encoding="utf-8-sig") as f:
+        d = json.load(f)
+    if modus == "aus":
+        if original.stand(d) is not None:
+            _original_kulisse(args, d, bericht)
+        return None
+    if (d.get("editor_import") or {}).get("art") != "spielstrecke":
+        if modus == "an":
+            raise BauFehler("The track was not loaded from the game.")
+        return None
+    try:
+        with zipfile.ZipFile(args.traeger) as z:
+            strecke = traegerprofil.name_aus_manifest(json.loads(z.read("manifest.json").decode("utf-8-sig")))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+        return None                                  # den fehlenden Träger meldet der Bau an seiner Stelle
+    ok, grund = original.moeglich(d, strecke)
+    v = None
+    if ok:
+        v = original.vergleichen(d)
+        grund = original_bau.hindernis(d, v)
+    if grund:
+        if modus == "an":
+            raise BauFehler("The original track cannot be kept: %s" % grund)
+        if strecke in traegerprofil.NUR_ORIGINAL:
+            raise BauFehler(original_bau.nur_original_hinweis(traegerprofil.KALENDER.get(strecke, strecke), grund))
+        if strecke == (d.get("editor_import") or {}).get("code"):
+            text = original_bau.neubau_hinweis(grund)
+            bericht["warnungen"].append(text)
+            _log("WARNING: " + text)
+        args.original_am_ort = ok
+        if original.stand(d) is not None:
+            _original_kulisse(args, d, bericht)
+        return None
+    return d, v
+
+
+def _am_ort(args, b):
+    """Prüfbericht ohne die Meldungen zur Lage im Feld, wenn die Strecke auf ihrem eigenen Grundpaket ganz neu gebaut wird."""
+    from strecke import original_bau
+    return original_bau.lage_filtern(b) if getattr(args, "original_am_ort", False) else b
+
+
+def _original_kulisse(args, d, bericht):
+    """Vollständiger Neubau einer Strecke, die ohne Kulisse importiert wurde: Gebäude, Bäume und Gelände des Spiels in die Umgebung."""
+    from strecke import original_bau, umgebung as umg
+    try:
+        eigen = umg.laden(args.umgebung) if args.umgebung else None
+        daten, anzahl = original_bau.kulisse_holen(d, eigen, _log)
+    except (umg.UmgebungFehler, ValueError, KeyError, OSError) as e:
+        text = "Buildings, trees and terrain of the original track are missing: %s" % e
+        bericht["warnungen"].append(text)
+        _log("WARNING: " + text)
+        return
+    if args.umgebung and not getattr(args, "modelle_projekt", None):
+        args.modelle_projekt = os.path.dirname(args.umgebung)
+    ordner = os.path.abspath(args.ausgabe)
+    os.makedirs(ordner, exist_ok=True)
+    args.umgebung = os.path.join(ordner, "umgebung_original.json")
+    with open(args.umgebung, "w", encoding="utf-8") as f:
+        json.dump(daten, f, ensure_ascii=False)
+    bericht["original_kulisse"] = anzahl
+
+
+def _original_renndaten(args, strecke):
+    """Runden, Kraftstoff, Reifen, Zeiten der Originalstrecke aus der Spieldatenbank (über den Swofty Launcher) oder None."""
+    from strecke import spieltraeger
+    if not args.renndaten:
+        return None
+    swofty = spieltraeger.swofty_finden(getattr(args, "swofty", None))
+    if swofty is None:
+        _log("Swofty Launcher nicht gefunden: Renndaten aus der Strecke berechnen statt aus der Spieldatenbank")
+        return None
+    try:
+        db = spieltraeger.db_overrides_gemerkt(swofty, strecke, streckencode.SWOFTY_VORLAGE, _log)
+    except (ValueError, OSError, subprocess.SubprocessError) as fehler:
+        _log("Renndaten der Originalstrecke nicht lesbar (%s), berechnet statt gelesen" % fehler)
+        return None
+    return dict(db, bericht={"quelle": "Spieldatenbank %s" % strecke, "werte": len(db["overrides"]) + len(db["track_overrides"])})
+
+
+def _bauen_original(args, u, d, v):
+    """Grundpaket und Import sind dieselbe Spielstrecke: das Original bleibt, der Bau ersetzt nur, was im Projekt anders ist."""
+    from strecke import original, original_bau, traegerprofil
+    bericht = u.bericht
+    strecke = d["editor_import"]["code"]
+    platzierung.setzen(original.versatz(d))
+    _log("Original behalten: Grundpaket und Strecke sind %s, Lage wie im Spiel" % strecke)
+    bericht["original"] = v.als_dict()
+    _log("Änderungen gegenüber dem Original: %s" % original_bau.kurzfassung(v))
+    bericht["versatz"] = list(platzierung.VERSATZ)
+    if args.pruefregeln != "aus":
+        _phase("pruefen_vorab")
+        b = original_bau.meldungen_filtern(
+            pruefregeln.vorab_pruefen(v.definition, versatz=platzierung.VERSATZ, bauoptionen=u.optionen,
+                                      **({"umgebung": args.umgebung} if args.umgebung else {})), v)
+        u.geprueft |= set(b["geprueft"])
+        _streng_pruefen(args, _meldungen_senden(b, "eingabe", u.regel_meldungen, u.gesehen), "eingabe")
+    _phase("traeger")
+    traeger, manifest, images_roh, minimap_roh = traeger_entpacken(args)
+    bericht["traeger"] = {"pfad": _relativ(traeger), "groesse": os.path.getsize(traeger)}
+    a = erp.open_erp(traeger)
+    try:
+        profil = traegerprofil.erkennen(a)
+        _log("Träger erfassen (Profil %s, Code %s) …" % (profil.name, profil.code))
+        zustand = spiel_welt.TraegerZustand.erfassen(a, profil.code)
+        zustand.profil, zustand.raster = profil, None
+        bericht["traeger"].update(ressourcen=len(a), layer=len(zustand.layer_uids), welten=len(zustand.welten))
+        args.ausgabe_ordner = u.aus
+        bau = original_bau.Bau(args=args, archiv=a, zustand=zustand, definition=d, vergleich=v, bericht=bericht, log=_log,
+                               phase=_phase, generator=generator, fehler=BauFehler)
+        bau.minimap_roh, bau.traeger_erp = minimap_roh, traeger
+        bau.ausfuehren()
+        lg, zusatz = None, _original_renndaten(args, strecke)
+        if zusatz is not None:
+            zusatz = bau.renndaten(zusatz)
+        else:
+            lg = bau.logik_fuer_renndaten()
+        _phase("erp_schreiben")
+        erp_a = os.path.join(u.aus, args.name + ".erp")
+        _log("ERP schreiben …")
+        a.write(erp_a, overwrite=True)
+    finally:
+        a.close()
+    _phase("pruefen_bau")
+    _log("Prüfungen …")
+    with erp.open_erp(erp_a) as b:
+        falsch = erp.md5_falsch(b)
+        pr = {"ressourcen": len(b), "md5_falsch": falsch, "lueckenlos": b.layout_contiguous, "groesse": os.path.getsize(erp_a)}
+    diff = paket.inhalte_vergleichen(traeger, erp_a)
+    pr["vergleich"] = {k: len(w) for k, w in diff.items()}
+    pr["geaendert_typen"] = dict(Counter(_typ(erp_a, diff["daten"])).most_common())
+    pr["neu_geparst"], pr["parse_fehler"] = ressourcen_neu_parsen(erp_a, diff["daten"] + diff["nur_b"])
+    bericht["pruefungen"] = {"haupt": pr}
+    if args.pruefregeln != "aus":
+        m = []
+        u.geprueft |= pruefregeln.bau_pruefungen_bewerten({"haupt": pr}, m)
+        u.geprueft |= bau.pruefen(erp_a, m)
+        _streng_pruefen(args, _meldungen_senden(pruefregeln.bericht(m, u.geprueft, ["bau"]), "bau", u.regel_meldungen, u.gesehen), "bau")
+    _phase("draufsichten")
+    args.nur_original_pvs, args.nur_hauptvariante = False, True
+    return _pakete_und_abschluss(args, SimpleNamespace(
+        t0=u.t0, aus=u.aus, paket_ordner=u.paket_ordner, bericht=bericht, manifest=manifest, images_roh=images_roh,
+        minimap_roh=minimap_roh, zustand=zustand, lg=lg, geo=bau.geo, minimap_json=bau.minimap_json, umg_bericht=bau.umg_bericht,
+        poller_mips=bau.mips, welt_mips=[], erp_a=erp_a, erp_b=None, regel_meldungen=u.regel_meldungen, gesehen=u.gesehen,
+        geprueft=u.geprueft, zusatz=zusatz, zonen=bau.n1["TM"]["markup"] if bau.n1 else None,
+        bericht_schreiben=lambda: original_bau.bericht_md(bericht, args.bericht_md, _log)))
+
+
+def _arbeit_aufraeumen(*pfade):
+    """Arbeits-ERPs löschen (``--arbeit-aufraeumen``); mit erhaltenem Original gibt es nur eine, die andere ist None."""
+    for pfad in {p for p in pfade if p}:
+        if os.path.exists(pfad):
+            os.remove(pfad)
+
+
+def _pakete_und_abschluss(args, u):
+    """Letzter Teil jedes Baus: Paket(e) packen und prüfen, Berichte schreiben (24.12.2026 aus ``cmd_bauen`` herausgelöst, damit
+    ``_bauen_original`` ihn mitbenutzt). ``u``: Stand des Baus; ``u.lg`` None = Rennlogik des Originals, ``u.zusatz`` = fertige
+    Renndaten statt der berechneten."""
+    aus, paket_ordner, bericht, manifest, zustand, lg = u.aus, u.paket_ordner, u.bericht, u.manifest, u.zustand, u.lg
+    images_roh, minimap_roh, minimap_json, geo, umg_bericht = u.images_roh, u.minimap_roh, u.minimap_json, u.geo, u.umg_bericht
+    poller_mips, welt_mips, erp_a, erp_b = u.poller_mips, u.welt_mips, u.erp_a, u.erp_b
+    regel_meldungen, gesehen, geprueft = u.regel_meldungen, u.gesehen, u.geprueft
     # --- Pakete (mit --atomar zuerst in <ausgabe>/_paket_tmp, erst nach der Prüfung in den Paketordner)
     fertige = []
     if not args.ohne_pakete:
@@ -1107,23 +1340,24 @@ def cmd_bauen(args):
         neu_manifest = json.loads(json.dumps(manifest))
         if "mapeditor" in neu_manifest:   # Spielstrecke als Träger: Vermerk „Stufe 0“ der Referenz nicht weitergeben
             neu_manifest["mapeditor"] = {"traeger": zustand.profil.name if zustand.profil else "portimao"}
-        tm = {z["Type"]: z for z in lg["spielformate"]["TM"]["markup"]}
+        zonen = getattr(u, "zonen", None) or (lg["spielformate"]["TM"]["markup"] if lg is not None else [])
+        tm = {z["Type"]: z for z in zonen}
         ers = neu_manifest.get("ers", {})
-        if "OverrideDetectionLapProgress" in ers:
+        if "OverrideDetectionLapProgress" in ers and tm:
             ers["OverrideDetectionLapProgress"] = round(float(tm["ers_over_det"]["Start"]), 4)
             ers["OverrideActivationLapProgress"] = round(float(tm["ers_over_act"]["Start"]), 4)
         bericht["manifest_ers"] = ers
         # Streckenmetadaten (Länge, Kurven, Nachtstart) für die Datenbank-Aktivierung (docs/streckenname.md)
         kb = (bericht["schritte"].get("logik") or {}).get("kurven_begrenzt") or {}
-        meta = {} if args.ohne_metadaten else streckencode.metadaten_aus_logik(lg, kb.get("nachher"))
+        meta = {} if args.ohne_metadaten or lg is None else streckencode.metadaten_aus_logik(lg, kb.get("nachher"))
         meta.update(args.metadaten or {})
         if args.ziel == streckencode.ZIEL_SWOFTY:
             meta.update(streckencode.zuschauer_farbwerte(getattr(args, "zuschauer_farben", None)))
         if meta:
             streckencode.metadaten_setzen(neu_manifest, meta)
         bericht["manifest_metadaten"] = meta
-        zusatz = None
-        if args.renndaten:   # Runden, Kraftstoff, Reifen, KI-Zeiten (strecke/renndaten.py)
+        zusatz = u.zusatz
+        if args.renndaten and lg is not None and zusatz is None:   # Runden, Kraftstoff, Reifen, KI-Zeiten (strecke/renndaten.py)
             zusatz = renndaten.aus_logik(lg, lg["laenge_m"])
             bericht["renndaten"] = zusatz["bericht"]
             _log("Renndaten: %s" % (zusatz["bericht"],))
@@ -1132,7 +1366,8 @@ def cmd_bauen(args):
         mm = minimap_json if minimap_json is not None else minimap_roh
         if args.pruefregeln != "aus":
             m = []
-            geprueft |= pruefregeln.manifest_ers_pruefen(lg["spielformate"]["TM"]["markup"], neu_manifest, m)
+            if lg is not None:
+                geprueft |= pruefregeln.manifest_ers_pruefen(zonen, neu_manifest, m)
             if minimap_json is None and minimap_roh is not None:
                 roh = minimap_roh if isinstance(minimap_roh, dict) else json.loads(bytes(minimap_roh).decode("utf-8"))
                 geprueft |= pruefregeln.minimap_pruefen(roh, m)
@@ -1241,18 +1476,16 @@ def cmd_bauen(args):
             if args.atomar and os.path.isdir(tmp):
                 shutil.rmtree(tmp, ignore_errors=True)
     _phase("abschluss")
-    bericht["sekunden"] = round(time.time() - t0)
+    bericht["sekunden"] = round(time.time() - u.t0)
     pb = pruefregeln.bericht(regel_meldungen, geprueft, ["eingabe", "generator", "profil", "logik", "bau", "paket"])
     bericht["pruefregeln"] = pb["zusammenfassung"]
     with open(os.path.join(aus, "pruefbericht.json"), "w", encoding="utf-8") as f:
         json.dump(pb, f, ensure_ascii=False, indent=1, default=_json)
     with open(os.path.join(aus, "bericht.json"), "w", encoding="utf-8") as f:
         json.dump(bericht, f, ensure_ascii=False, indent=1, default=_json)
-    bericht_md(bericht, zustand, args.bericht_md)
+    u.bericht_schreiben()
     if args.arbeit_aufraeumen:
-        for pfad in {erp_a, erp_b}:
-            if os.path.exists(pfad):
-                os.remove(pfad)
+        _arbeit_aufraeumen(erp_a, erp_b)
     if args.pruefsummen:
         for p in fertige:
             _log("SHA-256 %s …" % os.path.basename(p["pfad"]))
@@ -1861,6 +2094,11 @@ def argumente(argv):
                    help="Runden, Kraftstoff, Reifen und KI-Zeiten aus der Strecke berechnen (strecke/renndaten.py)")
     s.add_argument("--traeger-teilen", action="store_true",
                    help="nur mit --ziel swofty: Strecke ohne Träger-Texturen (0,45 statt 3 GB), Träger-Addon einmal im Paketordner")
+    s.add_argument("--original", choices=("auto", "an", "aus"), default="auto",
+                   help="Grundpaket = importierte Spielstrecke: Unverändertes bleibt das Original (auto), aus = alles neu "
+                        "erzeugen wie auf anderen Grundpaketen (docs/original_1zu1.md)")
+    s.add_argument("--swofty", default=None, metavar="PFAD",
+                   help="swofty.exe des Launchers: Renndaten der Originalstrecke aus der Spieldatenbank (Standard: übliche Orte)")
     s.add_argument("--raster", type=int, choices=(26,), default=None,
                    help="Plätze, Garagen und Boxen für so viele Autos in der Welt anlegen (Standard: 24 wie der Träger)")
     s.add_argument("--streckenname", default=None, help="track_name im Manifest (nur mit --streckencode)")

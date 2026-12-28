@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import zipfile
 
-from .i18n import tr
+from .i18n import meldung, tr
 
 #: Download-Seite des Mods (öffnet im Standardbrowser des Nutzers)
 CARRIER_URL = "https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/"
@@ -47,7 +47,8 @@ GAME_CARRIERS = {"melbourne": "Melbourne", "shanghai": "Shanghai", "suzuka": "Su
                  "spa_francorchamps": "Spa-Francorchamps", "hungaroring": "Hungaroring", "zandvoort": "Zandvoort",
                  "monza": "Monza", "madrid": "Madrid", "baku": "Baku", "singapore": "Singapore", "texas": "Austin",
                  "mexico": "Mexico City", "brazil": "Interlagos", "las_vegas": "Las Vegas", "losail": "Losail",
-                 "abu_dhabi": "Abu Dhabi"}
+                 "abu_dhabi": "Abu Dhabi", "austria_reverse": "Spielberg (reverse)",
+                 "silverstone_reverse": "Silverstone (reverse)", "zandvoort_reverse": "Zandvoort (reverse)"}
 
 
 def game_carrier_target(track):
@@ -104,8 +105,8 @@ def inspect_carrier(path):
     spiel = str((manifest.get("mapeditor") or {}).get("spieltraeger") or "")
     if spiel:                                         # Trägerpaket aus dem eigenen Spiel (game_carrier_target)
         result["spiel"] = spiel
-        result["version"] = GAME_CARRIERS.get(spiel, spiel)
-        if spiel not in GAME_CARRIERS:
+        result["version"] = GAME_CARRIERS.get(spiel) or UNSUITABLE_GAME_CARRIERS.get(spiel, spiel)
+        if spiel not in GAME_CARRIERS and spiel not in UNSUITABLE_GAME_CARRIERS:
             result["problem"] = tr("The base package was made from the game track “{code}”, which is not supported.", code=spiel)
         elif not erp or erp not in names:
             result["problem"] = tr("The mod is incomplete: the track file {erp} is missing.", erp=erp)
@@ -221,13 +222,18 @@ DEFAULT_GAME_CARRIER = "silverstone"
 #: Kalenderstrecken, die der Werkzeugkasten als Träger extrahieren kann, die aber noch nicht im Spiel getestet sind:
 #: in der Auswahl sichtbar, nicht wählbar
 PLANNED_GAME_CARRIERS = {}
-#: Als Grundpaket ungeeignet (Monaco: keine freie Fläche): nicht in der Auswahl (4.12.2026, Nutzer), nur der Verlauf
-#: als Vorlage („layout only“); ein altes Projekt mit diesem Grundpaket fällt beim Öffnen auf die Vorgabe zurück
+#: Nur für die Strecke selbst (Monaco: keine freie Fläche): Steht nur zur Auswahl, wenn das Projekt genau diese Strecke importiert
+#: hat und der Bau das Original behält (Nutzer 25.12.2026). Für jede andere Strecke ungeeignet (4.12.2026); ihr Verlauf lässt sich
+#: auch in ein anderes Grundpaket bauen (``ERSATZ_GRUNDPAKET``)
 UNSUITABLE_GAME_CARRIERS = {"monaco": "Monaco"}
 #: Grundpaket, das der Vorlagen-Dialog für den Verlauf einer ungeeigneten Strecke vorbelegt. Spieltest 4.12.2026
 #: (ego-werkzeuge/ergebnisse/monaco_verlauf_test.md): in Silverstone sauber, in Baku Wasser über dem Hafenteil, in
 #: Singapur Schlucht und Reste der eigenen Strecke
 ERSATZ_GRUNDPAKET = {"monaco": "silverstone"}
+
+
+#: Rückwärtsstrecken des Spiels heißen wie die normale Strecke mit dieser Endung
+REVERSE = "_reverse"
 
 
 def game_key(track):
@@ -240,12 +246,79 @@ def game_track(key):
     return key[len(GAME_PREFIX):] if key.startswith(GAME_PREFIX) else None
 
 
+def self_only(key):
+    """Spielstrecke, deren Grundpaket nur für sie selbst taugt (``spiel:monaco`` → ``monaco``), sonst None."""
+    track = game_track(key)
+    return track if track in UNSUITABLE_GAME_CARRIERS else None
+
+
+# --- Original behalten (24.12.2026, docs/original_1zu1.md) -------------------------------------------------------------
+def original_state(raw, base):
+    """Kann der Bau das Original behalten? Import und Grundpaket müssen dieselbe Spielstrecke sein: ``(Strecke, "")``;
+    ``(None, Grund)``, wenn nur ein neuer Import fehlt; sonst ``(None, "")``."""
+    info = (raw or {}).get("editor_import") or {}
+    track = game_track(base)
+    if info.get("art") != "spielstrecke" or not track or info.get("code") != track:
+        return None, ""
+    if not (info.get("original") or {}).get("stand") or info.get("drehung_grad") or float(info.get("massstab") or 1.0) != 1.0:
+        return None, tr("To keep the original {track}, import the track again (Project → New from template).", track=base_label(base))
+    return track, ""
+
+
+def kept_original(raw, manifest, base=None):
+    """Spielstrecke, deren Original der Bau behält (``bauen.original``, Standard an), sonst None."""
+    settings = (manifest or {}).get("bauen") or {}
+    if settings.get("original") is False:
+        return None
+    return original_state(raw, base or settings.get("grundpaket"))[0]
+
+
+def other_direction(code):
+    """Dieselbe Spielstrecke in Gegenrichtung (``zandvoort`` ↔ ``zandvoort_reverse``), wenn das Spiel sie hat und sie als
+    Grundpaket taugt (dann bleibt auch dort das Original), sonst None."""
+    if not code:
+        return None
+    other = code[:-len(REVERSE)] if code.endswith(REVERSE) else code + REVERSE
+    return other if other in GAME_CARRIERS else None
+
+
+def original_summary(status):
+    """Ein Satz zum Vergleich mit dem Original (Antwortfeld ``original`` der Vorschau, ``adapter.kept_report``)."""
+    from .ux import zahl                                  # erst hier: diese Datei bleibt sonst ohne Qt
+    if not status:
+        return tr("Everything you don't change stays exactly as in the game.")
+    if not status.get("behalten"):
+        return tr("The original can't be kept, the whole track is rebuilt: {reason} Buildings, trees and terrain come from the game "
+                  "again.", reason=meldung(status.get("grund", "")))
+    parts = []
+    if status.get("gegenrichtung"):
+        parts.append(tr("driving direction with racing line, AI and starting grid"))
+    if status.get("start_verlegt"):
+        parts.append(tr("start/finish line and starting grid"))
+    if status.get("box_neu"):
+        parts.append(tr("pit lane"))
+    for key, name in (("verlauf", tr("track")), ("links", tr("left side")), ("rechts", tr("right side"))):
+        spans = ["%s–%s" % (zahl(x["von"], 0), zahl(x["bis"], 0)) for x in status.get(key) or []]
+        if spans:
+            parts.append("%s %s m" % (name, ", ".join(spans[:4]) + (" …" if len(spans) > 4 else "")))
+    if any(not x.startswith(("start_ziel", "boxengasse") if status.get("box_neu") else "start_ziel") for x in status.get("angaben") or []):
+        parts.append(tr("race settings"))
+    if not parts:
+        return tr("Nothing changed so far: the build delivers the original track.")
+    return tr("Rebuilt: {parts}. Everything else stays original.", parts=" · ".join(parts))
+
+
+def track_name(track):
+    """Name einer Spielstrecke in der Sprache der Oberfläche; Rückwärtsstrecken mit Zusatz (25.12.2026)."""
+    if str(track or "").endswith(REVERSE):
+        return tr("{track} (reverse)", track=track_name(track[:-len(REVERSE)]))
+    return GAME_CARRIERS.get(track) or PLANNED_GAME_CARRIERS.get(track) or UNSUITABLE_GAME_CARRIERS.get(track) or track
+
+
 def base_label(key):
     track = game_track(key)
     if track:
-        name = (GAME_CARRIERS.get(track) or PLANNED_GAME_CARRIERS.get(track) or UNSUITABLE_GAME_CARRIERS.get(track)
-                or track)
-        return name                       # nur der Streckenname (Nutzer 2.12.2026)
+        return track_name(track)          # nur der Streckenname (Nutzer 2.12.2026)
     if key == PORTIMAO_KEY:
         return tr("Portimão mod (download)")
     return tr("Other base package file")
@@ -256,12 +329,16 @@ def base_tip(key):
     track = game_track(key)
     if track in PLANNED_GAME_CARRIERS:
         return tr("{track} can be extracted from the game, but has not been tested in the game as a base package yet. "
-                  "Planned.", track=PLANNED_GAME_CARRIERS[track])
+                  "Planned.", track=track_name(track))
+    if track in UNSUITABLE_GAME_CARRIERS:
+        return tr("Extracted from your own F1 25 game folder (read only). {track} has no free area for another track, so this base "
+                  "package only works for {track} itself: whatever you don't change stays exactly as in the game.",
+                  track=track_name(track))
     if track:
         return tr("Extracted from your own F1 25 game folder (read only): world, surfaces, kerbs, garages, lighting, "
                   "surroundings and AI driving data of {track}. Your track replaces the original layout inside its "
                   "free area of 2 × 2 km. No download, about 620 MB, takes about a minute once.",
-                  track=GAME_CARRIERS.get(track, track))
+                  track=track_name(track))
     if key == PORTIMAO_KEY:
         return tr("The Portimão mod for F1 25 (about 2.9 GB, free download with an Overtake account). Your track lies "
                   "in Portimão's world with its surfaces, red and white kerbs, garages and surroundings. The tested "
@@ -277,15 +354,16 @@ def base_differences(key):
         return ""
     return "\n".join([tr("Unlike the Portimão mod:"),
                       "• " + tr("kerbs and distance boards come from {track} (kerb colour may not apply)",
-                                track=GAME_CARRIERS[track]),
+                                track=track_name(track)),
                       "• " + tr("no shared base package: every track add-on is about 0.6 GB")])
 
 
-def base_choices(toolkit):
-    """Auswahl für Projekt und Baudialog: ``[{key, label, enabled, tip}]`` (geplante Spielstrecken nicht wählbar)."""
+def base_choices(toolkit, own_track=None):
+    """Auswahl für Projekt und Baudialog: ``[{key, label, enabled, tip}]`` (geplante Spielstrecken nicht wählbar). ``own_track``:
+    importierte Spielstrecke, deren Grundpaket nur für sie selbst taugt (Monaco); nur dann steht es mit in der Liste."""
     game = game_carriers_available(toolkit)
     out = [{"key": PORTIMAO_KEY, "label": base_label(PORTIMAO_KEY), "enabled": True, "tip": base_tip(PORTIMAO_KEY)}]
-    for track in GAME_CARRIERS:
+    for track in list(GAME_CARRIERS) + ([own_track] if own_track in UNSUITABLE_GAME_CARRIERS else []):
         key = game_key(track)
         out.append({"key": key, "label": base_label(key), "enabled": game,
                     "tip": base_tip(key) if game else tr("This program version cannot extract base packages from the game.")})
@@ -341,5 +419,5 @@ def default_base(settings=None, toolkit=None):
 
 
 def remember_base(settings, key):
-    if settings is not None and key and key != FILE_KEY:
+    if settings is not None and key and key != FILE_KEY and not self_only(key):
         settings.setValue(BASE_SETTING, key)

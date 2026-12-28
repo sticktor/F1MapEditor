@@ -416,6 +416,29 @@ def zeitnahme_intervalle(liste, rand_m=ZEITNAHME_RAND_M):
     return [(min(k["s_oben"], k["s_unten"]) - rand_m, max(k["s_oben"], k["s_unten"]) + rand_m) for k in liste]
 
 
+#: Anlauf im Zeitfahren (27.12.2026): Das Spiel setzt den Wagen rund 100 m hinter dem Anfang von ``rollingstart_tt`` ab und fährt ihn gut 300 m selbst.
+#: So weit bleibt der Anfang hinter der später befahrenen Durchfahrt (Original Suzuka 219 m) bzw. davor
+ANLAUF_NACH_M, ANLAUF_VOR_M = 200.0, 450.0
+
+
+def anlauf_verlegen(liste, start_m, laenge, spanne=(500.0, 2500.0)):
+    """Anfang der Anlaufzone (m ab Ziel), nächste Stelle, an der keine später befahrene Durchfahrt in der Nähe liegt; ``None``, wenn es keine gibt.
+
+    Suzuka auf Montreal: Zone ab 4.554 m, Brücke bei 4.622 m, und der Wagen fuhr mit 480 km/h an; 270 m weiter begonnen fährt er normal. Vermutung: Das
+    Spiel rechnet mit der Distanz des früheren Asts. Das Original beginnt allerdings selbst 82 m vor der Brücke, ohne diesen Fehler. ``spanne``: erlaubter Abstand vor der Ziellinie."""
+    spaet = [max(k["s_oben"], k["s_unten"]) for k in liste]
+
+    def frei(s):
+        return not any(s - ANLAUF_NACH_M < q < s + ANLAUF_VOR_M for q in spaet)
+    if frei(start_m):
+        return start_m
+    for d in range(1, int(spanne[1])):
+        for s in (start_m + d, start_m - d):
+            if laenge - spanne[1] <= s <= laenge - spanne[0] and frei(s):
+                return float(s)
+    return None
+
+
 def sektorgrenze_verletzt(liste, grenze_m, rand_m=ZEITNAHME_RAND_M):
     """Kreuzungen, zwischen deren Durchfahrten die Sektorgrenze ``grenze_m`` liegt."""
     return [k for k, (a, b) in zip(liste, zeitnahme_intervalle(liste, rand_m)) if a < grenze_m < b]

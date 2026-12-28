@@ -15,6 +15,8 @@ from mapeditor.project import Project
 from mapeditor.window import MainWindow, lap_text
 from conftest import EXAMPLES, ROOT, doc_screenshot
 
+import kurs
+
 
 @pytest.fixture(scope="session")
 def example_analysis():
@@ -22,18 +24,18 @@ def example_analysis():
     return calculate_analysis({"raw": project.raw, "basis": str(project.basis), "shift": [-591, 0, -473]})
 
 
-def test_game_numbers_merge_shortest_straight_like_the_build():
-    # 17 Kurven, Gerade zwischen 3/4 am kürzesten, danach 9/10 → 15 Spielkurven
-    kurven, i = [], 0
-    for k in range(17):
-        gap = 5 if k in (3, 9) else 100
-        kurven.append({"i_anfang": i, "i_ende": i + 20})
-        i += 20 + gap
-    numbers = game_numbers(kurven, i + 50)
-    assert max(numbers) == 15
-    assert numbers[3] == numbers[4] and numbers[9] == numbers[10]
-    assert numbers == sorted(numbers)
-    assert game_numbers(kurven[:15], 5000) == list(range(1, 16))
+def test_game_numbers_follow_the_build(example_analysis):
+    """Die Kurvennummern kommen aus derselben Rechnung wie im Bau (``spiel_welt.kurven_planen``): Ein Knick kurz vor einer Kehre
+    zählt zur Kehre, sonst behält jede Kurve ihre Nummer."""
+    curves = example_analysis["analysis"]["kurven"]
+    assert [k["spiel"] for k in curves] == list(range(1, len(curves) + 1))
+    sys.path.insert(0, str(ROOT / "ego-werkzeuge"))
+    tore, orte = kurs.linie([(900, None), (50, 240), (45, None), (50, -22), (700, None), (70, 30), (300, None)])
+    tor = [round(s / kurs.TOR_M) for s in orte]
+    kurven = [(tor[1] - 1, tor[2]), (tor[3] - 1, tor[4] + 1), (tor[5] - 1, tor[6] + 1)]
+    logik = {"laenge_m": 15.0 * len(tore), "kurven": [{}] * 3, "spielformate": {"AISplineData": kurs.ai_daten(tore, kurven)}}
+    assert game_numbers(logik, 3) == [1, 1, 2]
+    assert game_numbers(dict(logik, spielformate={"AISplineData": {}}), 3) == [1, 2, 3]
 
 
 def test_pit_lane_merge_blends_in_both_directions():

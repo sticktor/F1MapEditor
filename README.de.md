@@ -14,7 +14,8 @@ English version: [README.md](README.md)
 - Strecke aus Kontrollpunkten oder Geraden und Bögen zeichnen, Höhe, Querneigung und Breite bearbeiten
 - Strecke auf einem Kartenbild nachzeichnen: wenige Klicks in Fahrtrichtung, der Editor findet die Fahrbahn dazwischen und prüft die Runde
 - Live-Karte unter die Strecke legen: Satellit oder Straße in echten Metern, ohne Verzerrung beim Zoomen
-- Strecken kombinieren und in der Größe ändern: Punkte zwischen Fenstern kopieren und einfügen, um einen Faktor oder auf eine Länge skalieren
+- Strecken kombinieren und in der Größe ändern: Punkte zwischen Fenstern kopieren und einfügen, um einen Faktor oder auf eine Länge skalieren, Fahrtrichtung umkehren
+- Jede Strecke aus F1 25 als Ausgangspunkt laden oder einen Rundkurs für Assetto Corsa mit echten Fahrbahnrändern, Gelände und Kulisse importieren
 - Ideallinie, Bremspunkte, Kurven, Sektoren, DRS- und Straight-Mode-Zonen berechnen
 - Querschnitt je Bereich einstellen: Randsteine, Gras, Auslauf, Barrieren und Randwinkel
 - Boxengasse und Startaufstellung setzen, Objekte aus dem Katalog des Spiels platzieren, Hügel und Berge anlegen
@@ -26,7 +27,7 @@ English version: [README.md](README.md)
 - Paket für den Track Installer bauen (veraltet, besser Swofty Launcher) oder eine installierte Strecke zum Testen direkt austauschen
 - Oder ein Addon für den [Swofty Launcher](https://f1.swofty.net/) bauen, mit dem eigenen Streckennamen im Menü des Spiels
 
-Die Oberfläche gibt es auf Deutsch und Englisch.
+Die Oberfläche gibt es auf Englisch, Deutsch und Koreanisch.
 
 ## Voraussetzungen
 
@@ -52,7 +53,7 @@ Version 1.0.0 der Mod kann mit AMD-Grafikkarten abstürzen, die Version 1.0.2 be
 
 ## Bekannte Grenzen
 
-- Monaco geht als Verlauf (*Neu aus Vorlage → Spielstrecke aus F1 25*), nicht als Grundpaket: Die Stadt steigt bis an die Leitplanken den Hang hinauf, für eine neue Strecke ist kein Platz. Es wird nicht als Grundpaket angeboten; der Verlauf wird in Silverstone gebaut.
+- Monaco ist nur für Monaco selbst ein Grundpaket (*Neu aus Vorlage → Spielstrecke aus F1 25 → Monaco*): Das Original bleibt erhalten, und nur die geänderten Abschnitte werden neu gebaut. Die Stadt steigt bis an die Leitplanken den Hang hinauf, für eine andere Strecke ist kein Platz. Der Verlauf allein lässt sich auch in Silverstone bauen.
 - Brücken (ein Verlauf, der sich selbst kreuzt, wie die Acht von Suzuka) sind im Zeitfahren mit fahrender KI getestet; selbst fahren und Rennen mit vollem Feld sind noch nicht getestet.
 - Boxengasse links der Strecke ist über den Swofty Launcher getestet, noch nicht über den EGO-Installer.
 - Licht und Garagen-Lichtkarten stammen von der Strecke des Grundpakets.

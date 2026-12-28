@@ -16,7 +16,7 @@ Erkannt wird das Profil am Inhalt des Archivs (``erkennen``). Für Portimão ble
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -189,6 +189,13 @@ def versatz_ausgleich(manifest: dict) -> Tuple[float, float, float]:
     return (mx - PORTIMAO.loch_mitte[0], hoehe, mz - PORTIMAO.loch_mitte[1])
 
 
+def ausgleich_messen(archiv) -> Tuple[float, float, float]:
+    """``versatz_ausgleich`` aus einer Spiel-ERP statt aus dem Manifest des fertigen Grundpakets (dieselbe Messung)."""
+    _code, haupt, _physik, aussen = _gelaende(archiv)
+    (mx, mz), kante = feld_messen(archiv, haupt)
+    return (mx - PORTIMAO.loch_mitte[0], hoehe_messen(archiv, haupt, aussen or "", (mx, mz), kante), mz - PORTIMAO.loch_mitte[1])
+
+
 def _silverstone(code: str) -> Profil:
     return spielstrecke(code, SILVERSTONE_KLASSEN, ("sil_grass_outfield_01.material", "GRS+"), _SIL_KUNSTRASEN,
                         "silverstone", SPIELTRAEGER["silverstone"], SILVERSTONE_UV, "sil", r"^sil_dressing_gantry_b_")
@@ -254,6 +261,11 @@ def aus_manifest(manifest: dict) -> Profil:
 #   Alle Layouts der Spielstrecken kennt ``grafik_terrain`` (Messung 1.12.2026); Texturmaße (``uv``) bleiben bei
 #   Strecken ohne Messung die Portimão-Werte (Aussehen der Randsteine noch nicht abgestimmt).
 
+#: Grundpakete nur für die Strecke selbst (Nutzer 25.12.2026): Monaco hat keine freie Fläche, die Stadt steigt bis an die Leitplanken
+#: den Hang hinauf. Mit erhaltenem Original (``original.py``) bleibt sie, wie sie ist; ein vollständiger Neubau ließe Häuser schweben.
+NUR_ORIGINAL = ("monaco",)
+#: Endung der Rückwärtsstrecken im Spielordner
+RUECKWAERTS = "_reverse"
 #: Strecken des Kalenders (Australien bis Abu Dhabi) plus Madrid; Codes wie im Spielordner. Name für Menüs.
 KALENDER = {
     "melbourne": "Melbourne", "shanghai": "Shanghai", "suzuka": "Suzuka", "bahrain": "Bahrain", "jeddah": "Jeddah",
@@ -262,10 +274,21 @@ KALENDER = {
     "hungaroring": "Hungaroring", "zandvoort": "Zandvoort", "monza": "Monza", "madrid": "Madrid", "baku": "Baku",
     "singapore": "Singapur", "texas": "Austin", "mexico": "Mexiko-Stadt", "brazil": "Interlagos",
     "las_vegas": "Las Vegas", "losail": "Losail", "abu_dhabi": "Abu Dhabi",
+    # Rückwärtsstrecken des Spiels (25.12.2026): eigene, vollständige Strecken im Spielordner. Als Grundpaket ihrer selbst bleibt
+    # auch in Gegenrichtung das Original (docs/original_1zu1.md)
+    "austria_reverse": "Spielberg (reverse)", "silverstone_reverse": "Silverstone (reverse)",
+    "zandvoort_reverse": "Zandvoort (reverse)",
 }
 
 _RIBBON = ("ts_ribbon", "lt_ribbon")
 _GRAS = ("terrain_4way_blend_grass",)
+#: Bodenshader ohne Wiesenmischung: Las Vegas hat sein Gras als ``las_grass_a_01`` mit ``terrain_blended`` (Erde und Gras gemischt)
+_BODEN = ("terrain_blended", "terrain_single")
+#: Kachel (m) für ein solches Gras: Größe derselben Textur (``core_grass_a_02``) auf den übrigen Spielstrecken
+KACHEL_GRAS_M = 10.4
+#: Texturmaß je Wiederholung (m), das vom Original übernommen wird. Größere Werte stehen für Texturkoordinaten, die einmal über das ganze
+#: Gelände laufen (nur Lagen mit Weltprojektion benutzen das Material, das Maß ist dann ohne Bedeutung)
+TEXTURMASS_M = (1.5, 250.0)
 
 
 def _hat(name: str, *woerter) -> bool:
@@ -273,8 +296,9 @@ def _hat(name: str, *woerter) -> bool:
 
 
 def _materialtabelle(archiv, terrain_id: str):
-    """[(Dateiname, Shader, Dreiecke)] der eindeutigen Render-Materialien des Hauptgeländes."""
+    """[(Dateiname, Shader, Dreiecke, Kieslagen)] der eindeutigen Render-Materialien des Hauptgeländes."""
     from ego import grafik as g
+    from .spiel_weltkarten import kieslagen
     t = g.Terrain.aus_bytes(archiv.find(terrain_id).data())
     zaehler = {}
     for z in t.zeichnungen:
@@ -285,13 +309,14 @@ def _materialtabelle(archiv, terrain_id: str):
         if namen.count(name) != 1 or i >= len(t.material_puffer) or t.material_puffer[i][0] < 0:
             continue
         r = archiv.find(kennung)
-        shader = ""
+        shader, kies = "", ()
         if r is not None:
             try:
-                shader = g.Material.aus_bytes(r.data()).shader.rsplit("/", 1)[-1].split(".")[0]
+                m = g.Material.aus_bytes(r.data())
+                shader, kies = m.shader.rsplit("/", 1)[-1].split(".")[0], tuple(kieslagen(m))
             except Exception:  # noqa: BLE001 – unlesbares Material: nur nach Name zuordnen
                 shader = ""
-        erg.append((name, shader, zaehler.get(i, 0)))
+        erg.append((name, shader, zaehler.get(i, 0), kies))
     return erg
 
 
@@ -326,10 +351,15 @@ def klassen_ableiten(tabelle) -> Tuple[dict, Tuple[str, str], str]:
              or asphalt)
     gras = (_waehlen(tabelle, lambda n, s: s.startswith(_GRAS) and _hat(n, "grass") and _hat(n, "infield", "inner"))
             or _waehlen(tabelle, lambda n, s: s.startswith(_GRAS) and _hat(n, "grass"))
-            or _waehlen(tabelle, lambda n, s: s.startswith(_GRAS)) or asphalt)
+            or _waehlen(tabelle, lambda n, s: s.startswith(_GRAS))
+            # Ohne Wiesenmaterial das größte Gras mit einfachem Bodenshader; bis 25.12.2026 lag in Las Vegas Asphalt neben der Strecke
+            or _waehlen(tabelle, lambda n, s: s.startswith(_BODEN) and _hat(n, "grass", "turf", "lawn") and not _hat(n, "decal"))
+            or asphalt)
     grund = (_waehlen(tabelle, lambda n, s: s.startswith(_GRAS) and _hat(n, "grass") and _hat(n, "outfield", "outer"))
              or gras)
-    kies = _waehlen(tabelle, lambda n, s: _hat(n, "gravel"), gras)
+    # Zandvoort nennt sein Kiesmaterial ``zan_bm_track_b``: ohne „gravel“ im Namen entscheidet die Kieslage (25.12.2026, vorher Gras)
+    mit_kies = [e for e in tabelle if len(e) > 3 and e[3] and e[1].startswith(_GRAS)]
+    kies = _waehlen(tabelle, lambda n, s: _hat(n, "gravel")) or _waehlen(mit_kies, lambda n, s: True, gras)
     auslauf = (_waehlen(tabelle, lambda n, s: ribbon(n, s) and _hat(n, "off", "outfield", "runoff", "tarmac")
                         and _hat(n, "grey", "gray", "tarmac") and not _hat(n, "pit"))
                or _waehlen(tabelle, lambda n, s: ribbon(n, s) and _hat(n, "off", "outfield", "runoff") and not _hat(
@@ -347,6 +377,39 @@ def klassen_ableiten(tabelle) -> Tuple[dict, Tuple[str, str], str]:
         'kunstrasen': (kunst, 'ASTR'),
     }
     return klassen, (grund, 'GRS+'), kunst
+
+
+def texturmass(archiv, terrain_id: str, material: str) -> Optional[Tuple[float, float]]:
+    """Meter je Wiederholung (u, v) der Textur von ``material`` im Original, flächengewichteter Median; ``None`` = nicht messbar oder
+    außerhalb ``TEXTURMASS_M``.
+
+    Der Kies der Spielstrecken ist unterschiedlich gekachelt (Austin 2,7 × 4,1 m, Silverstone 34 × 32 m). Mit festen 32 m war er auf
+    Austin, Monza, dem Hungaroring, Spielberg, Montréal und in Las Vegas bis zum Zwölffachen gestreckt und unscharf (25.12.2026)."""
+    import numpy as np
+    from ego import grafik as g
+    from ego import grafik_terrain as gt
+    t = g.Terrain.aus_bytes(archiv.find(terrain_id).data())
+    nummern = {i for i, m in enumerate(t.materialien) if m.rsplit("/", 1)[-1] == material}
+    werte, flaechen = [], []
+    for n in gt.terrain_lesen(archiv, terrain_id, nur=nummern):
+        p, u = np.asarray(n.positionen, float)[n.dreiecke], np.asarray(n.uvs, float)[n.dreiecke]
+        e1, e2, f1, f2 = p[:, 1] - p[:, 0], p[:, 2] - p[:, 0], u[:, 1] - u[:, 0], u[:, 2] - u[:, 0]
+        a, b, c = (np.einsum("ij,ij->i", x, y) for x, y in ((e1, e1), (e1, e2), (e2, e2)))
+        det = a * c - b * b
+        ok = det > 1e-6
+        e1, e2, f1, f2, a, b, c, det = (x[ok] for x in (e1, e2, f1, f2, a, b, c, det))
+        g1, g2 = (c[:, None] * e1 - b[:, None] * e2) / det[:, None], (a[:, None] * e2 - b[:, None] * e1) / det[:, None]
+        werte.append(np.linalg.norm(f1[:, :, None] * g1[:, None] + f2[:, :, None] * g2[:, None], axis=2))
+        flaechen.append(np.sqrt(det) / 2.0)
+    if not werte or not sum(len(w) for w in werte):
+        return None
+    werte, flaechen = np.concatenate(werte), np.concatenate(flaechen)
+    mass = []
+    for achse in (0, 1):
+        o = np.argsort(werte[:, achse])
+        dichte = float(werte[o, achse][np.searchsorted(np.cumsum(flaechen[o]), flaechen.sum() / 2.0)])
+        mass.append(1.0 / dichte if dichte > 1e-9 else float("inf"))
+    return (round(mass[0], 2), round(mass[1], 2)) if all(TEXTURMASS_M[0] <= m <= TEXTURMASS_M[1] for m in mass) else None
 
 
 def _gelaende(archiv):
@@ -395,7 +458,7 @@ def hoehe_messen(archiv, terrain_id: str, aussen: str = "", mitte=(0.0, 0.0), ka
 
 def _kuerzel(tabelle) -> str:
     from collections import Counter
-    c = Counter(n.split("_", 1)[0] for n, _, _ in tabelle if "_" in n and not n.startswith("decal"))
+    c = Counter(e[0].split("_", 1)[0] for e in tabelle if "_" in e[0] and not e[0].startswith("decal"))
     return c.most_common(1)[0][0] if c else ""
 
 
@@ -464,8 +527,14 @@ def aus_spielarchiv(archiv, name: str = "", loch_mitte=None, feld=None) -> Profi
     sponsoren = tuple(e for e in ("objects_sponsors", "objects_sponsors_next", "objects_sponsors_prev")
                       if "%s-%s.layer" % (code, e) in ebenen_da) or ("objects_sponsors",)
     k = _kuerzel_aus_karten(archiv) or _kuerzel(tabelle)
+    uv = {}
+    kies = texturmass(archiv, haupt, klassen["kies"][0]) if klassen["kies"][0] != klassen["asphalt"][0] else None
+    if kies:
+        uv["PERIODE_KIES"] = kies
+    if next(e[1] for e in tabelle if e[0] == klassen["gras"][0]).startswith(_BODEN):
+        uv["PERIODE_GRAS"] = KACHEL_GRAS_M
     return Profil(name=name or code, code=code, terrain=haupt, aussen=aussen or "", physik=physik, klassen=klassen,
                   grund=grund, kunstrasen=kunst, ebenen=dict(SPIEL_EBENEN), loch_mitte=tuple(loch_mitte),
-                  aussen_behalten=True, uv={}, kuerzel=k, feld=float(feld),
+                  aussen_behalten=True, uv=uv, kuerzel=k, feld=float(feld),
                   startbruecke=startbruecke_finden(archiv, code),
                   sponsorenebenen=sponsoren, randstein_farbmodus="dunkel")

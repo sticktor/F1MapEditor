@@ -82,8 +82,8 @@ def einfaerben_dunkel(rgba: np.ndarray, ziel, v_bereich: Optional[Tuple[float, f
     return _umfaerben(a, gewicht, ziel, grund=0.5), float((gewicht > 0.5).mean())
 
 
-def einfaerben(rgba: np.ndarray, ziel) -> Tuple[np.ndarray, float]:
-    """Rote Texel (Farbton ±25°, Sättigung > 0,25) in ``ziel`` umfärben; Rückgabe (Bild, Anteil umgefärbter Texel)."""
+def einfaerben(rgba: np.ndarray, ziel, toleranz: float = 25.0) -> Tuple[np.ndarray, float]:
+    """Rote Texel (Farbton ±``toleranz``, Sättigung > 0,25) in ``ziel`` umfärben; Rückgabe (Bild, Anteil umgefärbter Texel)."""
     a = np.asarray(rgba, np.uint8).copy()
     f = a[..., :3].astype(np.float64) / 255.0
     mx, mn = f.max(2), f.min(2)
@@ -91,7 +91,7 @@ def einfaerben(rgba: np.ndarray, ziel) -> Tuple[np.ndarray, float]:
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
     hue = (np.degrees(np.arctan2(np.sqrt(3) * (g - b), 2 * r - g - b)) + 360.0) % 360.0
     abstand = np.minimum(hue, 360.0 - hue)                       # Abstand zu Rot (0°)
-    gewicht = np.clip((sat - 0.25) / 0.2, 0, 1) * np.clip((25.0 - abstand) / 10.0, 0, 1)
+    gewicht = np.clip((sat - 0.25) / 0.2, 0, 1) * np.clip((toleranz - abstand) / 10.0, 0, 1)
     if not gewicht.any():
         return a, 0.0
     v_ref = float(np.average(mx, weights=gewicht))
@@ -102,6 +102,23 @@ def einfaerben(rgba: np.ndarray, ziel) -> Tuple[np.ndarray, float]:
     f = f * (1 - gewicht[..., None]) + neu * gewicht[..., None]
     a[..., :3] = np.clip(f * 255.0 + 0.5, 0, 255).astype(np.uint8)
     return a, float((gewicht > 0.5).mean())
+
+
+#: Kleinster umgefärbter Anteil der Textur, ab dem es Streifen sind; darunter trifft es nur Fugen und Schmutz (gemessen über alle
+#: Spielstrecken: Streifen 14–59 %, Schmutz höchstens 5 %)
+MIN_ANTEIL = 0.10
+#: Farbton-Toleranz für Rot bei Spielstrecken: Las Vegas und Miami haben orange Blöcke (17°)
+TOLERANZ_SPIEL = 32.0
+
+
+def _spielstrecke_einfaerben(rgba: np.ndarray, ziel, v_bereich) -> Tuple[np.ndarray, float, str]:
+    """Randstein einer Spielstrecke: schwarze Blöcke (Silverstone), sonst rote; ohne Streifen Anteil 0 (23.12.2026: Bahrain,
+    Suzuka, Madrid, Spa … sind rot, „dunkel“ färbte dort nur Fugen)."""
+    neu, anteil = einfaerben_dunkel(rgba, ziel, v_bereich)
+    if anteil >= MIN_ANTEIL:
+        return neu, anteil, "dunkel"
+    neu, anteil = einfaerben(rgba, ziel, TOLERANZ_SPIEL)
+    return (neu, anteil, "rot") if anteil >= MIN_ANTEIL else (rgba, 0.0, "ohne")
 
 
 def einsetzen(archiv, traeger_zip: str, farbe, *, max_px: int = 2048, profil=None) -> dict:
@@ -118,9 +135,12 @@ def einsetzen(archiv, traeger_zip: str, farbe, *, max_px: int = 2048, profil=Non
     mat = next((r for r in archiv.resources if r.identifier.endswith("/terrain/materials/" + material)), None)
     if mat is None:
         raise RandsteinFarbeFehler("%s missing in the base package" % material)
-    kennung = grafik.Material.aus_bytes(mat.data()).texturen().get("me_albedoMap")
+    texturen = grafik.Material.aus_bytes(mat.data()).texturen()
+    kennung = texturen.get("me_albedoMap") or texturen.get("me_baseAlbedoMap")          # lt_ribbon nennt sie anders
     if not kennung:
         raise RandsteinFarbeFehler("%s has no albedo map" % material)
+    if profil is not None and material == profil.klassen["asphalt"][0]:       # Montreal: Randsteine tragen das Asphaltmaterial
+        raise RandsteinFarbeFehler("the kerbs of this base package use the texture of the track surface")
     t = ansicht_assets.Traeger(traeger_zip, tempfile.mkdtemp(prefix="randstein_"))
     try:
         bild = t.bild(kennung, max_px)
@@ -130,11 +150,11 @@ def einsetzen(archiv, traeger_zip: str, farbe, *, max_px: int = 2048, profil=Non
         raise RandsteinFarbeFehler("Kerb texture not readable: %s" % kennung)
     if modus == "dunkel":
         v_bereich = tuple((getattr(profil, "uv", None) or {}).get("RANDSTEIN_V") or (0.0, 1.0))
-        rgba, anteil = einfaerben_dunkel(np.asarray(bild.convert("RGBA")), ziel, v_bereich)
+        rgba, anteil, modus = _spielstrecke_einfaerben(np.asarray(bild.convert("RGBA")), ziel, v_bereich)
     else:
         rgba, anteil = einfaerben(np.asarray(bild.convert("RGBA")), ziel)
     if anteil <= 0:
-        raise RandsteinFarbeFehler("Kerb texture %s has no texels to recolour (mode %s)" % (kennung, modus))
+        raise RandsteinFarbeFehler("the kerb texture %s has no red or black blocks" % kennung.split("?")[0].rsplit("/", 1)[-1])
     gts.textur_ersetzen(archiv, kennung, rgba, mips="voll")
     return {"farbe": farbe, "rgb": list(ziel), "geaendert": True, "textur": kennung, "anteil": round(anteil, 3),
             "groesse": list(bild.size), "modus": modus, "material": material}

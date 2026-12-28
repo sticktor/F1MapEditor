@@ -24,7 +24,7 @@ workspace (panels and tabs under <i>View</i>, splitter sizes, front tab) is reme
 <tr><td><b>Right-click</b></td><td>Commands for the spot under the mouse: point or segment (properties, corner, smooth, open lap here, delete), line (insert a point), zone, camera, corner, environment object or empty map (whole track, tool); also the Menu key</td></tr>
 <tr><td><b>Home</b> · <b>F</b></td><td>Fit the whole track · show selection</td></tr>
 <tr><td><b>Drag a box</b></td><td>Select several objects (Shift adds, Ctrl toggles, Ctrl+A all)</td></tr>
-<tr><td><b>Drag selected points</b></td><td>Move; arrow keys 0.1 m, Shift+arrow 1 m</td></tr>
+<tr><td><b>Drag the selection</b></td><td>Move all selected points: drag the square handle with the arrows, the yellow line between selected neighbours or one of the points; arrow keys 0.1 m, Shift+arrow 1 m</td></tr>
 <tr><td><b>Round handle</b></td><td>Rotate the selection (Shift: 15° steps, R / Shift+R: ±1°)</td></tr>
 <tr><td><b>Double-click on the line</b></td><td>Insert a point</td></tr>
 <tr><td><b>Del</b> · <b>Esc</b></td><td>Delete selection · cancel the current gesture</td></tr>
@@ -88,6 +88,42 @@ physics</b> (kerbs, grass strips, gravel or asphalt run-off, barrier distance) a
 tents … as environment objects, without objects on the new track). If a track does not fit into the game world it is rotated
 first (Monza, Spa, Baku); only if that is not enough does the editor offer to scale it down. Suzuka crosses itself; its higher part is
 built as a bridge (see <a href="#bridges">Bridges</a>). <i>Other file …</i> reads the ERP or package of a mod (scenery only from an ERP).</p>
+<h3><a name="original"></a>Keep the original track</h3>
+<p>Load a game track and choose the <b>same track as the base package</b> (the editor suggests it): then <i>Keep the original track and
+rebuild only what I change</i> is ticked. The base package already contains the track exactly as in the game, and the build leaves
+everything you don't change as it is: terrain, buildings, trees, crowds, lighting, race logic and AI driving data. Replaced are only the
+sections you change:</p>
+<ul><li><b>Layout, height, width, banking:</b> the new piece of road joins the original at both ends. Gravel traps, run-off and
+barriers of the original stay where the track has at least 12 m of run-off and the barrier is 9 m or more from the new road; elsewhere the
+new piece gets its own barriers, which meet the old ones. The old road takes the ground beside it (grass, gravel or asphalt), and what
+stands in the way disappears. The AI gets racing line, corners and braking lines for the new piece.</li>
+<li><b>Kerbs, run-off, barriers:</b> only the side you change is replaced, the road stays.</li>
+<li><b>Added or exchanged:</b> environment objects, own models, grandstand crowds, DRS and Straight Mode zones, sectors, pit lane speed
+limit, track surface, tyre marks, kerb colour, flag, loading pictures and name.</li>
+<li><b>Start/finish line:</b> timing, starting grid with its painted boxes, start lights and gantry move with it. The pit lane stays where it
+is; so do racing line, AI, zones and scenery.</li>
+<li><b>Driving direction:</b> pit lane, garages, buildings, crowds and terrain stay, as on the game's own reversed tracks. Racing line, AI,
+starting grid, distance boards and signs are made for the new direction, and the teams swap garages.</li>
+<li><b>Pit lane, or the track next to it:</b> only the pit area is rebuilt with a pit lane made from your settings. A part of the original pit
+lane outside of it stays as asphalt.</li></ul>
+<p>The <i>Checks</i> tab and the build window say what is rebuilt. The original can only not be kept if a new section touches another part of the
+track; the build then rebuilds the whole track, takes buildings, trees and terrain from the game again, fills the stands and puts advertising on the walls (<i>Properties → Look and identity</i>, on
+for these imports) and says why. Without effect while the original is kept: hills and terrain brush, landscape and colour tone, wall advertising, the
+grid of 26 cars, replay cameras. The map shows the original underneath your track (layer <i>Original track</i>): surfaces,
+buildings, stands, barriers and trees. The 3D view shows it too, in plain colours; your own road appears there in the sections you change.</p>
+<h3><a name="assettocorsa"></a>Import a track from Assetto Corsa</h3>
+<p><b>Project → New from template …</b>, source <i>Assetto Corsa track</i>: choose the track folder (content/tracks/&lt;name&gt;), the
+downloaded archive (.zip, .7z, .rar) or the .kn5 file, then the layout. The editor only reads the files. It imports the
+<b>layout and heights</b> from the AI line, the <b>real road edges, width and banking</b> from the model, optionally also the <b>pit
+lane, DRS zones, sectors and starting grid</b>, the <b>side areas</b> (kerbs, grass strips, gravel, asphalt run-off, guard rails, tyre
+walls and fences; where the original has no wall, there is none), the <b>terrain</b> as a height map and the <b>scenery</b>. Buildings
+and other objects become own models of the project with their textures (large tiles, group <i>Assetto Corsa</i>); trees are replaced by
+trees of F1 25. Everything on the road, in the pit lane and at the barriers is left out, because the build sets its own there.</p>
+<p>A track without an AI line (ai/fast_lane.ai) is read from its road surface, beginning at the start line. That works for simple
+circuits; please check the route. Only closed circuits can be imported, and models protected by their author cannot be read. Many tracks
+are narrower than Formula 1 tracks; <b>Size</b> in the dialog enlarges road, heights, terrain and scenery together. Lighting, animated objects and spectators
+are not imported.</p>
+<p>Tracks belong to their authors; please check whether the author allows converting the track.</p>
 <h3><a name="combine"></a>Combining tracks: copy and paste points</h3>
 <p>Copy selected points (or segments) with <b>Ctrl+C</b> or cut them with <b>Ctrl+X</b>, and paste them with <b>Ctrl+V</b> into
 another or the same track, also between two open Mapeditor windows. The shortcuts work in the map, and every command is in the
@@ -107,6 +143,17 @@ metres (starting value: length of the current preview). It scales around the tra
 radii, cross-section sections, finish line, DRS and Straight Mode zones, pit entry and exit, and the position of environment
 objects and hills. Heights in metres, widths and the size of objects stay, so a longer track becomes flatter. One step,
 Ctrl+Z undoes it.</p>
+<h3><a name="reverse"></a>Reverse the driving direction</h3>
+<p><b>Edit → Reverse driving direction</b> (also a button under <i>Properties → Road (whole track)</i> and <i>Start / finish</i>) lets
+the cars drive the lap the other way round. The track stays exactly where it is, together with scenery and terrain. Finish line and
+pit lane keep their place: seen in driving direction the pit lane is now on the other side, entry and exit swap, and pole position
+stays on the same side of the road. DRS and Straight Mode zones keep their straights; sections, corner settings and sector limits
+keep their place. One step, Ctrl+Z undoes it.</p>
+<p>Automatic kerbs, gravel beds, distance boards, racing line and AI follow the new direction by themselves. Two things are worth a look
+afterwards: run-off you set by hand was made for the other direction (the assistants <i>Run-off and barriers by speed</i> and <i>Kerbs by
+racing line</i> suggest new values), and advertising that faced the drivers is now seen from behind. A track imported with <i>Keep the original
+track</i> keeps its terrain, buildings, crowds and pit lane (see <a href="#original">Keep the original track</a>). F1 25 already contains
+Austria, Silverstone and Zandvoort in reverse with their own AI: load those with <i>New from template</i>.</p>
 <h3><a name="segment"></a>Segment tracks</h3>
 <p>Dragging the end of a segment changes its length or angle, the yellow square on an arc its radius. Left: <i>+ Straight</i>,
 <i>+ Arc</i>, <i>Split segment</i> and <i>Delete</i>; the list shows one line per segment (the tooltip shows all of it).
@@ -128,7 +175,8 @@ The selection is linked with the map and the list.</p>
 <h3><a name="banking"></a>Banking (tilt to the side)</h3>
 <p>Select corner(s) or points, set the amount on the right in the <i>Banking</i> field (quick buttons Flat, 2°, 4°,
 FIA max) and choose the side: <i>Corner inside lower</i> adapts to every corner, for straights
-<i>left higher</i> or <i>right higher</i>. The change only affects the selection; the generator smooths the transitions.
+<i>left higher</i> or <i>right higher</i>. The change only affects the selection; the generator smooths the transitions. Where cars are fast, it starts to tilt
+the road earlier, so the wheels stay on the ground (hint GE-07); in the corner itself your value stays.
 <i>All corners automatically</i> banks the whole track by corner radius (tight = the set amount, flat from R 500 m),
 <i>All flat</i> removes all banking. Check: the <i>Banking</i> and <i>Cross-section</i> tabs below.
 In the <i>Banking</i> tab the banking can be edited like the height profile: drag points (for segments the segment
@@ -217,7 +265,7 @@ when a sausage kerb is within 2 m of the racing line, for example right at the r
 <h3><a name="ground"></a>Ground and surroundings</h3>
 <p>Under <i>Look and identity</i>, <b>Own ground and surroundings maps</b> replaces the template's aerial photos: the ground comes from the track surfaces, the racing line sits on the asphalt and the surroundings match hills and mountains. <b>Landscape</b> selects grass or desert (no ground cover), <b>Colour tone</b> tints grass and surroundings dry, lush or autumnal. The option is on by default.</p>
 <h3><a name="look"></a>Look and identity</h3>
-<p><i>Properties → <b>Look and identity</b></i> (shown first in the <i>Environment</i> workspace) holds what the track looks like and is called in the game: the track name in the menus, the flag, the track surface and tyre marks of a game track, and the ground and surroundings maps. Every build uses these values, Ctrl+Z undoes a change; the build dialog only shows a summary with a <i>change …</i> link.</p>
+<p><i>Properties → <b>Look and identity</b></i> (shown first in the <i>Environment</i> workspace) holds what the track looks like and is called in the game: the track name in the menus, the flag, the track surface and tyre marks of a game track, and the ground and surroundings maps. Every build uses these values, Ctrl+Z undoes a change; the build dialog only shows a summary with a <i>change …</i> link. Another track surface works on every base package; Bahrain, Imola, Madrid, Melbourne and Suzuka always keep their own tyre marks.</p>
 <p>Also here: <b>Grandstand crowd</b> fills grandstands of the game tracks (placed from the environment catalogue) with the seats of their original track, <b>Crowd clothing colours</b> takes the colours of a game track (Swofty builds), <b>Wall advertising</b> repeats the sponsors of Silverstone, Baku or Monaco on walls, guardrails and catch fences (needs Silverstone in your game folder), and <b>Loading images</b> replaces the six loading and preview pictures with your own. Thanks to fb41974-lang for these options (PR #11).</p>
 <h3><a name="env"></a>Environment (trees, buildings, tents …)</h3>
 <p>Tab <i>Environment</i>: on the left the catalogue of the game models (search, category, size; your own models on top), on the right the tabs <i>Model</i> (preview and details), <i>Plant area</i> and <i>Row along the track</i> – the tool picks the matching tab, and the right column shows the fields of a selection only when something is selected. Choose a model and click the
@@ -277,7 +325,7 @@ the mod is deactivated there, the transfer restores the remembered database acti
 installation of a track code and its first activation (“Activate mod”) go once through the Track Installer or EGO
 editor. <i>Tools → Clean up old builds …</i> deletes old builds and packages
 after confirmation.</p>
-<p><b>Base package.</b> When you create a project (<i>New</i>, <i>New from template</i>, <i>Generate suggestion</i>) and in the build dialog you choose the world the track is built into: <i>Portimão mod (download)</i> or a track from your own F1 25 (every calendar track except Monaco – see <i>Why not Monaco?</i> – from Melbourne to Abu Dhabi, each tested in the game). The base package decides surfaces and kerbs, garages and pit buildings, lighting, sky, the surroundings outside the 2 × 2 km area and the AI driving data. Track, heights, pit lane, track logic, minimap and your objects are always made by the editor. A game track is extracted once from your game folder at the first build (read only, about a minute, about 620 MB). Monaco is listed greyed out as <i>not suitable</i> (town on a steep slope, parts of the surroundings float). Every entry explains itself in its tooltip.</p>
+<p><b>Base package.</b> When you create a project (<i>New</i>, <i>New from template</i>, <i>Generate suggestion</i>) and in the build dialog you choose the world the track is built into: <i>Portimão mod (download)</i> or a track from your own F1 25 (every calendar track from Melbourne to Abu Dhabi, Spielberg, Silverstone and Zandvoort also in reverse; Monaco only for itself, see <i>Monaco as the base package</i>, each tested in the game). The base package decides surfaces and kerbs, garages and pit buildings, lighting, sky, the surroundings outside the 2 × 2 km area and the AI driving data. Track, heights, pit lane, track logic, minimap and your objects are always made by the editor. A game track is extracted once from your game folder at the first build (read only, about a minute, about 620 MB). Every entry explains itself in its tooltip.</p>
 <p><b>Setting it up.</b> Every build needs a base package: either a track from your own F1 25 (no download at all, recommended: pick a track in the dialog and click <i>Build from my game</i>) or the Portimão mod (about 2.9 GB, version 1.0.2 recommended). If it is missing,
 <i>Check and build</i> asks whether you saved it elsewhere or still need to download it; <i>Tools → Settings → Base package</i> does the same
 beforehand. <i>Download from Overtake …</i> opens the page in your browser (the download needs a free Overtake account; the editor never
@@ -290,9 +338,10 @@ from the launcher, offline and without EA AntiCheat. Quick swap isn't needed for
 <p><b>Swofty Launcher</b> loads your tracks into F1 25 without changing the game files. If it is not installed yet, get it from <i>f1.swofty.net</i>; the editor offers the link whenever it cannot find <i>swofty.exe</i>.</p>
 <p><b>Install and start</b> (the main button after the build) and <b>Install in launcher</b> (under <i>More</i>) do this for you; the first time, the editor asks for <i>swofty.exe</i>. After the game ends, the dialog shows the session summary with crash data and saves it in the work folder. <b>Read last session</b> (under <i>More</i>) does the same for a start from the launcher.
 <b>Grid 26 cars</b> adds the places to the world; the cars themselves come from an addon such as Custom Grid Size.</p>
-<h3><a name="monaco"></a>Why not Monaco?</h3>
-<p>Your track is built into the world of a base package: it replaces the inside of a free area of 2 × 2 km, and the surroundings of the base package stay around it. Monaco has no such area – the town climbs the slope right up to the barriers. A new track there would leave houses, façades and trees floating in the air, so Monaco is not available as a base package. It is not in the list.</p>
-<p>Monaco's <b>layout</b> does work: <i>Project → New from template … → Game track from F1 25 → Monaco</i> imports the centre line with its heights, pit lane, zones and starting grid and builds them into another base package. The editor suggests Silverstone: tested in the game, the layout looks clean in its flat world. Worlds with a sea or a town at a different height (Baku, Singapore) put water over the harbour section or leave parts of their own track floating.</p>
+<h3><a name="monaco"></a>Monaco as the base package</h3>
+<p>Your track is built into the world of a base package: it replaces the inside of a free area of 2 × 2 km, and the surroundings of the base package stay around it. Monaco has no such area – the town climbs the slope right up to the barriers, and another track there would leave houses, façades and trees floating in the air. The list therefore shows Monaco only when your project <b>is</b> Monaco.</p>
+<p><b>Changing Monaco itself:</b> <i>Project → New from template … → Game track from F1 25 → Monaco</i>. The base package is then Monaco too, and the original is always kept: move corners, change kerbs, barriers, run-off, zones or the pit lane, move the start/finish line or reverse the driving direction, and only that is rebuilt. If a new section touches another part of the track, the original can't be kept; the build window then says so and asks for another base package.</p>
+<p><b>Only the layout:</b> choose another base package in the same dialog. Centre line, heights, pit lane, zones and starting grid are then built into that world. Silverstone suits it best: tested in the game, the layout looks clean in its flat world. Worlds with a sea or a town at a different height (Baku, Singapore) put water over the harbour section or leave parts of their own track floating.</p>
 <h2><a name="kap_care"></a>Settings and maintenance</h2>
 <h3><a name="care"></a>Settings, playtests and cleaning up</h3>
 <p><b>Tools → Settings …</b> (Ctrl+,) collects what you set up once for all projects: language, the daily update check, the F1 25 game folder, the Swofty Launcher (swofty.exe) and the base package. Each line shows the current state; <i>Change …</i> or <i>Set up …</i> starts the same steps as before. Settings of the open project – game world offset, toolkit – and opening a generator output or a project folder are under <i>Tools → Advanced</i>.</p>

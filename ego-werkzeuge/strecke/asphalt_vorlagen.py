@@ -21,7 +21,9 @@ DATEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "daten", "fahrb
 VORSCHAU_GROESSE = {"asphalt": (160, 160), "skid": (80, 160)}
 ZIEL_MATERIAL = "por_track_a.material"
 SKID_SLOT = "me_racingSkidsMap"
-#: Zielslot (por_track_a) ← Quellslot je Shader
+#: Texturplatz je Bedeutung und Shader; die Bedeutung heißt wie im Katalog (Namen von ``ts_ribbon``). Gilt für beide Richtungen:
+#: Quelle der Vorlage und Ziel im Grundpaket. ``lt_ribbon`` (Bahrain, Imola, Madrid, Melbourne, Suzuka) nennt die drei Grundkarten
+#: anders und hat keine Detailkarten (23.12.2026).
 SLOTS = {
     "ts_ribbon": {s: s for s in ("me_albedoMap", "me_normalMap", "me_surfaceMap", "me_detailAlbedoMap",
                                  "me_detailSurfaceMap")},
@@ -41,7 +43,8 @@ def _katalog_pfad(pfad=None):
 
 
 def katalog_laden(pfad=None) -> dict:
-    """``fahrbahn.json``: {version, asphalt: {reihenfolge, vorlagen}, skid: {…}}."""
+    """``fahrbahn.json``: {version, asphalt: {reihenfolge, vorlagen}, skid: {…, ohne_tausch}}. ``skid.ohne_tausch``: Spielstrecken,
+    die als Grundpaket ihre eigenen Reifenspuren behalten (ihr Shader hat keinen Platz ``me_racingSkidsMap``)."""
     p = _katalog_pfad(pfad)
     if not os.path.isfile(p):
         return {"version": 2, "asphalt": {"reihenfolge": [], "vorlagen": {}},
@@ -97,6 +100,11 @@ def _shader_art(shader: str):
         if shader.endswith("/" + art + ".nefx2"):
             return art
     return None
+
+
+def ziel_plaetze(shader: str) -> dict:
+    """{Bedeutung: Texturplatz} eines Zielmaterials; unbekannte Shader zählen wie ``ts_ribbon``."""
+    return SLOTS[_shader_art(shader) or "ts_ribbon"]
 
 
 def _hauptmaterial(kandidaten):
@@ -175,7 +183,8 @@ def einsetzen(archiv: erp.ErpFile, vorlage: str, *, spielordner=None, code="port
     strecke = eintrag.get("strecke") or key
     material = _ziel_material(archiv)
     ziel_mat = grafik.Material.aus_bytes(material.fragments[0].read())
-    slots = eintrag.get("slots") or {}
+    plaetze = ziel_plaetze(ziel_mat.shader)
+    slots = {s: k for s, k in (eintrag.get("slots") or {}).items() if s in plaetze}      # nur, was das Ziel aufnehmen kann
     if not slots:
         raise VorlagenFehler("Template %s has no texture slots" % key)
     start = [kennung.split("?")[0] for kennung in slots.values()]
@@ -190,17 +199,20 @@ def einsetzen(archiv: erp.ErpFile, vorlage: str, *, spielordner=None, code="port
     alt = ziel_mat.texturen()
     tausch = {}
     for slot, kennung in slots.items():
-        alt_k = alt.get(slot)
+        alt_k = alt.get(plaetze[slot])
         if alt_k:
             tausch[alt_k] = kennung.split("?")[0]
     if not tausch:
-        raise VorlagenFehler("The asphalt material of the base package has none of the slots %s" % sorted(slots))
+        raise VorlagenFehler("The asphalt material of the base package has none of the slots %s"
+                             % sorted(plaetze[s] for s in slots))
     fehlend = [k for k in tausch.values() if archiv.find(k) is None]
     if fehlend:
         raise VorlagenFehler("Textures missing after copying for %s: %s" % (key, ", ".join(fehlend[:5])))
     konstanten = {}
     quelle_mat_kennung = eintrag.get("material")
-    if quelle_mat_kennung and not eintrag.get("experimentell"):
+    # Kachelmaß und Grundton gehören zur Textur und heißen in beiden Shadern gleich. ``experimentell`` (lt_ribbon als Quelle) gilt
+    # nur, solange das Ziel ein ts_ribbon ist: dort bleibt es wie bisher bei den Texturen
+    if quelle_mat_kennung and (_shader_art(ziel_mat.shader) == "lt_ribbon" or not eintrag.get("experimentell")):
         with erp.open_erp(_strecken_erp(spiel, strecke)) as q:
             qres = q.find(quelle_mat_kennung)
             if qres is not None:
@@ -217,9 +229,13 @@ def einsetzen(archiv: erp.ErpFile, vorlage: str, *, spielordner=None, code="port
 KUNSTRASEN_SLOTS = {"me_albedoMap": ("me_baseAlbedoMap", "me_albedoMap", "me_smoothTarmacMap"),
                     "me_normalMap": ("me_baseNormalMap", "me_normalMap", "me_smoothNormalMap"),
                     "me_surfaceMap": ("me_baseSurfaceMap", "me_surfaceMap")}
-#: Asphaltanteile des Zielmaterials neutralisieren (sonst graue Detailtextur, aufgehellter Grundton, Staub)
+#: Asphaltanteile des Zielmaterials neutralisieren (sonst graue Detailtextur, aufgehellter Grundton, Staub; bei ``lt_ribbon`` das
+#: großflächige Asphaltmuster und der Gummiabrieb)
 KUNSTRASEN_KONSTANTEN = {"me_baseMapTint": (1.0, 1.0, 1.0), "me_detailStrength": (0.0,),
-                         "me_detailRoughnessStrength": (0.0,), "me_dustStrength": (0.0,)}
+                         "me_detailRoughnessStrength": (0.0,), "me_dustStrength": (0.0,),
+                         "me_broadMapColourIntensity": (0.0,), "me_broadMapRoughnessIntensity": (0.0,),
+                         "me_broadMapNormalIntensity": (0.0,), "me_rubberingBlendMapIntensity": (0.0,),
+                         "me_saturationBlendMapIntensity": (0.0,)}
 
 
 def kunstrasen_einsetzen(archiv: erp.ErpFile, strecke: str, *, spielordner=None, code="portimao",
@@ -245,12 +261,13 @@ def kunstrasen_einsetzen(archiv: erp.ErpFile, strecke: str, *, spielordner=None,
         quelle_kennung = kandidaten[0].identifier
     ziel_mat = grafik.Material.aus_bytes(ziel.fragments[0].read())
     q_tex, z_tex = quelle.texturen(), ziel_mat.texturen()
-    zuordnung = {}
-    for z_slot, kandidaten in KUNSTRASEN_SLOTS.items():
+    zuordnung, plaetze = {}, ziel_plaetze(ziel_mat.shader)
+    for bedeutung, kandidaten in KUNSTRASEN_SLOTS.items():
+        z_slot = plaetze[bedeutung]
         q_slot = next((k for k in kandidaten if k in q_tex), None)
         if z_slot in z_tex and q_slot:
             zuordnung[z_slot] = q_slot
-    if "me_albedoMap" not in zuordnung:
+    if plaetze["me_albedoMap"] not in zuordnung:
         raise VorlagenFehler("%s and %s share no texture slots" % (quelle_kennung.rsplit("/", 1)[-1], ziel_material))
     gemeinsam = sorted(zuordnung)
     idx = _index_aus_erp(pfad)
@@ -284,7 +301,14 @@ def skid_einsetzen(archiv: erp.ErpFile, vorlage: str, *, spielordner=None, code=
         raise VorlagenFehler("Template %s has no skid texture" % key)
     strecke = eintrag.get("strecke") or "abu_dhabi"
     material = _ziel_material(archiv)
-    alt = grafik.Material.aus_bytes(material.fragments[0].read()).texturen().get(SKID_SLOT)
+    ziel_mat = grafik.Material.aus_bytes(material.fragments[0].read())
+    alt = ziel_mat.texturen().get(SKID_SLOT)
+    if not alt and _shader_art(ziel_mat.shader) == "lt_ribbon":
+        # ``me_skidMap`` belegt G und B anders (einzelne Bremsspuren und Kringel statt Gummiband der Ideallinie): Ein Tausch ergäbe
+        # falsche Muster, also bleiben die Spuren des Grundpakets
+        return {"vorlage": key, "beibehalten": True, "mipmaps": [],
+                "warnung": "Tyre marks %s: this base package uses another track shader, its own tyre marks stay"
+                           % (eintrag.get("name") or key)}
     if not alt:
         raise VorlagenFehler("The asphalt material of the base package has no slot %s" % SKID_SLOT)
     start = [quelle.split("?")[0]]
@@ -393,6 +417,7 @@ def asphalt_katalog_aus_roh(vorlagen_roh: dict, alt_asphalt=None) -> dict:
                 else "Carrier (Portimão) / " + _gruppen_name([s for s in traeger_aliase if s not in _TRAEGER_GRUNDALIASE]),
         "aliase": traeger_aliase,
         "vorschau": alt_t.get("vorschau") or "type12.png",
+        "grundton": list(TRAEGER_GRUNDTON),
     }
     reihenfolge = ["traeger"] + [k for k in reihenfolge if k != "traeger"]
     return {"reihenfolge": reihenfolge, "vorlagen": vorlagen}
@@ -496,6 +521,7 @@ def analysieren(spiel: str, ziel: Optional[str] = None, log=print, vorschau: boo
     alt = katalog_laden()
     asphalt = asphalt_katalog_aus_roh(vorlagen_roh, alt.get("asphalt"))
     skid = skid_katalog_aus_roh(skid_roh, alt.get("skid"))
+    skid["ohne_tausch"] = sorted(set(vorlagen_roh) - set(skid_roh))
     out = {
         "version": 2,
         "asphalt": asphalt,

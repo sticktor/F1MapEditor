@@ -14,7 +14,7 @@ Vertrag: `../../docs/editor_schnittstelle.md` (AP24), insbesondere §8.
 | `adapter.py` | Einzige Werkzeugimporte, Vorschau/Prüfung, CLI-Befehl, ProcessJob und BuildJob |
 | `paths.py` | Gemeinsamer Schreibschutz für Projekt-, Bau-, Paket- und Cacheziele |
 | `process_group.py` | Windows Job Object für Bauprozess und alle Kindprozesse |
-| `mapview.py` | Karte: Ebenen-Zeichnung, Gesten (Ziehen, Rahmen, Drehen), Drehgriff |
+| `mapview.py` | Karte: Ebenen-Zeichnung, Gesten (Ziehen, Rahmen, Drehen, Verschieben), Dreh- und Verschiebegriff |
 | `views.py` | Höhen-/Neigungsprofil und Querschnitt |
 | `window.py` | Projektabläufe, Eigenschaften, Meldungsfilter/-sprung, lesender Logikbaum |
 | `build.py` | Bauvorbereitung, Fortschritt, Abbruch, Ergebnis, Explorer und Spieltestdialog; übergibt `--umgebung` |

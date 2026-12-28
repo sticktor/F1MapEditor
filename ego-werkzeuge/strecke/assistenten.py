@@ -130,7 +130,7 @@ class Lage:
             else:
                 from . import rennlinie
                 rl = rennlinie.ideallinie_berechnen(
-                    rennlinie.mit_randstein(self.ml, self.qp, self.param["ideallinie"].get("randstein_nutzen", 0.0)),
+                    rennlinie.linienraum(self.ml, self.qp, self.param["ideallinie"]),
                     self.param)
                 s = np.mod(np.asarray(rl.s_ml, float), self.L)
                 v = np.asarray(rl.v, float) * 3.6

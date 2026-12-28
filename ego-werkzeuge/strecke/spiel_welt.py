@@ -21,6 +21,7 @@ Entscheidungen je Layer: ``LAYER_REGELN`` (mit Begründung, auch im Bericht
 import copy
 import hashlib
 import math
+import re
 import struct
 from collections import Counter, defaultdict
 
@@ -121,6 +122,7 @@ LAYER_REGELN = {
     "objects_garages_f1": (LEEREN, "Boxengebäude der alten Boxengasse"),
     "objects_garages_f1_myteam": (LEEREN, "Boxengebäude der alten Boxengasse"),
     "objects_garages_f2": (LEEREN, "Boxengebäude der alten Boxengasse"),
+    "objects_garages_*": (LEEREN, "Boxengebäude der alten Boxengasse (weitere Spielmodi, Rückwärtsstrecken)"),
     "animatedcharacters": (LEEREN, "Personen an der alten Boxenmauer"),
     "animatedcharacters_pitboard": (LEEREN, "Boxentafel-Halter an der alten Boxenmauer"),
     "grandstand-crowd": (LEEREN, "Zuschauer Tribünen (655 Zonen + CrowdPlacement-Instanz)"),
@@ -147,10 +149,13 @@ class WeltFehler(ValueError):
 
 # =============================================================================== Hilfen pkg
 def layer_kurzname(kennung, code="portimao"):
-    praefix = "eaid://environment_package/tracks/%s/wep/%s-" % (code, code)
+    """Name einer Ebene ohne ``<code>-``. Austin (``tex-speedtrees``) und Zandvoort (``zandvoort_common-audio_env``) haben Ebenen
+    ohne diesen Vorsatz; bis 25.12.2026 sah der Bau sie nicht, Austins Bäume blieben auf der neuen Strecke stehen."""
+    praefix = "eaid://environment_package/tracks/%s/wep/" % code
     if not kennung.startswith(praefix) or not kennung.endswith(".layer"):
         return None
-    return kennung[len(praefix):-len(".layer")]
+    name = kennung[len(praefix):-len(".layer")]
+    return name[len(code) + 1:] if name.startswith(code + "-") else name
 
 
 def layer_ressourcen(archiv, code="portimao"):
@@ -303,6 +308,10 @@ class TraegerZustand:
 
 # =============================================================================== Welt aufräumen
 UNBEKANNTER_LAYER = "unbekannter Layer: unverändert gelassen"
+#: Ebenen ohne eigene Regel auf einem Spiel-Grundpaket (25.12.2026): Diese Instanzarten sieht man, im Baufeld gehören sie zur alten
+#: Strecke. Alles andere (Klang, Licht, Kameras, Himmel, Auslöser, Gelände) bleibt.
+SICHTBARE_TEMPLATES = ("RenderModel", "PhysicsEntity", "PlayerTeamRenderModel", "DynamicLightStaticCollision", "Decal")
+UNBEKANNT_GERAEUMT = "Ebene ohne eigene Regel: Objekte der alten Strecke im Baufeld entfernt"
 
 
 def regel_fuer(regeln, kurz):
@@ -315,26 +324,83 @@ def regel_fuer(regeln, kurz):
     return (BEHALTEN, UNBEKANNTER_LAYER)
 
 
+#: Animierte Modelle, die zu Zwischensequenzen gehören (EventGraph): Intro-Flagge und Seilkamera
+ANIMIERT_FEST = ("intro_flag", "catcam")
+
+
+def ist_landmarke(inst) -> bool:
+    """Animiertes Modell der Kulisse (Riesenrad, drehende Turmspitze) in einer der Animationsebenen des Trägers."""
+    return bool(inst._wert("template") == "AnimModel" and inst.modell
+                and not any(n in (str(inst.modell) + str(inst.name)).lower() for n in ANIMIERT_FEST))
+
+
+#: Objekte ohne eingetragene Position stehen am Weltursprung, ihre Ecken sind Weltkoordinaten (ganze Straßenzüge, Lampenreihen, Streckenlinien): Hier
+#: entscheidet der Anteil der Dreiecke im Baufeld. So viel darf bei einem Bau am Feldrand hineinragen
+OHNE_ORT_ANTEIL = 0.05
+#: Ebenen, deren Objekte ohne Position immer bleiben: Himmel, Horizont, Gelände, Effekte; ferne Bäume passt ``spiel_vegetation`` an
+OHNE_ORT_FEST = re.compile(r"sky|vfx|scenery|landscape|terrain|tree|foliage|groundcover", re.I)
+
+
+def anteil_im_feld(idx, inst, profil) -> float:
+    """Anteil der Dreiecke eines Objekts ohne Position, die im Baufeld liegen (höchstens 2.000 Stichproben); 0 ohne lesbare Geometrie."""
+    from ego import grafik
+    from . import original_welt
+    try:
+        modell = grafik.GfxModell.aus_bytes(idx[grafik.modell_kennung(grafik.basis_kennung(inst.modell))].data())
+        teile = [P.mean(1) for _ib, _start, _ind, P, _oft in original_welt._zeichnungen(idx, modell)]
+    except (KeyError, ValueError, IndexError):
+        return 0.0
+    if not teile:
+        return 0.0
+    mitte = np.concatenate(teile)
+    return float(np.mean([profil.im_feld(q) for q in mitte[::max(1, len(mitte) // 2000)]]))
+
+
 def welt_aufraeumen(archiv, zustand, regeln=None):
     """Leert die Layer mit Regel LEEREN. Entfernt nur Instanzen des Original-Trägers, prüft vorher,
-    dass keine davon vom EventGraph angesprochen wird. Gibt einen Bericht je Layer zurück."""
+    dass keine davon vom EventGraph angesprochen wird. Auf Spielstrecken entfallen danach Schilder und Kleinteile, deren Gebäude
+    dabei verschwunden ist (``spiel_verwaist``, im Bericht ``verwaist``). Gibt einen Bericht je Layer zurück."""
     regeln = dict(regeln or LAYER_REGELN)
     profil = getattr(zustand, "profil", None)
     for kurz, regel in (getattr(profil, "ebenen", None) or {}).items():   # Ebenen der Spielstrecke (traegerprofil)
         regeln.setdefault(kurz, regel)
-    bericht = []
+    spielstrecke = bool(getattr(profil, "aussen_behalten", False))
+    if spielstrecke and "speedtrees-distant" in regeln:      # Zandvoort schreibt dieselbe Ebene mit Unterstrich (spiel_vegetation passt sie an)
+        regeln["speedtrees_distant"] = regeln["speedtrees-distant"]
+    bericht, entfernt = [], []
+    if spielstrecke:
+        from ego import grafik
+        idx, anteile = grafik._als_index(archiv), {}
+
+    def ohne_ort(i):
+        """Anteil im Baufeld für ein sichtbares Objekt ohne Position, sonst None."""
+        if i.position is not None or not i.modell or i._wert("template") not in AUSSEN_TEMPLATES:
+            return None
+        if i.modell not in anteile:
+            anteile[i.modell] = anteil_im_feld(idx, i, profil)
+        return anteile[i.modell]
+
     for kurz, r in sorted(layer_ressourcen(archiv, zustand.code).items()):
         aktion, grund = regel_fuer(regeln, kurz)
         p = pkg.lesen(r.fragments[0].read())
         inst = p.instanzen()
         eintrag = {"layer": kurz, "aktion": aktion, "grund": grund, "vorher": len(inst), "entfernt": 0,
                    "physik_entfernt": 0, "neu_erhalten": 0, "welten": len(zustand.welten_je_layer().get(kurz, []))}
+        original = zustand.layer_uids.get(kurz, set())
+        weg = [i for i in inst if i.uniqueid in original] if aktion == LEEREN else []
+        if spielstrecke and grund == UNBEKANNTER_LAYER and not kurz.startswith("vfx"):
+            # Spielstrecken benennen Ebenen frei (Las Vegas „signs“, „windows“, Losail „losail_offtrack_vehicles“ …)
+            weg = [i for i in inst if i.uniqueid in original and i.uniqueid not in zustand.evgt_uids and i.position is not None
+                   and i._wert("template") in SICHTBARE_TEMPLATES and profil.im_feld(i.position)]
+            if not OHNE_ORT_FEST.search(kurz):               # Lampenreihen, Fenster und Linien der alten Strecke ohne Position (27.12.2026)
+                weg += [i for i in inst if i.uniqueid in original and i.uniqueid not in zustand.evgt_uids and (ohne_ort(i) or 0.0) > OHNE_ORT_ANTEIL]
+            if weg:
+                aktion, grund = LEEREN, UNBEKANNT_GERAEUMT
+                eintrag.update(aktion=aktion, grund=grund)
         if aktion == LEEREN:
-            original = zustand.layer_uids.get(kurz, set())
-            weg = [i for i in inst if i.uniqueid in original]
-            if getattr(profil, "aussen_behalten", False):   # Spielträger: Modelle im Umland bleiben stehen
-                draussen = [i for i in weg if i.position is not None and i._wert("template") in AUSSEN_TEMPLATES
-                            and not profil.im_feld(i.position)]
+            if spielstrecke:                                 # Spielträger: Modelle im Umland bleiben stehen
+                draussen = [i for i in weg if i._wert("template") in AUSSEN_TEMPLATES
+                            and (not profil.im_feld(i.position) if i.position is not None else i.modell and ohne_ort(i) <= OHNE_ORT_ANTEIL)]
                 if draussen:
                     eintrag["aussen_behalten"] = len(draussen)
                     ids = {id(i) for i in draussen}
@@ -355,9 +421,46 @@ def welt_aufraeumen(archiv, zustand, regeln=None):
             r.set_fragment_data(0, daten)
             nach = pkg.lesen(daten).instanzen()
             eintrag.update(entfernt=len(weg), neu_erhalten=len(nach))
+            entfernt += [(kurz, i) for i in weg]
         eintrag["nachher"] = eintrag["vorher"] - eintrag["entfernt"]
         bericht.append(eintrag)
+    if spielstrecke and entfernt:
+        _verwaiste_entfernen(archiv, zustand, regeln, bericht, entfernt)
     return bericht
+
+
+def _verwaiste_entfernen(archiv, zustand, regeln, bericht, entfernt):
+    """Schilder, Flaggen und Leuchtflächen ohne ihr geräumtes Gebäude entfernen (``spiel_verwaist``); ergänzt den Bericht je Layer."""
+    from . import spiel_verwaist
+    ebenen = {k: (r, pkg.lesen(r.fragments[0].read())) for k, r in layer_ressourcen(archiv, zustand.code).items()}
+
+    def pruefbar(kurz, i):
+        aktion, grund = regel_fuer(regeln, kurz)
+        return ((aktion == LEEREN or grund == UNBEKANNTER_LAYER) and i.uniqueid in zustand.layer_uids.get(kurz, ())
+                and i.uniqueid not in zustand.evgt_uids and i._wert("template") in SICHTBARE_TEMPLATES)
+    geblieben = [(k, i) for k, (_r, p) in ebenen.items() for i in p.instanzen()]
+    je_layer = {e["layer"]: e for e in bericht}
+    for kurz, uids in spiel_verwaist.finden(archiv, entfernt, geblieben, pruefbar).items():
+        r, p = ebenen[kurz]
+        eintrag = je_layer[kurz]
+        weg = [i for i in p.instanzen() if i.uniqueid in uids]
+        eintrag["verwaist"] = sorted(str(i.name).split("$")[-1] for i in weg)
+        eintrag["physik_entfernt"] += sum(hat_physik(p, i) for i in weg)
+        eintrag["templates_entfernt"] = dict((Counter(eintrag.get("templates_entfernt") or {})
+                                              + Counter(i._wert("template") for i in weg)).most_common())
+        rest = len(p.instanzen()) - len(weg)
+        if rest:
+            instanzen_filtern(p, lambda i, uids=uids: i.uniqueid not in uids)
+            p.pruefen()
+            daten = pkg.schreiben(p)
+        else:
+            daten = leerer_layer(p.wert(p.feld(p.wurzel.ziel, "layer").wert))
+        r.set_fragment_data(0, daten)
+        eintrag["entfernt"] += len(weg)
+        eintrag["nachher"] -= len(weg)
+        eintrag["neu_erhalten"] = rest
+        if eintrag.get("aussen_behalten"):
+            eintrag["aussen_behalten"] -= len(weg)
 
 
 #: Vorlage der Entfernungstafeln im Portimão-Träger (Ebene dressing, RenderModel ohne Physik; Varianten über die
@@ -750,6 +853,21 @@ def tm_aufbauen(lg, original, protokoll):
     namen = tuple(n for n in ZEITFAHR_ZONEN if not (eigene_xmode and n.startswith("x_mode")))
     protokoll["x_mode_eigene"] = eigene_xmode
     protokoll["zeitfahren_angepasst"] = _vorlagenabstaende(out, alt, original.hauptlinie.laenge, L, hl, namen)
+    if lg.get("kreuzungen"):                                 # Anlauf im Zeitfahren nie an einer Kreuzung beginnen (27.12.2026)
+        from . import kreuzung
+        z = next((z for z in out if z["Name"] == "rollingstart_tt" and z["SplineName"] == hl), None)
+        neu = z and kreuzung.anlauf_verlegen(lg["kreuzungen"], float(z["Start"]) * L, L)
+        if neu and abs(neu - float(z["Start"]) * L) > 0.5:
+            schub = neu - float(z["Start"]) * L
+            ende = float(z["End"]) * L
+            if not neu + 200.0 <= ende <= L:
+                ende = min(ende + schub, L - 200.0)
+            protokoll["anlauf_verlegt_m"] = round(schub, 1)
+            z["Start"], z["End"] = neu / L, ende / L
+            # ai_flying_lap_trigger muss rollingstart_tt überlappen, sonst Absturz beim Start der fliegenden Runde (Spieltest 15.10.2026)
+            trig = next((q for q in out if q["Name"] == "ai_flying_lap_trigger" and q["SplineName"] == hl), None)
+            if trig and not (float(trig["Start"]) < z["End"] and float(trig["End"]) > z["Start"]):
+                trig["Start"], trig["End"] = ((float(trig[k]) + schub / L) % 1.0 for k in ("Start", "End"))
     # Safety Car (I8-5): safety_car_main endet kurz hinter der Einmündung der Boxengasse wie bei allen Spielstrecken
     # seit PR #9 mündet die Gasse am Ende der weißen Ausfahrtslinie
     _bx = lg.get("boxengasse") or {}
@@ -891,10 +1009,12 @@ def kurven_begrenzen(lg, original, protokoll):
     hat eine eigene Linie. Bis 22.12.2026 zählte nur die kürzeste Gerade: T1–T3 wurden eine Kurve mit der Linie an T3, die
     KI kam mit 150–180 km/h an den Scheitel von T1 (118 km/h), das Feld staute sich an der Außenmauer. Die Bremslinie
     liegt in dem Teil mit dem größten Bremsbedarf (``bremsteil``). Ohne Bremsbedarf (alte Logik) gilt die kürzeste Gerade.
-    Kurven-IDs danach fortlaufend in Fortschrittsreihenfolge, Box-Kurven anschließend."""
+    Kurven-IDs danach fortlaufend in Fortschrittsreihenfolge, Box-Kurven anschließend. ``original``: Streckenlogik des Trägers
+    oder einfach die Zahl seiner Haupt-Bremslinien."""
     ai = lg["spielformate"]["AISplineData"]
     gates = {int(g["id"]): g for g in ai["gates"]}
-    grenze = sum(1 for l in original.linien["brake_lines"] if not original.gate(int(l["gate_id"])).boxengasse)
+    grenze = original if isinstance(original, int) else sum(
+        1 for l in original.linien["brake_lines"] if not original.gate(int(l["gate_id"])).boxengasse)
 
     def haupt(l):
         return "pit" not in gates[int(l["gate_id"])]["name"]
@@ -969,6 +1089,89 @@ def kurven_begrenzen(lg, original, protokoll):
     return protokoll["kurven_begrenzt"]
 
 
+#: So viele Haupt-Bremslinien liefen im Spiel (LongBoy, 29.11.2026); die Originale haben höchstens 20 (Madrid)
+BREMSLINIEN_MAX = 26
+
+
+def bremslinien_nach_vorgaengen(ai, belegt, kurvenlinien, min_abstand, protokoll, hoechstens=None):
+    """Bremslinien nach den Regeln aus ``bremsvorgaenge`` nachbessern: jeder Bremsvorgang eine Linie, keine im Bremsweg einer
+    späteren Kurve (Spieltest Hanoi, 23.12.2026). Rückgabe: Gate-IDs der Hauptlinien.
+
+    ``belegt``: Gate-IDs nach ``_bremslinien_in_kurven``; halten sie die Regeln ein, bleibt alles, wie es ist. Sonst entstehen
+    Linien und Kurven neu aus ``kurvenlinien`` (``corner_start_lines``, ``corner_end_lines`` vor dem Zusammenlegen).
+    ``hoechstens``: so viele Linien dürfen es werden (neue IDs), Standard so viele wie ``belegt``."""
+    from . import bremsvorgaenge as bv
+    haupt = sorted((g for g in ai["gates"] if "pit" not in g["name"]), key=lambda g: float(g["progress"]))
+    idx, n = {int(g["id"]): i for i, g in enumerate(haupt)}, len(haupt)
+    profil = bv.tempoprofil([(g["position"][0], g["position"][2]) for g in haupt])
+    liste = bv.vorgaenge(profil)
+
+    def stand(tore):
+        m = bv.maengel(profil, liste, [float(profil.s[i]) for i in tore])
+        return {"ohne_linie": [a.als_dict() for a in m["ohne_linie"]],
+                "verdeckt": [dict(a.als_dict(), linie_m=round(s, 1), zu_schnell_kmh=round(u)) for s, u, a in m["verdeckt"]],
+                "schwere": round(sum(a.abfall_kmh for a in m["ohne_linie"]) + sum(u for _s, u, _a in m["verdeckt"]), 1)}
+    erg = protokoll["bremsvorgaenge"] = {"vorgaenge": len(liste), "vorher": stand(idx[int(g)] for g in belegt)}
+    starts, enden = (sorted(idx[int(l["gate_id"])] for l in z if int(l["gate_id"]) in idx) for z in kurvenlinien)
+    if not erg["vorher"]["schwere"] or not starts or not enden:
+        return belegt
+    kurven = [(a, next((e for e in enden if e > a), enden[0] + n)) for a in starts]
+    anzahl, grenze = len(belegt), max(len(belegt), int(hoechstens or 0))
+    while True:
+        z = bv.zuordnen(profil, liste, kurven, anzahl, min_abstand)
+        if not z.ohne_linie or anzahl >= grenze:
+            break
+        anzahl = min(grenze, anzahl + len(z.ohne_linie))
+    nachher = stand(z.linien)
+    if (len(z.linien) < len(belegt) or nachher["schwere"] >= erg["vorher"]["schwere"]
+            or not all(any(bv.in_kurve(i, kv, n) for i in z.linien) for kv in z.kurven)):       # Kurve ohne Linie: Absturz
+        return belegt
+    tor = lambda i: int(haupt[i % n]["id"])                               # noqa: E731
+    for feld, k in (("corner_start_lines", 0), ("corner_end_lines", 1)):
+        box = sorted((l for l in ai[feld] if int(l["gate_id"]) not in idx), key=lambda l: int(l["id"]))
+        for j, l in enumerate(box):
+            l["id"] = len(z.kurven) + j
+        ai[feld] = [{"id": i, "gate_id": tor(kv[k])} for i, kv in enumerate(z.kurven)] + box
+    erg.update(nachher=nachher, linien=len(z.linien), kurven=len(z.kurven),
+               zusammengelegt=[[tor(a), tor(b)] for a, b in z.zusammengelegt], gestrichen=[[tor(a), tor(b)] for a, b in z.gestrichen])
+    if isinstance(protokoll.get("kurven_begrenzt"), dict):
+        protokoll["kurven_begrenzt"]["nachher"] = len(z.kurven)
+    return [tor(i) for i in z.linien]
+
+
+def kurven_planen(logik, anzahl, neue_ids=True):
+    """Was der Bau aus den Kurven der Generatorlogik macht, ohne etwas zu ändern: ``kurven`` und ``linien`` (Zahl im Spiel) und
+    ``nummern`` (Kurvennummer im Spiel je Generatorkurve; entfallene Kurven zählen zur nächsten).
+
+    ``anzahl``: Haupt-Bremslinien des Trägers; ``neue_ids`` wie in ``logik_vorbereiten``."""
+    alt = logik["spielformate"]["AISplineData"]
+    felder = ("corner_start_lines", "corner_end_lines")
+    kurvenlinien = tuple(copy.deepcopy(alt[k]) for k in felder)
+    ai = dict({k: copy.deepcopy(alt[k]) for k in felder}, gates=alt["gates"], brake_lines=alt["brake_lines"])
+    lg = {"laenge_m": logik.get("laenge_m"), "kurven_tempo": logik.get("kurven_tempo"), "spielformate": {"AISplineData": ai}}
+    protokoll = {}
+    kurven_begrenzen(lg, anzahl, protokoll)
+    belegt = _bremslinien_in_kurven(ai, anzahl, BREMSLINIEN_MIN_ABSTAND_GATES, protokoll, protokoll["kurven_begrenzt"].get("bremsteil"))
+    belegt = bremslinien_nach_vorgaengen(ai, belegt, kurvenlinien, BREMSLINIEN_MIN_ABSTAND_GATES, protokoll,
+                                         BREMSLINIEN_MAX if neue_ids else None)
+    haupt = sorted((g for g in ai["gates"] if "pit" not in g["name"]), key=lambda g: float(g["progress"]))
+    idx, n = {int(g["id"]): i for i, g in enumerate(haupt)}, len(haupt)
+
+    def lage(starts, enden):
+        a, e = (sorted((idx[int(l["gate_id"])] for l in z if int(l["gate_id"]) in idx)) for z in (starts, enden))
+        return [(s, next((x for x in e if x > s), e[0] + n)) for s in a] if e else []
+    neu = lage(ai["corner_start_lines"], ai["corner_end_lines"])
+    nummern = []
+    for l_a, l_e in zip(*kurvenlinien):                                   # Reihenfolge der Generatorkurven
+        if int(l_a["gate_id"]) not in idx or int(l_e["gate_id"]) not in idx:
+            continue
+        a, e = idx[int(l_a["gate_id"])], idx[int(l_e["gate_id"])]
+        mitte = (a + ((e - a) % n) // 2) % n
+        drin = next((j for j, (s, z) in enumerate(neu) if (mitte - s) % n <= z - s), None)
+        nummern.append(1 + (drin if drin is not None else next((j for j, (s, _z) in enumerate(neu) if s >= mitte), len(neu) - 1)))
+    return {"kurven": len(neu), "linien": len(belegt), "nummern": nummern, "protokoll": protokoll}
+
+
 def _weitere_haupt_ids(haupt_ids, box_ids, anzahl):
     """Neue Haupt-Bremslinien-IDs (Zehnerschritte nach der höchsten), bis ``anzahl`` erreicht ist."""
     ids, n = list(haupt_ids), (max(haupt_ids) // 10 + 1) * 10 if haupt_ids else 0
@@ -979,8 +1182,11 @@ def _weitere_haupt_ids(haupt_ids, box_ids, anzahl):
     return sorted(ids)
 
 
-def bremslinien_zuordnen(lg, original, tm_neu, protokoll, kurven_alle=False):
-    """Bremslinien mit genau dem ID-Satz der ``.brakelinesettings`` (Portimão: 15 Haupt + 3 Box).
+def bremslinien_zuordnen(lg, original, tm_neu, protokoll, kurven_alle=False, kurvenlinien=None, neue_ids=False):
+    """Bremslinien mit dem ID-Satz der ``.brakelinesettings`` (Portimão: 15 Haupt + 3 Box).
+
+    ``kurvenlinien`` (Kurven vor ``kurven_begrenzen``): danach mit ``bremslinien_nach_vorgaengen`` nachbessern; mit ``neue_ids``
+    dürfen dafür weitere IDs dazukommen (``--ki-daten profil`` legt sie in allen Fahrzeugdaten an).
 
     Haupt-IDs in Fortschrittsreihenfolge auf Gates innerhalb der Generator-Kurven
     (``_bremslinien_in_kurven``, Regel aus allen 30 Originalstrecken). Box-IDs über die Boxen-Ankerabbildung (910 = Limiterbremsung,
@@ -1014,6 +1220,12 @@ def bremslinien_zuordnen(lg, original, tm_neu, protokoll, kurven_alle=False):
     # Absturz, sobald ein Auto die erste solche Linie erreicht. Daher: Bremslinien in die Kurven legen.
     belegt = _bremslinien_in_kurven(ai, len(haupt_ids), MIN_ABSTAND, protokoll,
                                     (protokoll.get("kurven_begrenzt") or {}).get("bremsteil"))
+    if kurvenlinien is not None and not kurven_alle:
+        belegt = bremslinien_nach_vorgaengen(ai, belegt, kurvenlinien, MIN_ABSTAND, protokoll,
+                                             BREMSLINIEN_MAX if neue_ids else None)
+        if len(belegt) > len(haupt_ids):
+            haupt_ids = _weitere_haupt_ids(haupt_ids, box_ids, len(belegt))
+            protokoll["bremslinien_neue_ids"] = [i for i in haupt_ids if i not in {i for b, i in alt_ids}]
     linien = [{"id": i, "gate_id": g} for i, g in zip(haupt_ids, sorted(belegt, key=prog))]
     # Boxen-IDs
     alt = [{"Name": z.name, "Type": z.typ, "Start": z.start, "End": z.ende} for z in original.zonen]
@@ -1209,6 +1421,18 @@ GARAGEN_LAYER = ("objects_garages_f1", "objects_garages_f1_myteam", "objects_gar
                  # Portimão-Mod 1.0.2: eine Ebene je Spielmodus mehr (2026, Story, MyTeam-Vorgänger)
                  "objects_garages_f1_26", "objects_garages_f1_26_myteam", "objects_garages_f1_previous_myteam",
                  "objects_garages_f1_story", "objects_garages_f2_26")
+
+
+def garagen_ebenen(archiv, code):
+    """Garagen-Ebenen eines Trägers: die bekannten in fester Reihenfolge, danach alle weiteren.
+
+    Spielstrecken haben mehr als Portimão: ``…_f1_previous_story`` (Österreich, Bahrain, Spa u. a.) und bei den drei
+    Rückwärtsstrecken jede Ebene mit der Endung ``_reverse``. Ohne sie blieben die Garagen am alten Ort (25.12.2026)."""
+    da = layer_ressourcen(archiv, code)
+    return tuple(k for k in GARAGEN_LAYER if k in da) + tuple(
+        sorted(k for k in da if k.startswith("objects_garages") and k not in GARAGEN_LAYER))
+
+
 #: Kommandostände an der Boxenmauer (Modellname beginnt so); werden an die neue Mauer gerückt
 KOMMANDOSTAND = "pit_perch"
 #: Abstand Modellursprung – Rückseite des Stands in Meter (Modellhülle quer −0,71…+0,59). In Portimão steht er auf der
@@ -1260,7 +1484,7 @@ def boxrahmen(zustand, lg):
 def garagen_versetzen(archiv, zustand, lg, protokoll=None):
     """Versetzt Portimãos Garagenmodule Box für Box an die neue Boxengasse (29.10.2026).
 
-    Jede Instanz der ``GARAGEN_LAYER`` gehört zur nächstgelegenen Portimão-Box (``PitBox<n>``; die Module stehen dort
+    Jede Instanz der ``garagen_ebenen`` gehört zur nächstgelegenen Portimão-Box (``PitBox<n>``; die Module stehen dort
     im Box-Ursprung). Ihre Lage relativ zu dieser Box wird auf die neue Box ``n`` übertragen. Liegen die Garagen auf
     der anderen Seite als in Portimão (rechts), wird der Boxrahmen um 180° um die Hochachse gedreht (wie F1Garage in
     ``plaetze_berechnen``). Kommandostände (``pit_perch_*``) rücken quer an die neue Boxenmauer (Innenseite, Boxengassenseite).
@@ -1280,10 +1504,8 @@ def garagen_versetzen(archiv, zustand, lg, protokoll=None):
     res = layer_ressourcen(archiv, zustand.code)
     bericht = {"spiegeln": spiegeln, "seite": gi.get("seite"), "kommandostand_quer_m": round(stand_ziel, 2),
                "layer": {}}
-    for kurz in GARAGEN_LAYER:
-        r = res.get(kurz)
-        if r is None:
-            continue
+    for kurz in garagen_ebenen(archiv, zustand.code):
+        r = res[kurz]
         p = pkg.lesen(r.fragments[0].read())
         inst = [i for i in p.instanzen() if i.matrix is not None]
         if not inst:
@@ -1621,6 +1843,43 @@ def _haupt_ts_zurueckweiten(lg, volumen, vorher, listen):
     return len(anteil)
 
 
+def haupt_ts_begrenzen(volumen, boxen):
+    """R2: Haupt-Volumen auf der Boxenseite außen höchstens bis zur Mitte zwischen Track Limit und Innenrand der Boxengasse, an Ort und
+    Stelle. ``boxen``: Torpaare der Boxen-Volumen neben der Strecke. Rückgabe: Zahl der geänderten Torkanten."""
+    box_innen = np.array([[np.asarray(a["point2"])[[0, 2]], np.asarray(a["point3"])[[0, 2]],
+                           np.asarray(b["point3"])[[0, 2]], np.asarray(b["point2"])[[0, 2]]] for a, b in boxen])
+    box_mitten = np.array([q.mean(0) for q in box_innen])
+    geaendert = 0
+    for v in volumen:
+        for g in v["gates"]:
+            mitte, n, d = _ts_quer(g)
+            for aussen_k, limit_k, vorz in (("point1", 1, 1.0), ("point4", 2, -1.0)):
+                lim = abs(d[limit_k])
+                aus = abs(d[0 if aussen_k == "point1" else 3])
+                xs = []
+                x = lim + 0.5
+                while x <= aus:
+                    xs.append(x)
+                    x += 0.5
+                if not xs:
+                    continue
+                Q = (mitte + vorz * n * np.array(xs)[:, None])[:, [0, 2]]
+                nah = np.linalg.norm(box_mitten[None] - Q[:, None], axis=2) < 150
+                spalten = np.flatnonzero(nah.any(axis=0))           # nur Boxen-Volumen in der Nähe dieses Tors
+                drin = (_in_vierecken(Q, box_innen[spalten]) & nah[:, spalten]).any(axis=1)
+                if not drin.any():
+                    continue
+                treffer = xs[int(np.argmax(drin))]
+                neu_d = max(lim + 1.0, (lim + treffer) / 2)
+                if neu_d < aus:
+                    alt_p = np.asarray(g[aussen_k], float)
+                    p = mitte + vorz * n * neu_d
+                    p[1] = alt_p[1]
+                    g[aussen_k] = p.tolist()
+                    geaendert += 1
+    return geaendert
+
+
 def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.0):
     """Boxengasse nach den Regeln aller 30 Originalstrecken (AP21, ``docs/zwischenstand/ap21.md``).
 
@@ -1634,7 +1893,7 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
     - Einfahrtszonen (``BOXEN_EINFAHRTSZONEN``) beginnen erst, wo die Boxen-Spline ≥ ``rand_min`` m
       außerhalb der Track Limits liegt (Portimão: +33/+77 m nach dem Abzweig).
     - R4/R5: drei Kurven auf der Boxenroute (Abzweig mit 909, Limiterstrecke mit 910 am Kurvenanfang,
-      Ausfahrt mit 911) und ``pair_id`` Ausfahrtskurve ↔ erste Streckenkurve nach der Einmündung."""
+      Ausfahrt mit 911) und ``pair_id`` zwischen Kurven, die nebeneinander verlaufen (``kurvenlinien``)."""
     sp = lg["spielformate"]
     ts = sp["TrackSpace"]["splines"]
     main = next(s for s in ts if s["closed"])
@@ -1710,38 +1969,8 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
     erg["ts_box_volumes"] = [len(alte), len(neu)]
 
     # --- R2: Haupt-TS außen auf der Boxenseite begrenzen (deterministisch je Tor → geteilte Tore bleiben gleich)
-    box_innen = np.array([[np.asarray(a["point2"])[[0, 2]], np.asarray(a["point3"])[[0, 2]],
-                           np.asarray(b["point3"])[[0, 2]], np.asarray(b["point2"])[[0, 2]]] for a, b in alte])
-    box_mitten = np.array([q.mean(0) for q in box_innen])
     haupt_vorher = copy.deepcopy(haupt_vl["volumes"])
-    geaendert = 0
-    for v in haupt_vl["volumes"]:
-        for g in v["gates"]:
-            mitte, n, d = _ts_quer(g)
-            for aussen_k, limit_k, vorz in (("point1", 1, 1.0), ("point4", 2, -1.0)):
-                lim = abs(d[limit_k])
-                aus = abs(d[0 if aussen_k == "point1" else 3])
-                xs = []
-                x = lim + 0.5
-                while x <= aus:
-                    xs.append(x)
-                    x += 0.5
-                if not xs:
-                    continue
-                Q = (mitte + vorz * n * np.array(xs)[:, None])[:, [0, 2]]
-                nah = np.linalg.norm(box_mitten[None] - Q[:, None], axis=2) < 150
-                spalten = np.flatnonzero(nah.any(axis=0))           # nur Boxen-Volumen in der Nähe dieses Tors
-                drin = (_in_vierecken(Q, box_innen[spalten]) & nah[:, spalten]).any(axis=1)
-                if not drin.any():
-                    continue
-                treffer = xs[int(np.argmax(drin))]
-                neu_d = max(lim + 1.0, (lim + treffer) / 2)
-                if neu_d < aus:
-                    alt_p = np.asarray(g[aussen_k], float)
-                    p = mitte + vorz * n * neu_d
-                    p[1] = alt_p[1]
-                    g[aussen_k] = p.tolist()
-                    geaendert += 1
+    geaendert = haupt_ts_begrenzen(haupt_vl["volumes"], alte)
     erg["haupt_tore_aussen_begrenzt"] = geaendert // 2  # jedes Tor steht zweimal (Ende/Anfang)
     n_zurueck = _haupt_ts_zurueckweiten(lg, haupt_vl["volumes"], haupt_vorher, listen)
     if n_zurueck:                                       # nur in engen Kurven neben der Gasse, sonst bleibt alles wie bisher
@@ -1785,15 +2014,9 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
     for k, (a, b) in enumerate(kurven):
         cs.append({"id": nid + k, "gate_id": int(box[a]["id"])})
         ce.append({"id": nid + k, "gate_id": int(box[b]["id"])})
-    # pair_id: Ausfahrtskurve ↔ erste Streckenkurve nach der Einmündung (gegenseitig, wie 25/30 Originale)
-    pit_info = lg.get("boxengasse") or {}
-    aus_main = float(pit_info.get("pit_exit_join_main_progress", pit_info.get("ausfahrt_main_progress", 0.0)))
-    haupt_cs = [l for l in cs if "pit" not in gates[int(l["gate_id"])]["name"]]
-    ziel = min(haupt_cs, key=lambda l: (float(gates[int(l["gate_id"])]["progress"]) - aus_main) % 1.0)
-    ausfahrt = cs[-1]
-    ausfahrt["pair_id"] = int(ziel["gate_id"])
-    ziel["pair_id"] = int(ausfahrt["gate_id"])
     ai["corner_start_lines"], ai["corner_end_lines"] = cs, ce
+    from .kurvenlinien import boxenkurven_verknuepfen
+    paare = boxenkurven_verknuepfen(ai)
     # Box-Bremslinien in die Kurven: 909 Abzweig (Anfang + 2), 910 am Anfang der Limiterkurve, 911 Ausfahrt (+2)
     soll = {909: box[min(kurven[0][0] + 2, kurven[0][1])], 910: box[kurven[1][0]],
             911: box[min(kurven[2][0] + 2, kurven[2][1])]}
@@ -1803,15 +2026,16 @@ def boxen_korrektur(lg, protokoll, rand_min=2.0, ts_schritt=50.0, aussen_rand=4.
     erg["box_kurven_gates"] = [(int(box[a]["id"]), int(box[b]["id"])) for a, b in kurven]
     erg["box_kurven_m"] = [(round(bp[a] * L, 1), round(bp[b] * L, 1)) for a, b in kurven]
     erg["box_bremslinien"] = {k: (int(g["id"]), round(float(g["progress"]) * L, 1)) for k, g in soll.items()}
-    erg["pair"] = (int(ausfahrt["gate_id"]), int(ziel["gate_id"]))
+    erg["pair"] = paare
     protokoll["boxen_korrektur"] = erg
     return erg
 
 
-def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrektur_an=False, kurven_alle=False):
+def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrektur_an=False, kurven_alle=False, neue_ids=False):
     """Neutrale Generatorlogik → platzierte, an den Träger angepasste Logik + Platzmatrizen.
 
-    ``boxen_korrektur_an`` (AP21): stetige Boxen-Spline und ``boxen_korrektur`` (Standard aus = v17/v18)."""
+    ``boxen_korrektur_an`` (AP21): stetige Boxen-Spline und ``boxen_korrektur`` (Standard aus = v17/v18). ``neue_ids``: Reichen die
+    Bremslinien des Trägers nicht für alle Bremsvorgänge, kommen weitere mit neuen IDs dazu (``bremslinien_zuordnen``)."""
     protokoll = {}
     orig = zustand.schreiber.original
     pit_alt = next(s for s in orig.splines.values() if not s.geschlossen)
@@ -1825,14 +2049,19 @@ def logik_vorbereiten(logik, zustand, logik_dy=0.0, plaetze_dy=0.0, boxen_korrek
     namen_alt = {s.name for s in orig.splines.values()}
     if {s["name"] for s in sp["TrackSpace"]["splines"]} != namen_alt:
         raise WeltFehler("Spline names differ from the template: %s" % namen_alt)
+    kurvenlinien = tuple(copy.deepcopy(sp["AISplineData"][k]) for k in ("corner_start_lines", "corner_end_lines"))
     if kurven_alle:
         protokoll["kurven_begrenzt"] = {"aus": True}
     else:
         kurven_begrenzen(lg, orig, protokoll)
-    bremslinien_zuordnen(lg, orig, None, protokoll, kurven_alle=kurven_alle)
+    bremslinien_zuordnen(lg, orig, None, protokoll, kurven_alle=kurven_alle, kurvenlinien=kurvenlinien, neue_ids=neue_ids)
     sp["TM"]["markup"] = tm_aufbauen(lg, orig, protokoll)
+    from .kurvenlinien import anfaenge_setzen
+    protokoll["kurvenanfaenge"] = anfaenge_setzen(sp["AISplineData"])          # nur für die KI; die Zonen behalten die Kurven der Fahrbahn
     if boxen_korrektur_an:
         boxen_korrektur(lg, protokoll)
+    from .logik import boxenanschluesse_freihalten
+    protokoll["boxenanschluesse"] = boxenanschluesse_freihalten(sp["AISplineData"])      # jetzt liegen alle Linien fest
     protokoll["ts_boxenlinie_verbreitert"] = ts_an_boxenlinie_anpassen(lg)
     plaetze = plaetze_berechnen(lg, zustand, protokoll)
     sp["vehicles_layer"]["placements"] = schreiber_plaetze(lg, plaetze)

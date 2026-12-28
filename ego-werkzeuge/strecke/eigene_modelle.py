@@ -66,8 +66,9 @@ ANIMATION_ARTEN = ("an", "aus")
 KOLLISION_ARTEN = ("keine", "quader")
 #: Plausible Größe eines Kulissenobjekts (größte Ausdehnung in Metern); außerhalb meist ein Einheitenfehler
 GROESSE_MIN_M, GROESSE_MAX_M = 0.05, 500.0
-#: Höchstens so viele Umsetzungen bleiben im Zwischenspeicher (älteste zuerst gelöscht)
-CACHE_EINTRAEGE = 60
+#: Höchstens so viele Umsetzungen und Bytes bleiben im Zwischenspeicher (älteste zuerst gelöscht); 60 bis 22.12.2026,
+#: eine importierte Kulisse hat bis zu rund 90 Kacheln
+CACHE_EINTRAEGE, CACHE_BYTES = 200, 1_500_000_000
 _LOD_NAME = re.compile(r"_lod(\d)(?:_\d+)?$", re.IGNORECASE)
 
 
@@ -266,6 +267,34 @@ def hinzufuegen(projekt: str, quelle: str, name: Optional[str] = None, lods: Seq
     daten["modelle"] = [x for x in daten["modelle"] if x["name"] != name] + [e]
     speichern(projekt, daten)
     return e
+
+
+def _eintrag_untersuchen(auftrag) -> dict:
+    """Ein Modell der Ablage untersuchen (Arbeitsprozess von ``viele_eintragen``)."""
+    projekt, e = auftrag
+    pfade = dateien(projekt, e)
+    e["hash"] = datei_hash(pfade)
+    e["statistik"] = untersuchen(pfade, textur_max=e["textur_max"], lod_abstaende=e["lod_abstaende"],
+                                 sichtweite_m=e["sichtweite_m"])
+    return e
+
+
+def viele_eintragen(projekt: str, eintraege: Sequence[dict]) -> List[dict]:
+    """Modelle eintragen, deren Dateien schon in der Projektablage liegen (Kulisse aus Assetto Corsa): auf mehreren
+    Kernen untersuchen, die Tabelle einmal schreiben. Gleichnamige Einträge werden ersetzt; ein unlesbares Modell ist
+    ein ``ModellFehler``."""
+    from ego import parallel
+    neu = [_eintrag_pruefen(dict(e)) for e in eintraege]
+    neu = parallel.abbilden(_eintrag_untersuchen, [(projekt, e) for e in neu]) if len(neu) > 2 else [
+        _eintrag_untersuchen((projekt, e)) for e in neu]
+    fehler = next(("%s: %s" % (e["name"], e["statistik"]["fehler"][0]) for e in neu if e["statistik"]["fehler"]), None)
+    if fehler:
+        raise ModellFehler(fehler)
+    daten = laden(projekt)
+    namen = {e["name"] for e in neu}
+    daten["modelle"] = [x for x in daten["modelle"] if x["name"] not in namen] + neu
+    speichern(projekt, daten)
+    return neu
 
 
 def entfernen(projekt: str, name: str, dateien_loeschen: bool = True) -> dict:
@@ -520,8 +549,11 @@ def _entpacken(pfad: str) -> M.Umsetzung:
 def _cache_aufraeumen(ordner_: str) -> None:
     try:
         alle = sorted((os.path.join(ordner_, f) for f in os.listdir(ordner_) if f.endswith(".zip")), key=os.path.getmtime)
-        for p in alle[:-CACHE_EINTRAEGE]:
-            os.remove(p)
+        summe = 0
+        for i, p in enumerate(reversed(alle)):
+            summe += os.path.getsize(p)
+            if i >= CACHE_EINTRAEGE or (summe > CACHE_BYTES and i):
+                os.remove(p)
     except OSError:
         pass
 
@@ -573,6 +605,36 @@ def umsetzen(projekt: str, e: dict, vorlage_roh: bytes, code: str = TRAEGER_CODE
             pass
     um.bericht["aus_zwischenspeicher"] = False
     return um
+
+
+def _umsetzen_ablegen(auftrag) -> bool:
+    """Ein Modell umsetzen und in den Zwischenspeicher legen (Arbeitsprozess von ``vorab_umsetzen``)."""
+    from ego import parallel
+    projekt, e = auftrag
+    vorlage_roh, code, cache = parallel.gemeinsam()
+    umsetzen(projekt, e, vorlage_roh, code=code, cache=cache)
+    return True
+
+
+def vorab_umsetzen(projekt: str, eintraege: Sequence[dict], vorlage_roh: bytes, code: str = TRAEGER_CODE,
+                   cache: Optional[str] = "standard") -> int:
+    """Modelle, die nicht im Zwischenspeicher liegen, auf mehreren Kernen umsetzen; ``umsetzen`` liest sie danach nur noch.
+    Lohnt ab drei Modellen (importierte Kulissen haben Dutzende Kacheln). Rückgabe: Zahl der umgesetzten Modelle."""
+    from ego import parallel
+    cache = zwischenspeicher_ordner() if cache == "standard" else cache
+    if not cache:
+        return 0
+    offen = []
+    for e in eintraege:
+        e = _eintrag_pruefen(e)
+        pfade = dateien(projekt, e)
+        if all(os.path.isfile(p) for p in pfade) and not os.path.exists(
+                os.path.join(cache, schluessel(pfade, e, code, vorlage_roh) + ".zip")):
+            offen.append((projekt, e))
+    if len(offen) < 3:
+        return 0
+    parallel.abbilden(_umsetzen_ablegen, offen, (vorlage_roh, code, cache))
+    return len(offen)
 
 
 # =============================================================================== Vorschau

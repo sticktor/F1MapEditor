@@ -132,6 +132,7 @@ class QuellMaterial:
     bild_verdeckung: Optional[np.ndarray] = None   # glTF occlusionTexture (Kanal R); oft dasselbe Bild wie bild_orm
     verdeckung_staerke: float = 1.0                # glTF occlusionTexture.strength
     effekt: Optional[dict] = None                  # A3: {"art": wasser|lauftext|fahne, …} aus den glTF-Extras
+    kodiert: Optional[Tuple[bytes, str]] = None    # fertiges Farbbild (Bytes, MIME-Typ) nur für ``glb_schreiben``
 
 
 @dataclass
@@ -593,14 +594,18 @@ def glb_schreiben(szene: Szene, pfad) -> None:
                                                           "metallicFactor": float(m.metall)}}
         if m.rauheit != 1.0:
             eintrag["pbrMetallicRoughness"]["roughnessFactor"] = float(m.rauheit)
-        def bild_index(rgba) -> int:
-            puffer = io.BytesIO()
-            Image.fromarray(np.asarray(rgba, np.uint8), "RGBA").save(puffer, "PNG")
-            bilder.append({"bufferView": sicht(puffer.getvalue()), "mimeType": "image/png"})
+        def bild_index(rgba, fertig=None) -> int:
+            if fertig is None:
+                puffer = io.BytesIO()
+                Image.fromarray(np.asarray(rgba, np.uint8), "RGBA").save(puffer, "PNG")
+                fertig = (puffer.getvalue(), "image/png")
+            bilder.append({"bufferView": sicht(fertig[0]), "mimeType": fertig[1]})
             texturen.append({"source": len(bilder) - 1})
             return len(texturen) - 1
 
-        if m.bild_basisfarbe is not None:
+        if m.kodiert is not None:
+            eintrag["pbrMetallicRoughness"]["baseColorTexture"] = {"index": bild_index(None, m.kodiert)}
+        elif m.bild_basisfarbe is not None:
             eintrag["pbrMetallicRoughness"]["baseColorTexture"] = {"index": bild_index(m.bild_basisfarbe)}
         if m.bild_normal is not None:
             eintrag["normalTexture"] = {"index": bild_index(m.bild_normal)}
@@ -1594,6 +1599,45 @@ def _effekt_material(effekt: dict, q: QuellMaterial, roh: bytes, textur, neutral
 
 
 # --------------------------------------------------------------------------- Archiv
+#: Kleinere Bilder (neutrale Karten, 16 × 16) bleiben je Modell eigen: teilen spart dort nichts
+TEILEN_AB_BYTES = 8192
+
+
+def texturen_teilen(ressourcen: Sequence[Ressource], gesehen: Dict[bytes, str]) -> Tuple[List[Ressource], int]:
+    """Gleiche Bilder mehrerer Modelle eines Pakets nur einmal ablegen (Kacheln einer importierten Kulisse, 23.12.2026).
+
+    ``gesehen``: Hash der Bilddaten → Kennung der schon eingetragenen Textur, wird ergänzt. Doppelte Bilder entfallen, die
+    Materialien zeigen auf die erste Textur. Rückgabe: (Ressourcen, gesparte Bytes). Ohne Dopplung unverändert."""
+    tausch: Dict[str, str] = {}
+    gespart = 0
+    for r in ressourcen:
+        if r.typ != "GfxSurfaceRes" or not r.kennung.endswith(".image"):
+            continue
+        groesse = sum(len(f[1]) for f in r.fragmente)
+        if groesse < TEILEN_AB_BYTES:
+            continue
+        h = hashlib.sha256(b"".join(f[1] for f in r.fragmente)).digest()
+        kennung = r.kennung[:-len(".image")]
+        erste = gesehen.setdefault(h, kennung)
+        if erste != kennung:
+            tausch[kennung] = erste
+            gespart += groesse
+    if not tausch:
+        return list(ressourcen), 0
+    weg = set(tausch) | {k + ".image" for k in tausch}
+    aus = []
+    for r in ressourcen:
+        if r.kennung in weg:
+            continue
+        if r.typ == "GfxMaterialRes":
+            daten = r.daten
+            eigene = {alt: tausch[alt] for alt in grafik.Material.aus_bytes(daten).texturen().values() if alt in tausch}
+            if eigene:
+                r = _res(r.kennung, r.typ, grafik.material_aendern(daten, texturen=eigene))
+        aus.append(r)
+    return aus, gespart
+
+
 def in_archiv(archiv: erp.ErpFile, ressourcen: Sequence[Ressource], ersetzen: bool = False) -> List[str]:
     """Ressourcen in ein ERP-Archiv im Speicher eintragen (Typfeld, Fragment-Flags und Kompression wie die
     Originale, MD5 neu). Vorhandene Kennungen sind ein Fehler, außer ``ersetzen``."""
