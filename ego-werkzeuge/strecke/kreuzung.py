@@ -495,13 +495,32 @@ def _punkt_setzen(p, y):
     return [p[0], p[1], y]
 
 
+def _zone_bis_punkte(s_p, zone, L):
+    """Brückenzone (von, bis) bis zum letzten Kontrollpunkt davor und zum ersten dahinter erweitert."""
+    von, bis = float(zone[0]), float(zone[1])
+    return von - float(np.min(np.mod(von - s_p, L))), bis + float(np.min(np.mod(s_p - bis, L)))
+
+
 def anheben(raw, basisordner=".", zugabe_m=ANHEBEN_ZUGABE_M, steigung=ANHEBEN_STEIGUNG, runden=4):
     """Hebt die oberen Äste aller zu niedrigen Kreuzungen an (Editor: BR-01 „Raise the upper part“).
 
     Nur für ``mittellinie.art = kontrollpunkte``: Über der Brückenzone steigt jeder Kontrollpunkt um den fehlenden
     Höhenabstand plus ``zugabe_m``, davor und danach mit einer Kosinusrampe, deren größte Steigung ``steigung`` ist.
     Die Höhenglättung verringert den Zuwachs etwas; deshalb wird nachgemessen und bis zu ``runden``-mal nachgelegt.
+    Liegen die Punkte so weit auseinander, dass keiner oder nur einer in der Brückenzone liegt, kommt fast nichts davon an
+    (Erstnutzer-Test 28.12.2026: 3,0 statt 5,5 m). Reicht es nach ``runden`` nicht, beginnt der Vorgang neu und die Zone gilt bis zu
+    den Punkten davor und dahinter (``_zone_bis_punkte``).
     Rückgabe (neue Rohdefinition, Bericht {kreuzungen, angehoben_m, punkte, ok})."""
+    neu, bericht = _anheben(raw, basisordner, zugabe_m, steigung, runden, False)
+    if not bericht["ok"]:
+        neu2, bericht2 = _anheben(raw, basisordner, zugabe_m, steigung, runden, True)
+        if bericht2["ok"] or bericht2["angehoben_m"] > bericht["angehoben_m"]:
+            return neu2, bericht2
+    return neu, bericht
+
+
+def _anheben(raw, basisordner, zugabe_m, steigung, runden, bis_punkte):
+    """Ein Durchgang von ``anheben``; ``bis_punkte``: Zone bis zu den benachbarten Kontrollpunkten."""
     import copy
     from . import definition, mittellinie
     raw = copy.deepcopy(raw)
@@ -511,7 +530,7 @@ def anheben(raw, basisordner=".", zugabe_m=ANHEBEN_ZUGABE_M, steigung=ANHEBEN_ST
     punkte = ml_roh["punkte"]
     gesamt = np.zeros(len(punkte))
     bericht = {"kreuzungen": 0, "angehoben_m": 0.0, "punkte": 0, "ok": False}
-    for _ in range(runden):
+    for runde in range(runden + 1):
         d = definition.aus_dict(raw, basisordner=basisordner)
         ml = mittellinie.Mittellinie(d)
         if d.param["mittellinie"].get("umkehren"):
@@ -523,12 +542,15 @@ def anheben(raw, basisordner=".", zugabe_m=ANHEBEN_ZUGABE_M, steigung=ANHEBEN_ST
         if not niedrig:
             bericht["ok"] = True
             break
+        if runde == runden:                       # nur noch nachgemessen
+            break
         L = ml.laenge
         s_p = np.mod(np.asarray(ml.s_eingabe, float) - ml.s_start, L)
         for k in niedrig:
             delta = k["noetig_m"] + zugabe_m - k["hoehenabstand_m"]
             rampe = max(40.0, delta * math.pi / (2 * steigung))
-            abst = zonen_abstand(s_p, [k["zone_oben"]], L)
+            zone = _zone_bis_punkte(s_p, k["zone_oben"], L) if bis_punkte else k["zone_oben"]
+            abst = zonen_abstand(s_p, [zone], L)
             w = np.where(abst <= 0.0, 1.0, np.where(abst < rampe, np.cos(0.5 * math.pi * abst / rampe) ** 2, 0.0))
             for i in np.flatnonzero(w > 1e-4):
                 punkte[i] = _punkt_setzen(punkte[i], _punkt_hoehe(punkte[i]) + delta * w[i])

@@ -237,6 +237,10 @@ def garagen_u(pbox, U):
 #: Boxengasse höchstens bis hierher in überhöhte Kurven und höchstens dieser Anteil der Runde (Issue #5, Bristol:
 #: Oval 1.668 m, Gasse ±400 m reichte in beide 17°-Steilkurven und über 84 % der Runde; Spiel hing beim Start)
 BOX_MAX_QUERNEIGUNG_GRAD = 4.0
+#: Festes Randgefälle (``rand_neigung`` in Grad) hält neben der Gasse dieselbe Grenze; davor und dahinter steigt sie je Meter um so viel
+RAND_BOX_ANSTIEG = 0.2
+#: … und wechselt dort über diese Länge statt über ``randstein.rampe_m`` (sonst Bodenwelle in der Gasse)
+RAND_BOX_WECHSEL_M = 40.0
 BOX_ABSTAND_STEILKURVE_M = 20.0
 BOX_MAX_ANTEIL_RUNDE = 0.45
 #: Untergrenzen, auf die Anlauf, Übergang und Grünstreifen bei zu kurzer Gasse schrumpfen (10.11.2026, Möglichkeit A/B
@@ -600,14 +604,26 @@ def _querprofil_einmal(ml, param, kurven, _eng=None):
     rand = {}
     for name, vz in SEITEN:
         werte = np.zeros(n)
+        steil, an_box = np.full(n, np.inf), None
+        if pbox.get("aktiv") and name == pbox["seite"]:
+            # Neben und in der Boxengasse nur flach, davor und dahinter steigend: Honjo (28.12.2026) übernahm aus dem Original einen
+            # 20°-Hang, durch den die Boxeneinfahrt führte. „strecke“ bleibt, dort liegt die Gasse in der Ebene der Fahrbahn
+            weg = np.where(box_bereich, 0.0, np.minimum(u - U, L - u))
+            grad = BOX_MAX_QUERNEIGUNG_GRAD + RAND_BOX_ANSTIEG * np.maximum(weg - max(rampe * ds, RAND_BOX_WECHSEL_M), 0.0)
+            steil = np.tan(np.radians(np.minimum(grad, 80.0)))
+            if any(isinstance(ab.get("rand_neigung"), (int, float)) for _m, ab in abschnitte[name]):
+                an_box = np.clip(1.0 - weg / RAND_BOX_WECHSEL_M, 0.0, 1.0)
         for maske, ab in abschnitte[name]:
             w = ab.get("rand_neigung")
             if w == "strecke":
                 werte[maske] = (vz * np.tan(ml.bank))[maske]     # gleiche Ebene wie die Fahrbahn
             elif w is not None:
-                werte[maske] = math.tan(math.radians(float(w)))
+                werte[maske] = np.clip(math.tan(math.radians(float(w))), -steil[maske], steil[maske])
         if np.any(werte):
             rand[name] = periodisch_mittel(werte, rampe)
+            if an_box is not None:
+                lang = periodisch_mittel(werte, max(rampe, int(round(RAND_BOX_WECHSEL_M / ds))))
+                rand[name] = an_box * lang + (1.0 - an_box) * rand[name]
     if rand:
         ml.rand_setzen(rand.get("links", np.zeros(n)), rand.get("rechts", np.zeros(n)),
                        float((param.get("seitenraum") or {}).get("rand_breite_m", 12.0)))

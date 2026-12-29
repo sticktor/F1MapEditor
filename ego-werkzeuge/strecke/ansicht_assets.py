@@ -486,8 +486,8 @@ def aussengelaende(tr: Traeger, ordner: str, versatz, *, umgebung_daten=None, we
     os.makedirs(ordner, exist_ok=True)
     v = np.asarray(versatz, np.float64)
     spieltraeger = tr.profil.name != 'portimao'
-    if umgebung_daten and (umgebung_daten.get('gelaende') or {}).get('berge') and not spieltraeger:
-        umgebung.berge_einsetzen(tr.archiv, umgebung_daten, versatz=tuple(v))
+    if umgebung_daten and (umgebung_daten.get('gelaende') or {}).get('berge'):
+        umgebung.berge_einsetzen(tr.archiv, umgebung_daten, versatz=tuple(v), profil=tr.profil)
     if spieltraeger:      # Anschlussgelände der Spielstrecke (Silverstone: mid_terrain) mit ihrem Luftbild
         from ego import grafik_terrain as gtr
         res = tr.archiv.find(tr.profil.aussen) if tr.profil.aussen else None

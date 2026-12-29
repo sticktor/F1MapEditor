@@ -27,6 +27,7 @@ KIES = (LAENGE_X, LAENGE_X + ECKE, 6.0, 22.0)
 LEITPLANKE = (60.0, 560.0, 10.0)
 GEBAEUDE = (250.0, -70.0, 20.0, 8.0, 12.0)         # Mitte x, z, Kanten x, Höhe, Kante z
 BAEUME = [(-150.0 + 12.0 * i, 420.0 + 3.0 * (i % 2)) for i in range(12)]
+BUESCHEL = [(-150.0 + 12.0 * i, 460.0) for i in range(12)]          # 0,45 m hoch: in keiner Größe ein Baum
 
 
 def achse(s):
@@ -219,8 +220,9 @@ def png(farbe, alpha=False):
 
 
 # ------------------------------------------------------------------ Strecke
-def schreiben(ordner, ki=True, kulisse=True, name="Testring", layout=None, box=True):
-    """Streckenordner schreiben; Rückgabe: Pfad. ``ki=False``: ohne ``fast_lane.ai``; ``layout``: Unterordner-Layout."""
+def schreiben(ordner, ki=True, kulisse=True, name="Testring", layout=None, box=True, pole_s=-5.0, box_s=(-260.0, 260.0)):
+    """Streckenordner schreiben; Rückgabe: Pfad. ``ki=False``: ohne ``fast_lane.ai``; ``layout``: Unterordner-Layout;
+    ``pole_s``/``box_s``: Lage der Pole und der Boxengasse (Anfang, Ende) in Metern ab der Zeitlinie."""
     ordner = Path(ordner)
     ordner.mkdir(parents=True, exist_ok=True)
     mats = [("asphalt", "ksPerPixel", {"ksDiffuse": 0.4, "ksAmbient": 0.4}, {}, False),
@@ -247,7 +249,7 @@ def schreiben(ordner, ki=True, kulisse=True, name="Testring", layout=None, box=T
     kinder += [hilfspunkt("AC_TIME_0_L", ZIEL_S, 7.0), hilfspunkt("AC_TIME_0_R", ZIEL_S, -7.0),
                hilfspunkt("AC_TIME_1_L", ZIEL_S + 700, 7.0), hilfspunkt("AC_TIME_1_R", ZIEL_S + 700, -7.0),
                hilfspunkt("AC_TIME_2_L", ZIEL_S + 1400, 7.0), hilfspunkt("AC_TIME_2_R", ZIEL_S + 1400, -7.0)]
-    kinder += [hilfspunkt("AC_START_%d" % i, ZIEL_S - 5.0 - 9.0 * i, -3.0 if i % 2 == 0 else 3.0) for i in range(8)]
+    kinder += [hilfspunkt("AC_START_%d" % i, ZIEL_S + pole_s - 9.0 * i, -3.0 if i % 2 == 0 else 3.0) for i in range(8)]
     if box:
         kinder += [hilfspunkt("AC_PIT_%d" % i, ZIEL_S + 60.0 - 12.0 * i, -24.0) for i in range(8)]
     if kulisse:
@@ -259,7 +261,7 @@ def schreiben(ordner, ki=True, kulisse=True, name="Testring", layout=None, box=T
                    netz("ARMCO_visual", W, mauer(LEITPLANKE[0], LEITPLANKE[1], LEITPLANKE[2] + 0.3, 1.0)),
                    netz("LINES_white", L, band(0.0, 400.0, 5.7, 5.9, 0.06)),
                    netz("SKY_dome", H, quader(300.0, 100.0, 200.0, 5000.0, 900.0, 5000.0)),
-                   netz("TREES", B, baumkarten(BAEUME))]
+                   netz("TREES", B, baumkarten(BAEUME)), netz("TREES_tufts", B, baumkarten(BUESCHEL, 0.45, 0.5))]
     datei = ordner / (ordner.name + ".kn5")
     datei.write_bytes(kn5_bytes([("house.png", png((190, 150, 110))), ("tree.png", png((60, 130, 60), True))], mats,
                                 knoten("root", kinder=kinder)))
@@ -276,7 +278,7 @@ def schreiben(ordner, ki=True, kulisse=True, name="Testring", layout=None, box=T
         links[offen] += 34.0                                       # an der Einmündung reißt die Angabe aus
         (unter / "ai" / "fast_lane.ai").write_bytes(ki_bytes(punkt(s, q, 0.05), links, rechts))
         if box:
-            sb = np.arange(ZIEL_S - 260.0, ZIEL_S + 261.0, 2.0)
+            sb = np.arange(ZIEL_S + box_s[0], ZIEL_S + box_s[1] + 1.0, 2.0)
             weg = np.clip(np.minimum(sb - sb[0], sb[-1] - sb) / 60.0, 0.0, 1.0)
             (unter / "ai" / "pit_lane.ai").write_bytes(ki_bytes(punkt(sb, -2.0 - 18.0 * weg, 0.05)))
     (unter / "data" / "drs_zones.ini").write_text("[ZONE_0]\nDETECTION=0.80 ; vor der letzten Ecke\nSTART=0.92\nEND=0.10\n")

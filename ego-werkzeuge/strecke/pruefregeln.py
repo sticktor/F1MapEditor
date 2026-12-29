@@ -80,6 +80,8 @@ ZEITFAHR_TOLERANZ_M = 1.0
 SC_MAIN_NACH_AUSFAHRT_M = 70.0
 #: BO-08: weiße Ausfahrtslinie endet mindestens so weit vor der nächsten Kurve (= querprofil.PIT_AUSFAHRT_VOR_KURVE_M)
 BOX_AUSFAHRT_VOR_KURVE_M = 120.0
+#: BO-08: kürzere weiße Ausfahrtslinien schlägt die Meldung nicht vor
+BOX_AUSFAHRTSLINIE_MIN_M = 20.0
 SC_MAIN_AUSFAHRT_SPANNE_M = (-50.0, 360.0)
 #: Höchstwerte aller 28 Spielstrecken (Abfrage 16.10.2026): KI-Gates (Madrid), PVS-Gruppe-A-Zellen (Losail).
 ORIGINAL_MAX_GATES = 571
@@ -407,6 +409,10 @@ _R = [
           "Many models of game tracks: their textures make the track add-on bigger", QUELLEN["umgebung"],
           "A2 (8.12.2026): streckeneigene Objekte werden samt Texturen ins Paket kopiert, gemessen grob 8 MB je Modell "
           "(docs/forum_wuensche_gelaende_assets.md)"),
+    Regel("UMG_BERG_OHNE_LAND", "UM-13", WARNUNG, "bau", "Mountain left out or cut short: no land there in the base package",
+          QUELLEN["umgebung"], "Berge heben das Umland des Grundpakets an; Stadt- und Küstenstrecken (Singapur) haben ringsum kaum "
+          "welches (Erstnutzer-Test 28.12.2026: der Bau brach ab, statt es zu sagen). Wasser bleibt eben, Berge laufen zum Ufer aus "
+          "(Spieltest Baku 29.12.2026: Berg aus Meer)"),
     # ---------------------------------------------------------------- Eigene 3D-Modelle (M3, strecke/eigene_modelle.py)
     Regel("MOD_DATEI", "MO-01", FEHLER, "eingabe", "Own model cannot be used: file missing, unreadable or too large",
           QUELLEN["modelle"], "eigene_modelle.untersuchen: unlesbar, komprimiert, ohne Dreiecke, > 250.000 Dreiecke "
@@ -1806,6 +1812,28 @@ def _wulst_ideallinie(netz, logik, v, m):
                          ort(None, None, p + v), ist=int(nah.sum()), soll=0))
 
 
+def _ausfahrtslinie_melden(box, m):
+    """BO-08: Die weiße Ausfahrtslinie endet zu kurz vor der nächsten Kurve; die Meldung nennt, um wie viel (``box`` =
+    ``logik["boxengasse"]``)."""
+    lk = box.get("linien_kurven") or {}
+    if lk.get("ausfahrt_bis_kurve_m") is not None and lk["ausfahrt_bis_kurve_m"] < BOX_AUSFAHRT_VOR_KURVE_M:
+        # Die Linie reicht mindestens bis zum Ende der Gasse: Etwas kürzen hilft nicht, erst unter die Restlänge (Erstnutzer-Test
+        # 28.12.2026: 140 → 90 m ohne Wirkung). Deshalb nennt die Meldung beide Maße.
+        frueher = math.ceil(lk.get("ausfahrt_frueher_m") or (BOX_AUSFAHRT_VOR_KURVE_M - lk["ausfahrt_bis_kurve_m"]))
+        linie = math.floor(box.get("pit_exit_boundary_m", 0.0) - frueher)
+        werte = dict(ist=round(lk["ausfahrt_bis_kurve_m"], 1), soll=BOX_AUSFAHRT_VOR_KURVE_M)
+        if linie >= BOX_AUSFAHRTSLINIE_MIN_M:
+            m.append(meldung("BOX_LINIE_KURVE", "The white pit exit line ends %.0f m before the next corner (at least %.0f m): the AI "
+                                                "leaves the pits at pit exit speed into the corner. End the pit lane %d m earlier "
+                                                "(\"Exit after finish\") or shorten \"Pit exit boundary length\" to %d m or less"
+                             % (lk["ausfahrt_bis_kurve_m"], BOX_AUSFAHRT_VOR_KURVE_M, frueher, linie), **werte))
+        else:
+            m.append(meldung("BOX_LINIE_KURVE", "The white pit exit line ends %.0f m before the next corner (at least %.0f m): the AI "
+                                                "leaves the pits at pit exit speed into the corner. End the pit lane %d m earlier "
+                                                "(\"Exit after finish\")"
+                             % (lk["ausfahrt_bis_kurve_m"], BOX_AUSFAHRT_VOR_KURVE_M, frueher), **werte))
+
+
 def _generator_pruefen(erg, d, v, m):
     import json
     import os
@@ -1859,12 +1887,7 @@ def _generator_pruefen(erg, d, v, m):
         m.append(meldung("BOX_LINIE_KURVE", "The open end of the white pit entry line lies in corner %d: shorten "
                                             "\"Pit entry boundary length\" or move the pit entry"
                          % (int(lk["einfahrt_in_kurve"]) + 1)))
-    if lk.get("ausfahrt_bis_kurve_m") is not None and lk["ausfahrt_bis_kurve_m"] < BOX_AUSFAHRT_VOR_KURVE_M:
-        m.append(meldung("BOX_LINIE_KURVE", "The white pit exit line ends %.0f m before the next corner (at least %.0f m): "
-                                            "the AI leaves the pits at pit exit speed into the corner. Shorten \"Pit exit "
-                                            "boundary length\" or move the pit exit"
-                         % (lk["ausfahrt_bis_kurve_m"], BOX_AUSFAHRT_VOR_KURVE_M),
-                         ist=round(lk["ausfahrt_bis_kurve_m"], 1), soll=BOX_AUSFAHRT_VOR_KURVE_M))
+    _ausfahrtslinie_melden(logik.get("boxengasse") or {}, m)
     sp = logik["spielformate"]
     gp |= {"KI_GATES_VIELE", "PVS_ZELLEN_VIELE", "KI_KURVEN_ZUSAMMENGELEGT"}
     n_kurven = len(sp["AISplineData"].get("corner_start_lines") or [])

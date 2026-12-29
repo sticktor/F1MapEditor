@@ -546,7 +546,11 @@ def uebernehmen(st, d: dict, ziel: str, katalog: Optional[dict] = None, gelaende
         objekte += _kacheln_schreiben(np.concatenate(vp), np.concatenate(vn), np.concatenate(vu), np.concatenate(vt),
                                       np.concatenate(vm), mats, st, ziel, info, log, linie)
     if stuecke:
-        b = _baumstandorte(np.concatenate(stuecke))
+        # Standorte in Originalgröße suchen: Bei 200 % zählten sonst kniehohe Grasbüschel als Bäume und verdrängten den Wald
+        g, s = st.layout.groesse, np.concatenate(stuecke)
+        s[:, :6] /= g
+        b = _baumstandorte(s)
+        b[:, :4] *= g
         info["baeume_gefunden"] = len(b)
         if len(b) and frei is not None:
             fuss = np.column_stack([b[:, 0], b[:, 2] + 0.5, b[:, 1]])

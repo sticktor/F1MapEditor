@@ -109,6 +109,14 @@ BERG_RADIUS = (100.0, 5000.0)
 BERG_ENTFERNUNG_MAX = 12000.0
 #: Berge: am Lochrand bleibt das Außenterrain bis RAND_FEST m unverändert, Übergang danach über RAND_UEBERGANG m
 RAND_FEST, RAND_UEBERGANG = 10.0, 150.0
+#: Wasser im Umland (Shader ``water``: Baku, Jeddah, Melbourne, Montréal, Singapur, Zandvoort …) bleibt eben. Berge laufen zum Ufer hin aus,
+#: mindestens über RAND_UEBERGANG m und je Meter Berghöhe über so viele Meter (sonst entstehen Klippen); Rasterweite der Uferabstände
+WASSER_JE_HOEHE, WASSER_ZELLE_M = 1.2, 10.0
+#: Meldung UM-13, wenn Wasser oder zu grobes Gelände den Berg auf weniger als diesen Anteil seiner Höhe begrenzt
+BERG_MELDEN = 0.7
+#: Nähte im Umland: Ecken, die mitten auf der Kante eines gröber geteilten Nachbarstücks liegen (waagerecht/senkrecht höchstens so weit
+#: daneben). Bliebe die Kante um mehr als NAHT_GROB_M und die halbe Höhe zurück, läuft der Berg zu ihr hin aus
+NAHT_SEITE_M, NAHT_HOEHE_M, NAHT_GROB_M = 0.75, 1.5, 10.0
 
 
 class UmgebungFehler(ValueError):
@@ -238,9 +246,9 @@ def huegel_welt(daten, versatz=None) -> List[Tuple[float, float, float, float]]:
             for f in (daten.get("gelaende") or {}).get("huegel", [])]
 
 
-def _lochrand_abstand(x, z):
-    """Abstand (m) vom Rand des Streckenbereichs nach außen; 0 innen."""
-    x0, z0, kante = LOCH
+def _lochrand_abstand(x, z, loch=None):
+    """Abstand (m) vom Rand des Streckenbereichs nach außen; 0 innen. ``loch``: (x0, z0, Kante), sonst das von Portimão."""
+    x0, z0, kante = LOCH if loch is None else loch
     dx = np.maximum(np.maximum(x0 - x, x - x0 - kante), 0.0)
     dz = np.maximum(np.maximum(z0 - z, z - z0 - kante), 0.0)
     return np.hypot(dx, dz)
@@ -1168,9 +1176,10 @@ def pruefen_mit_geprueft(daten, definition_oder_generatorausgabe=None, versatz=N
     return m, gp
 
 
-def bau_bewerten(bericht: dict, meldungen: list) -> set:
+def bau_bewerten(bericht: dict, meldungen: list, berge: Optional[dict] = None) -> set:
     """Prüfregeln der Stufe ``bau`` aus dem Bericht von ``einsetzen``: UMG_SCHIEF (Hang unter dem Grundriss),
-    UMG_OHNE_BODEN (übersprungen). Hängt Meldungen an ``meldungen`` an und gibt die geprüften Regel-IDs zurück."""
+    UMG_OHNE_BODEN (übersprungen); mit dem Bericht von ``berge_einsetzen`` auch UMG_BERG_OHNE_LAND. Hängt Meldungen an
+    ``meldungen`` an und gibt die geprüften Regel-IDs zurück."""
     from .pruefregeln import meldung, ort
     for s in bericht.get("schief", []):
         meldungen.append(meldung("UMG_SCHIEF", "Object %s stands on a slope: the ground under it varies by %.1f m "
@@ -1180,7 +1189,16 @@ def bau_bewerten(bericht: dict, meldungen: list) -> set:
         w = u.get("welt") or [0.0, 0.0]
         meldungen.append(meldung("UMG_OHNE_BODEN", "Object %s left out: no ground under it (world x %.0f, z %.0f)"
                                  % (u["id"], w[0], w[1]), ort(None, None, [w[0], 0.0, w[1]], u["id"])))
-    return {"UMG_SCHIEF", "UMG_OHNE_BODEN"}
+    geprueft = {"UMG_SCHIEF", "UMG_OHNE_BODEN"}
+    if berge is not None:
+        geprueft.add("UMG_BERG_OHNE_LAND")
+        for fid, x, z in berge.get("ohne_welt", []):
+            meldungen.append(meldung("UMG_BERG_OHNE_LAND", "Mountain %s is missing in the game: the base package has no land at this "
+                                     "place (world x %.0f, z %.0f)" % (fid, x, z), ort(None, None, [x, 0.0, z], fid)))
+        for fid, x, z, ist, soll in berge.get("gekappt_welt", []):
+            meldungen.append(meldung("UMG_BERG_OHNE_LAND", "Mountain %s only gets %.0f m high instead of %.0f m: the base package has "
+                                     "water or too little land there (world x %.0f, z %.0f)" % (fid, ist, soll, x, z), ort(None, None, [x, 0.0, z], fid), ist=ist, soll=soll))
+    return geprueft
 
 
 def pruefen(daten, definition_oder_generatorausgabe=None, versatz=None, katalog_daten=None, projekt=None) -> List[dict]:
@@ -1734,8 +1752,232 @@ def _vertexnormalen(p, tri):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
-def berge_einsetzen(archiv, daten, versatz=None, protokoll=None) -> dict:
-    """Berge aus ``gelaende.berge`` ins Außenterrain (``*outer_terrain*``, nur sichtbar, keine Fahrphysik).
+def _berg_gelaende(archiv, profil) -> List[str]:
+    """Geländeteile, die ein Berg anhebt. Portimão: das Außenterrain. Spielstrecken als Grundpaket haben ihr Umland je nach Strecke in
+    ``mid_terrain`` (Silverstone), ``outer_terrain``, ``vista_terrain`` oder im Hauptgelände (Baku, Montréal): alle sichtbaren
+    Teile, innerhalb des Felds bleibt jeder fest."""
+    if profil is None or profil.name == "portimao":
+        teile = [x.identifier for x in archiv if x.resource_type == "TerrainRes" and "outer_terrain" in x.identifier]
+        if not teile:
+            raise UmgebungFehler("Outer terrain (TerrainRes *outer_terrain*) is missing in the base package")
+        return teile[:1]
+    return [x.identifier for x in archiv if x.resource_type == "TerrainRes" and x.identifier.startswith(profil.basis)
+            and x.identifier.endswith("?context=render")]
+
+
+class _Umland:
+    """Umland des Grundpakets für ``berge_einsetzen``: Wasser und Nähte.
+
+    Wasser (Shader ``water``) bleibt eben, Berge laufen zum Ufer hin aus. Bis 29.12.2026 hob ein Berg auch das Wasser an: Auf Baku
+    stand ein Berg aus Meer (Spieltest). Wasser und Land können in verschiedenen Geländeteilen liegen (Jeddah).
+
+    Nähte: Elf Spielstrecken teilen ihr Umland ungleich fein; Ecken des feinen Stücks liegen mitten auf einer Kante des groben. Angehoben
+    klaffte die Naht (Baku 18 m, Himmel zu sehen; Montréal und Zandvoort über 100 m). ``schliessen`` legt solche Ecken auf die Kante."""
+
+    def __init__(self, archiv, kennungen, berge):
+        from ego import grafik
+        self.puffer, wasser, land, land_ecken = [], [], [], []       # Puffer: (Geländeteil, Kennung, Lage vor dem Anheben)
+        start = 0
+        for kennung in kennungen:
+            t = grafik.Terrain.aus_bytes(archiv.find(kennung).data())
+            ib = grafik.GfxPuffer.aus_ressource(archiv.find(t.ib_kennung)).indizes()
+            nass = [self._ist_wasser(archiv, name) for name in t.materialien]
+            beginn = {}
+            for vb in grafik.terrain_positions_puffer(t):
+                p = np.frombuffer(grafik.GfxPuffer.aus_ressource(archiv.find(t.vb_kennungen[vb])).daten, "<f4").reshape(-1, 3)
+                self.puffer.append((kennung, t.vb_kennungen[vb], p.copy()))
+                beginn[vb], start = start, start + len(p)
+            for z in t.zeichnungen:
+                vb = next((x for x in t.material_puffer[z.material] if x >= 0), None)
+                if vb is not None:
+                    d = ib[z.start_index:z.start_index + z.index_anzahl].astype(np.int64).reshape(-1, 3) + z.basis_vertex + beginn[vb]
+                    (wasser if nass[z.material] else land).append(d)
+        self.punkte = np.concatenate([p for _, _, p in self.puffer]) if self.puffer else np.zeros((0, 3), np.float32)
+        leer = np.zeros((0, 3), np.int64)
+        wasser, land = (np.concatenate(x) if x else leer for x in (wasser, land))
+        self.wasser, self.land = self.punkte[wasser], self.punkte[land]
+        self.ecken = np.unique(self._schluessel(self.wasser.reshape(-1, 3)))
+        self._naehte(land, berge)
+
+    @staticmethod
+    def _ist_wasser(archiv, name) -> bool:
+        from ego import grafik
+        r = archiv.find(name)
+        try:
+            shader = grafik.Material.aus_bytes(r.fragments[0].read()).shader if r is not None else ""
+        except (ValueError, struct.error, IndexError):
+            return False
+        return shader.rsplit("/", 1)[-1].split(".")[0] == "water"
+
+    @staticmethod
+    def _schluessel(p):
+        q = np.ascontiguousarray(np.asarray(p)[:, (0, 2)], np.float32) + np.float32(0.0)
+        q = q.view(np.uint32).astype(np.uint64)
+        return (q[:, 0] << np.uint64(32)) | q[:, 1]
+
+    def _naehte(self, land, berge):
+        """``haengend``: je Ecke auf der Kante eines Nachbarstücks (Punkt, Kantenende a, Kantenende b, Lage 0…1), alles verschweißte
+        Punkte (``schweiss``: Vertex → Punkt, -1 außerhalb der Berge; ``ort``: Punkt → x, y, z)."""
+        from .original_gelaende import _paare
+        self.schweiss, self.ort = np.full(len(self.punkte), -1, np.int64), np.zeros((0, 3))
+        self.haengend = (np.zeros(0, np.int64),) * 3 + (np.zeros(0),)
+        ecken = self.punkte[land]
+        lo, hi = ecken.min(1), ecken.max(1)
+        nah = np.zeros(len(land), bool)
+        for _, cx, cz, rad, _h in berge:
+            nah |= np.hypot(np.clip(cx, lo[:, 0], hi[:, 0]) - cx, np.clip(cz, lo[:, 2], hi[:, 2]) - cz) < rad + 100.0
+        tri = land[nah]
+        if not len(tri):
+            return
+        benutzt = np.unique(tri)
+        cm = np.round(self.punkte[benutzt].astype(np.float64) * 100.0).astype(np.int64)
+        _, erster, nr = np.unique(((cm[:, 0] + (1 << 22)) << 41) + ((cm[:, 2] + (1 << 22)) << 18) + cm[:, 1] + (1 << 17),
+                                  return_index=True, return_inverse=True)
+        self.schweiss[benutzt] = nr
+        self.ort = V = self.punkte[benutzt[erster]].astype(np.float64)
+        d = self.schweiss[tri]
+        k = np.sort(np.concatenate([d[:, [0, 1]], d[:, [1, 2]], d[:, [2, 0]]]), 1)
+        k, zahl = np.unique(k[k[:, 0] != k[:, 1]], axis=0, return_counts=True)
+        rand = k[zahl == 1]
+        if not len(rand):
+            return
+        punkt, zelle, r = np.unique(rand), 60.0, NAHT_SEITE_M
+        A, B = V[rand[:, 0]][:, (0, 2)], V[rand[:, 1]][:, (0, 2)]
+        lang = np.hypot(*(B - A).T) > 1.0
+        rand, A, B = rand[lang], A[lang], B[lang]
+        c, kante = _paare(np.floor((np.minimum(A, B) - r) / zelle).astype(np.int64), np.floor((np.maximum(A, B) + r) / zelle).astype(np.int64))
+        q = np.floor(V[punkt][:, (0, 2)] / zelle).astype(np.int64)
+        q = q[:, 0] * 1000003 + q[:, 1]
+        a, b = np.searchsorted(c, q, "left"), np.searchsorted(c, q, "right")
+        n = b - a
+        i = np.repeat(np.arange(len(punkt)), n)
+        e = kante[np.repeat(a, n) + np.arange(len(i)) - np.repeat(np.cumsum(n) - n, n)]
+        P, strecke = V[punkt[i]], B[e] - A[e]
+        laenge = np.hypot(*strecke.T)
+        u = ((P[:, (0, 2)] - A[e]) * strecke).sum(1) / laenge ** 2
+        quer = np.hypot(*(P[:, (0, 2)] - A[e] - u[:, None] * strecke).T)
+        hoch = np.abs(P[:, 1] - V[rand[e, 0], 1] * (1.0 - u) - V[rand[e, 1], 1] * u)
+        ok = (u * laenge > r) & ((1.0 - u) * laenge > r) & (quer < r) & (hoch < NAHT_HOEHE_M) \
+            & (punkt[i] != rand[e, 0]) & (punkt[i] != rand[e, 1])
+        i, e, u, laenge = i[ok], e[ok], u[ok], laenge[ok]
+        folge = np.lexsort((-laenge, i))                                      # je Ecke die längste (gröbste) Kante
+        folge = folge[np.unique(i[folge], return_index=True)[1]]
+        self.haengend = (punkt[i[folge]], rand[e[folge], 0], rand[e[folge], 1], u[folge])
+
+    def gewicht(self, cx, cz, rad, hoehe, rand=None):
+        """Funktion (Positionen N×3) → Faktor 0…1 für einen Berg; None, wenn er weder Wasser noch grobe Nähte berührt.
+        ``rand``: Faktor des Lochrands (Positionen → 0…1)."""
+        from .spiel_geometrie import _glatt
+        from .spiel_weltkarten import hoehenraster
+        breite = min(max(RAND_UEBERGANG, WASSER_JE_HOEHE * abs(hoehe)), max(rad, RAND_UEBERGANG))
+        halb = rad + breite + 5 * WASSER_ZELLE_M
+        n = int(min(1200, math.ceil(2 * halb / WASSER_ZELLE_M)))
+        zelle, x0, z0 = 2 * halb / n, cx - halb, cz - halb
+
+        def raster(d):
+            lo, hi = d.min(1), d.max(1)
+            d = d[(hi[:, 0] > x0) & (lo[:, 0] < x0 + 2 * halb) & (hi[:, 2] > z0) & (lo[:, 2] < z0 + 2 * halb)].astype(np.float64)
+            d = d[np.argsort(d[:, :, 1].mean(1), kind="stable")]              # höchste Fläche zuletzt: sie gilt je Zelle
+            return hoehenraster(d.reshape(-1, 3), np.arange(3 * len(d)).reshape(-1, 3), x0, z0, 2 * halb, n)
+        fest = np.zeros((n, n), bool)
+        if len(self.wasser):
+            w = raster(self.wasser)
+            if not np.isnan(w).all():                                         # Wasser unter dem Land zählt nicht (Zandvoort)
+                fest |= ~np.isnan(w) & ~(raster(self.land) > w + 0.02)
+        punkt, a, b, u = self.haengend
+        if len(punkt):
+            soll = 0.5 * hoehe * (1.0 + np.cos(np.pi * np.minimum(np.hypot(self.ort[:, 0] - cx, self.ort[:, 2] - cz) / rad, 1.0)))
+            soll = soll if rand is None else soll * rand(self.ort)
+            kante = soll[a] * (1.0 - u) + soll[b] * u
+            for i in np.flatnonzero((np.abs(soll[punkt] - kante) > NAHT_GROB_M) & (np.abs(kante) < 0.5 * np.abs(soll[punkt]))):
+                A, B = self.ort[a[i]], self.ort[b[i]]
+                s = np.linspace(0.0, 1.0, int(2 * math.dist(A, B) / zelle) + 2)[:, None]
+                q = np.floor((A + (B - A) * s - (x0, 0.0, z0)) / zelle).astype(np.int64)
+                q = q[(q[:, 0] >= 0) & (q[:, 0] < n) & (q[:, 2] >= 0) & (q[:, 2] < n)]
+                fest[q[:, 2], q[:, 0]] = True
+        if not fest.any() and not np.isin(self._schluessel(self.punkte[self._im_kreis(cx, cz, rad)]), self.ecken).any():
+            return None
+        abstand, schraeg = np.where(fest, 0.0, np.inf), math.sqrt(2.0) * zelle
+        if fest.any():
+            for _ in range(int(math.ceil(breite / zelle)) + 3):
+                q = np.pad(abstand, 1, constant_values=np.inf)
+                abstand = np.minimum.reduce([abstand, q[:-2, 1:-1] + zelle, q[2:, 1:-1] + zelle, q[1:-1, :-2] + zelle, q[1:-1, 2:] + zelle,
+                                             q[:-2, :-2] + schraeg, q[:-2, 2:] + schraeg, q[2:, :-2] + schraeg, q[2:, 2:] + schraeg])
+        faktor = _glatt((np.minimum(abstand, breite + 2 * zelle) - 1.5 * zelle) / breite)
+
+        def f(p):
+            s = np.clip((p[:, 0] - x0) / zelle - 0.5, 0, n - 1.001)
+            t = np.clip((p[:, 2] - z0) / zelle - 0.5, 0, n - 1.001)
+            i, j = s.astype(np.int64), t.astype(np.int64)
+            s, t = s - i, t - j
+            aus = ((1 - s) * (1 - t) * faktor[j, i] + s * (1 - t) * faktor[j, i + 1]
+                   + (1 - s) * t * faktor[j + 1, i] + s * t * faktor[j + 1, i + 1])
+            aus[np.isin(self._schluessel(p), self.ecken)] = 0.0               # Ecken der Wasserflächen nie, auch unter dem Land nicht
+            return aus
+        return f
+
+    def _im_kreis(self, cx, cz, rad):
+        return np.hypot(self.punkte[:, 0] - cx, self.punkte[:, 2] - cz) < rad
+
+    def schliessen(self, archiv) -> dict:
+        """Nach dem Anheben: hängende Ecken folgen ihrer Kante. Rückgabe: {Geländeteil: geänderte Vertices}."""
+        from ego import grafik
+        punkt, a, b, u = self.haengend
+        if not len(punkt):
+            return {}
+        jetzt = [np.frombuffer(grafik.GfxPuffer.aus_ressource(archiv.find(k)).daten, "<f4").reshape(-1, 3) for _, k, _ in self.puffer]
+        dy = np.concatenate(jetzt)[:, 1].astype(np.float64) - self.punkte[:, 1]
+        hub = np.zeros(len(self.ort))
+        drin = self.schweiss >= 0
+        hub[self.schweiss[drin]] = dy[drin]
+        vorher = hub.copy()
+        for _ in range(200):                                                  # Kantenenden können selbst hängen
+            neu = hub[a] * (1.0 - u) + hub[b] * u
+            weg = np.abs(neu - hub[punkt]).max()
+            hub[punkt] = neu
+            if weg < 0.001:
+                break
+        anders = np.zeros(len(self.ort), bool)
+        anders[punkt] = np.abs(hub[punkt] - vorher[punkt]) > 0.02
+        bericht, start = {}, 0
+        for (kennung, vb, alt), p in zip(self.puffer, jetzt):
+            s = self.schweiss[start:start + len(p)]
+            start += len(p)
+            m = (s >= 0) & anders[np.maximum(s, 0)]
+            if not m.any():
+                continue
+            p = p.copy()
+            p[m, 1] = (alt[m, 1] + hub[s[m]]).astype(np.float32)
+            archiv.find(vb).set_fragment_data(1, p.astype("<f4").tobytes())
+            _knoten_erweitern(archiv, kennung, p[m])
+            bericht[kennung] = bericht.get(kennung, 0) + int(m.sum())
+        return bericht
+
+
+def _knoten_erweitern(archiv, kennung, punkte) -> None:
+    """Hüllkörper der Quadtree-Knoten so erweitern, dass sie ``punkte`` enthalten (sonst blendet das Spiel sie zu früh aus)."""
+    from ego import grafik
+    res = archiv.find(kennung)
+    t = grafik.Terrain.aus_bytes(res.data())
+    neu = []
+    for k in t.knoten:
+        k = list(k)
+        m = ((punkte[:, 0] >= k[4] - 0.1) & (punkte[:, 0] <= k[8] + 0.1) & (punkte[:, 2] >= k[6] - 0.1) & (punkte[:, 2] <= k[10] + 0.1))
+        if m.any() and (punkte[m, 1].min() < k[5] or punkte[m, 1].max() > k[9]):
+            k[5], k[9] = min(k[5], float(punkte[m, 1].min())), max(k[9], float(punkte[m, 1].max()))
+            k[3] = max(k[3], max(math.dist(k[:3], (x, y, z)) for x in (k[4], k[8]) for y in (k[5], k[9]) for z in (k[6], k[10])))
+        neu.append(tuple(k))
+    t.knoten = neu
+    res.set_fragment_data(0, t.to_bytes())
+
+
+def berge_einsetzen(archiv, daten, versatz=None, protokoll=None, profil=None) -> dict:
+    """Berge aus ``gelaende.berge`` ins Umland des Grundpakets (``_berg_gelaende``; nur sichtbar, keine Fahrphysik).
+
+    ``profil``: Trägerprofil (Geländeteile und Loch), ohne Angabe Portimão. Hat das Grundpaket an der Stelle kein Land, steht der
+    Berg in ``ohne_vertices`` und fehlt im Spiel (Regel UM-13); bis 28.12.2026 brach der Bau auf neun Spiel-Grundpaketen ab.
+    Wasser bleibt eben, Nähte zwischen verschieden fein geteilten Geländestücken bleiben geschlossen (``_Umland``); wird ein Berg dadurch
+    deutlich niedriger, steht er in ``gekappt_welt`` (ebenfalls UM-13).
 
     Verfahren wie Spieltest T5 (zweite Fassung ✔ 29.10.2026): Kosinusglocke je Berg direkt in den Positionspuffern
     (``grafik.terrain_verformen``, Hüllkörper der Quadtree-Knoten erweitert), danach Vertexnormalen der betroffenen
@@ -1749,20 +1991,86 @@ def berge_einsetzen(archiv, daten, versatz=None, protokoll=None) -> dict:
         return {"berge": 0}
     v = platzierung.VERSATZ if versatz is None else versatz
     liste = [(f["id"], f["x"] + v[0], f["z"] + v[2], f["radius_m"], f["hoehe_m"]) for f in berge]
-    kandidaten = [x for x in archiv if x.resource_type == "TerrainRes" and "outer_terrain" in x.identifier]
-    if not kandidaten:
-        raise UmgebungFehler("Outer terrain (TerrainRes *outer_terrain*) is missing in the base package")
-    r = kandidaten[0]
+    loch = None if profil is None or profil.name == "portimao" else profil.loch
+    kennungen = _berg_gelaende(archiv, profil)
+    umland = _Umland(archiv, kennungen, liste)
 
-    def gewicht(p):
-        return _glatt((_lochrand_abstand(p[:, 0], p[:, 2]) - RAND_FEST) / RAND_UEBERGANG)
-    knoten, ohne = 0, []
-    for fid, cx, cz, rad, h in liste:
-        try:
-            knoten += grafik.terrain_verformen(archiv, r.identifier, cx, cz, rad, h, gewicht=gewicht)["knoten"]
-        except ValueError:      # kein Vertex im Kreis
-            ohne.append(fid)
-    t = grafik.Terrain.aus_bytes(r.data())
+    def lochrand(p):
+        return _glatt((_lochrand_abstand(p[:, 0], p[:, 2], loch) - RAND_FEST) / RAND_UEBERGANG)
+    ufer = {f[0]: umland.gewicht(*f[1:], rand=lochrand) for f in liste}
+    anteil = {f[0]: 0.0 for f in liste}             # höchster angehobener Punkt als Anteil der verlangten Höhe
+
+    def moeglich(f):
+        """Derselbe Anteil auf beliebig feinem Land ohne Wasser (nur der Lochrand begrenzt; dazu gibt es UMG_BERG_RAND)."""
+        x, z = np.meshgrid(np.linspace(-1, 1, 81), np.linspace(-1, 1, 81))
+        p = np.stack([f[1] + x.ravel() * f[3], np.zeros(x.size), f[2] + z.ravel() * f[3]], 1)
+        return float(np.max(lochrand(p) * 0.5 * (1.0 + np.cos(np.pi * np.minimum(np.hypot(x, z).ravel(), 1.0)))))
+
+    def gewicht_fuer(f, messen=True):
+        fid, cx, cz, rad, _h = f
+
+        def gewicht(p):
+            w = lochrand(p)
+            g = w if ufer[fid] is None else w * ufer[fid](p)
+            if messen and len(p):
+                glocke = 0.5 * (1.0 + np.cos(np.pi * np.minimum(np.hypot(p[:, 0] - cx, p[:, 2] - cz) / rad, 1.0)))
+                anteil[fid] = max(anteil[fid], float(np.max(g * glocke)))
+                wirkung.append(float(np.max(g)))
+            return g
+        return gewicht
+    wirkung, knoten, gehoben, teile = [], 0, set(), {}
+    for kennung in kennungen:
+        for f in liste:
+            fid, cx, cz, rad, h = f
+            if loch is not None and not _berg_trifft(archiv, kennung, cx, cz, rad, gewicht_fuer(f, False)):
+                continue                    # nur Vertices im Feld oder im Wasser: Geländeteil unverändert lassen
+            del wirkung[:]
+            try:
+                knoten += grafik.terrain_verformen(archiv, kennung, cx, cz, rad, h, gewicht=gewicht_fuer(f))["knoten"]
+            except ValueError:              # kein Vertex im Kreis
+                continue
+            teile.setdefault(kennung, []).append(f)
+            if max(wirkung) > 0.05 and anteil[fid] > 0.02:
+                gehoben.add(fid)
+    ohne = [f[0] for f in liste if f[0] not in gehoben]
+    gekappt = [f for f in liste if f[0] in gehoben and anteil[f[0]] < BERG_MELDEN * moeglich(f)]
+    naht = umland.schliessen(archiv) if teile else {}
+    geaendert, hoch = 0, -1e9
+    for kennung, hier in teile.items():
+        n, y = _berg_normalen(archiv, kennung, hier)
+        geaendert, hoch = geaendert + n, max(hoch, y)
+    if protokoll:
+        protokoll("Umland: %d Berge, %d Vertices mit neuen Normalen%s" % (
+            len(liste) - len(ohne), geaendert, ", höchster Punkt %.0f m" % hoch if teile else ""))
+        if ohne:
+            protokoll("Umland: kein Land im Grundpaket für %s" % ", ".join(ohne))
+        for f in gekappt:
+            protokoll("Umland: Berg %s wird nur %.0f von %.0f m hoch (Wasser oder zu grobes Gelände)" % (f[0], anteil[f[0]] * f[4], f[4]))
+        if naht:
+            protokoll("Umland: %d Ecken an Nähten auf die Nachbarkante gelegt" % sum(naht.values()))
+    return {"berge": len(liste) - len(ohne), "ohne_vertices": ohne, "terrain": next(iter(teile), None), "gelaende": sorted(teile),
+            "knoten_erweitert": knoten, "vertices_normalen_neu": geaendert, "hoechster_punkt_m": round(hoch, 1) if teile else None,
+            "ohne_welt": [[f[0], round(f[1], 1), round(f[2], 1)] for f in liste if f[0] in ohne],
+            "gekappt_welt": [[f[0], round(f[1], 1), round(f[2], 1), round(anteil[f[0]] * f[4], 1), f[4]] for f in gekappt],
+            "naht_ecken": sum(naht.values())}
+
+
+def _berg_trifft(archiv, kennung, cx, cz, rad, gewicht) -> bool:
+    """Hebt der Berg in diesem Geländeteil wenigstens einen Vertex an (Kreis und außerhalb des Felds)?"""
+    from ego import grafik
+    t = grafik.Terrain.aus_bytes(archiv.find(kennung).data())
+    for vb in grafik.terrain_positions_puffer(t):
+        p = np.frombuffer(grafik.GfxPuffer.aus_ressource(archiv.find(t.vb_kennungen[vb])).daten, "<f4").reshape(-1, 3)
+        im_kreis = np.hypot(p[:, 0] - cx, p[:, 2] - cz) < rad
+        if im_kreis.any() and np.max(gewicht(p[im_kreis].astype(np.float64))) > 0.0:
+            return True
+    return False
+
+
+def _berg_normalen(archiv, kennung, liste) -> Tuple[int, float]:
+    """Vertexnormalen im Bereich der Berge ``liste`` neu; (Anzahl, höchster Punkt)."""
+    from ego import grafik
+    t = grafik.Terrain.aus_bytes(archiv.find(kennung).data())
     ib = grafik.GfxPuffer.aus_ressource(archiv.find(t.ib_kennung)).indizes()
     gruppen = {}
     for mi, puffer in enumerate(t.material_puffer):
@@ -1795,11 +2103,7 @@ def berge_einsetzen(archiv, daten, versatz=None, protokoll=None) -> dict:
         nh[neu, :3] = nn[neu].astype(np.float16)
         nres.set_fragment_data(1, nh.astype("<f2").tobytes())
         geaendert += int(neu.sum())
-    if protokoll:
-        protokoll("Außenterrain: %d Berge, %d Vertices mit neuen Normalen, höchster Punkt %.0f m"
-                  % (len(liste) - len(ohne), geaendert, hoch))
-    return {"berge": len(liste) - len(ohne), "ohne_vertices": ohne, "terrain": r.identifier, "knoten_erweitert": knoten,
-            "vertices_normalen_neu": geaendert, "hoechster_punkt_m": round(hoch, 1)}
+    return geaendert, hoch
 
 
 def karte(pfad_png, daten, netz=None, versatz=None, katalog_daten=None, logik=None, mass=0.8, titel=""):

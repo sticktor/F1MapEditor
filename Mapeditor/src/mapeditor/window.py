@@ -42,7 +42,7 @@ from .boxenverlauf import PitGapView
 LIMITER_MIN_LAENGE_M = 20.0
 from .views import CrossSection, MapView, ProfileView, SpeedView
 from .paths import writable_path
-from . import ansicht, arbeitsbereiche, assistenten, neigung, querschnitt, umgebung
+from . import ansicht, arbeitsbereiche, assistenten, neigung, punktbreite, querschnitt, umgebung
 from .neigung import BankPanel
 from .bildvorlage import Nachzeichner, NachzeichnenPanel
 from .livemap import LiveMap
@@ -131,8 +131,8 @@ FIELD_TIPS = {
     "steigung_prozent": N_("Alternative to End height: gradient of the segment in percent, positive = uphill."),
     "name": N_("Your name for this segment, shown in the list. Not used in the game."),
     "breite": N_("Width in metres."),
-    "object.breite": N_("Road width at this point or segment in metres. Changes blend over the transition length of the "
-                        "road."),
+    "object.breite": N_("Road width at this point or segment in metres. The neighbouring points keep their width, the change "
+                        "blends in between. For a longer stretch use Sections: width / banking."),
     "sections.breite": N_("Road width in this section in metres."),
     "fahrbahn.breite": N_("Total width of the asphalt road for the whole track in metres. Sections and single points can "
                           "change it locally."),
@@ -2634,6 +2634,8 @@ class MainWindow(QMainWindow):
                     fields = {key: value for key, value in changes.items() if key != "asymmetrisch"}
                     if ml["art"] == "kontrollpunkte":
                         point = ml["punkte"][index]
+                        breiten = (punktbreite.wirksam(raw, self.document.project.closed)
+                                   if set(changes) & {"asymmetrisch", *punktbreite.KEYS} else None)
                         coords = {key: fields[key] for key in ("x", "y", "z") if key in fields}
                         if any(value is None for value in coords.values()):
                             raise ValueError(tr("Coordinates must not be empty."))
@@ -2647,6 +2649,8 @@ class MainWindow(QMainWindow):
                         if "asymmetrisch" in changes:
                             self._set_asymmetric(raw, updated, bool(changes["asymmetrisch"]), halves)
                         ml["punkte"][index] = updated
+                        if breiten is not None:        # sonst gälte die Breite eines Punkts für die ganze Runde (28.12.2026)
+                            punktbreite.nachbarn_halten(raw, index, breiten, self.document.project.closed)
                     else:
                         if "typ" in changes and changes["typ"] != ml["segmente"][index].get("typ"):
                             self.document.change_type(ml["segmente"][index], changes["typ"])
@@ -2689,7 +2693,10 @@ class MainWindow(QMainWindow):
                         # Werte ab Ziel bleiben an ihrem Ort (22.12.2026)
                         assistenten.ziel_verlegen(raw, meta, float(changes["s"] or 0.0) - float(ziel.get("s") or 0.0),
                                                   float(self.preview.get("length") or 0.0), bool(self.kept_original()))
+                    standard = punktbreite.standard(raw)
                     self.update_fields(raw.setdefault(category, {}), changes)
+                    if category == "fahrbahn" and set(changes) & set(punktbreite.KEYS):
+                        punktbreite.standard_geaendert(raw, standard)
             if changes:
                 self.document.edit(tr("Change property"), operation)
                 # Während Qt den Zell-Editor schließt, dessen Widgets nicht ersetzen.
@@ -5370,6 +5377,9 @@ class MainWindow(QMainWindow):
             self.document.close_round()
         except ValueError as error:
             self.error(meldung(error))
+            return
+        if self.document.project.closed and self.map.mode == "punkte":
+            self.set_mode("auswahl")         # Zeichnen ist fertig: Der nächste Klick wählt oder zieht (Erstnutzer-Test 28.12.2026)
 
     def set_theme(self, theme="dunkel"):
         """Farben setzen. Seit 10.11.2026 gibt es nur das dunkle Design; ``thema`` alter Projekte wird ignoriert."""
@@ -5880,10 +5890,25 @@ class MainWindow(QMainWindow):
         if info.get("gelaende"):
             g = info["gelaende"]
             parts.append(tr("terrain {min} … {max} m", min=zahl(g.get("min_m", 0), 0), max=zahl(g.get("max_m", 0), 0)))
-        parts += [meldung(w) for w in info.get("warnungen", [])]
+        notes = [meldung(w) for w in info.get("warnungen", [])]
+        parts += notes
         text = " · ".join(parts) + tr(" · unsaved (Project → Save as …)")
         self.status_label.setText(text)                 # UX L20: ganz in der Statuszeile, kurz als Hinweis über der Karte
         self.map.show_notice(" · ".join(parts[:2]), 12000)
+        if notes and info.get("art") == "ac":            # die Statuszeile überschreibt schon die nächste Vorschau (28.12.2026)
+            self._show_import_notes(project.raw.get("name", ""), notes)
+
+    def _show_import_notes(self, name, notes):
+        """Hinweise eines Imports zum Lesen: eigenes Fenster, das den Editor nicht sperrt."""
+        if not self.interactive:
+            return
+        box = QMessageBox(QMessageBox.Information, tr("Import notes"), tr("{name} is imported. Please note:", name=name),
+                          QMessageBox.Ok, self)
+        box.setInformativeText("\n\n".join("• " + n for n in notes))
+        box.setAttribute(Qt.WA_DeleteOnClose)
+        box.setModal(False)
+        self._import_notes = box
+        box.show()
 
     def save_project(self, save_as=False):
         if self.document.project.readonly:

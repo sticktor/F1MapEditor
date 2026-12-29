@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.1
+
+- Fixed: *Place mountain* stopped the build on nine base packages from your own game, among them Silverstone, the default ("Outer terrain … is
+  missing in the base package"). Mountains now raise the land around the track area on every base package, and the game look of the 3D view shows
+  them. Water stays flat: next to a lake or the sea a mountain slopes down to the shore. Where a base package has no land (the sea around
+  Singapore) or only very coarse land (Bahrain, Mexico, Shanghai), a mountain can be missing or lower than set, and the build says which one (UM-13)
+- Fixed: base packages with land right up to the track area (Baku, Mexico, Montréal, Abu Dhabi, Barcelona and eight more) had holes in the ground at
+  its edge, on Baku 24 hectares of them. They were hard to see on flat land and gaped under a mountain
+- Fixed: on a closed lap the *Points* tool inserted new points behind the selected point instead of at the nearest place, so the road shot across
+  the map. It can also drag points now, and *Close lap* switches back to *Select*
+- Fixed: a width set for a single point changed the whole lap. The neighbouring points now keep their width, as they already did for banking. Changing
+  the width of the whole track still works everywhere else. Tracks you have already saved stay as they are
+- Fixed: clicking the road in *Select* did not move the station cursor, although *Start / finish* said so. The finish line went to an old place
+- The warning about a pit exit too close to a corner (BO-08) now says by how many metres to end the pit lane earlier. The old advice to shorten the white
+  line often had no effect
+- Fixed: *Raise the upper part* left a bridge too low when the control points were far apart
+- Fixed: *Size* distorted tracks imported from Assetto Corsa. The layout could end up as much as 9 m off, and tight corners had only half their
+  radius. Every size now has the shape of the original. Please import tracks again that you loaded with a size other than 100 %
+- Fixed: with *Size* above 100 %, tufts of grass of an Assetto Corsa track became trees, and real woods could be missing
+- Fixed: enlarging an Assetto Corsa track could cost it its real pit lane, and the note about it gave the wrong reason
+- Fixed: on tracks with sloping ground beside the road, the pit lane could cross a steep ramp at its entry or exit. Beside and in the pit lane the
+  ground now slopes by no more than 4°
+- The notes of an Assetto Corsa import now open in a window of their own; before, the next status message covered them at once
+- Fixed: in *New from template …*, a base package suggested for a game track stayed selected when you switched to another source, and the import
+  dialog could slide off the screen with a maximised window
+
 ## 1.4.0
 
 - AI drivers brake in time and keep their line in medium-fast corners after long straights, in tight corners, in off-camber corners and over

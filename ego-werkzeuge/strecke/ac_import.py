@@ -16,6 +16,7 @@ Ablauf (``AcStrecke.definition``):
 
 from __future__ import annotations
 
+import dataclasses
 import heapq
 import math
 import os
@@ -300,11 +301,12 @@ def _weg(kosten: np.ndarray, start, ziel) -> Optional[List[Tuple[int, int]]]:
     return None
 
 
-def leitlinie_aus_fahrbahn(ph: F.Fahrphysik, hilfen: Dict[str, np.ndarray]) -> Tuple[np.ndarray, dict]:
+def leitlinie_aus_fahrbahn(ph: F.Fahrphysik, hilfen: Dict[str, np.ndarray], ziel: float = 1.0) -> Tuple[np.ndarray, dict]:
     """Eine Runde über die Fahrbahnnetze, wenn die KI-Linie fehlt: (Punkte N×3, Info).
 
     Start und Richtung kommen aus den Hilfspunkten des Streckenmodells (``AC_TIME_0_L/R``, ``AC_START_0``). Die Fahrbahn ist
-    das Material unter der Startlinie; quer über die Startlinie ist gesperrt, also führt der billigste Weg einmal herum."""
+    das Material unter der Startlinie; quer über die Startlinie ist gesperrt, also führt der billigste Weg einmal herum.
+    ``ziel``: Größe, in der die Strecke übernommen wird (nur für die Mindestlänge)."""
     def lage(name):
         return hilfen.get(name)
     a, b = lage("AC_TIME_0_L"), lage("AC_TIME_0_R")
@@ -405,7 +407,7 @@ def leitlinie_aus_fahrbahn(ph: F.Fahrphysik, hilfen: Dict[str, np.ndarray]) -> T
     y = _fuellen(y)
     L = float(_laengen(xz).sum())
     info = {"material": material, "zelle_m": round(zelle, 2), "laenge_m": round(L, 1), "doppelt_anteil": round(doppelt, 3)}
-    if L < MIN_LAENGE_M or doppelt > 0.05:
+    if L * ziel < MIN_LAENGE_M or doppelt > 0.05:
         raise ImportFehler("This track has no AI line (ai/fast_lane.ai) and its road does not form a closed circuit from the "
                            "start line. Tracks need an AI line for this import.")
     return np.column_stack([xz[:, 0], y, xz[:, 1]]), info
@@ -504,8 +506,9 @@ def _rand_neigungen(h: np.ndarray, weg: np.ndarray, barriere: np.ndarray, seite:
 class AcStrecke:
     """Ein Layout einer Assetto-Corsa-Strecke; hält Fahrphysik und Mittellinie für Definition, Gelände und Kulisse."""
 
-    def __init__(self, layout: D.Layout, protokoll: Optional[Callable[[str], None]] = None):
+    def __init__(self, layout: D.Layout, protokoll: Optional[Callable[[str], None]] = None, ziel: float = 1.0):
         self.layout = layout
+        self.ziel = ziel                     # Größe, in der die am Original gemessene Strecke gebraucht wird (Mindestlänge)
         self.log = protokoll or (lambda *_: None)
         self.hinweise: List[str] = []
         self.info: dict = {"name": layout.name, "autor": layout.autor, "layout": layout.kennung}
@@ -515,20 +518,30 @@ class AcStrecke:
         self.ds = DS_M
         self.ki_anfang = 0.0                 # Fortschritt der Mittellinie am ersten Punkt der KI-Linie (für DRS)
         try:
-            self._linie_bestimmen()
+            if layout.groesse != 1.0:
+                self._linie_vom_original()
+            else:
+                self._linie_bestimmen()
         except (D.AcFehler, F.AcFehler) as e:
             raise ImportFehler(str(e))
 
     # ------------------------------------------------------------------ Leitlinie und Fahrphysik
+    def _linie_vom_original(self) -> None:
+        """Andere Größe: Mitte, Ränder, Höhen und Querneigung am Original messen und danach vergrößern (28.12.2026). Fenster und
+        Glättung der Messung sind Meter und passen nur zur echten Größe: Auf der vergrößerten Fahrphysik gemessen lag die Mitte
+        bei 200 % bis zu 9 m daneben, und der kleinste Radius halbierte sich (Honjo, Velopark)."""
+        g = self.layout.groesse
+        vorbild = AcStrecke(dataclasses.replace(self.layout, groesse=1.0), self.log, g)
+        self.info, self.hinweise = dict(vorbild.info, groesse=g), vorbild.hinweise
+        self.xz, self.y, self.links, self.rechts, self.quer = _gleichmaessig(
+            vorbild.xz * g, DS_M, vorbild.y * g, vorbild.links * g, vorbild.rechts * g, vorbild.quer)
+        self.ds, self.ki_anfang = float(_laengen(self.xz).mean()), vorbild.ki_anfang
+        self.physik, self.hilfen = F.laden(self.layout, F.Nahbereich(np.vstack([self.xz, self.xz[:1]]), BEREICH_M), protokoll=self.log)
+        self._runde_festlegen()                                    # beginnt schon an der Ziellinie
+
     def _linie_bestimmen(self) -> None:
         lay = self.layout
         ki = D.ki_linie(lay.ki_linie) if lay.ki_linie else None
-        if ki is not None and lay.groesse != 1.0:
-            ki.punkte = ki.punkte * lay.groesse
-            if ki.links is not None:
-                ki.links, ki.rechts = ki.links * lay.groesse, ki.rechts * lay.groesse
-        if lay.groesse != 1.0:
-            self.info["groesse"] = lay.groesse
         if any(abs(w) > 1e-3 for m in lay.modelle for w in m.drehung):
             self.hinweise.append("Some model parts of this track are rotated in models.ini; the import ignores the rotation.")
         if ki is not None:
@@ -541,7 +554,7 @@ class AcStrecke:
             if not lay.modelle:
                 raise ImportFehler("This track has neither an AI line (ai/fast_lane.ai) nor a model.")
             ganz, self.hilfen = F.laden(lay, klassen=(F.STRASSE, F.ASPHALT, F.BOX, F.RANDSTEIN), protokoll=self.log)
-            p, info = leitlinie_aus_fahrbahn(ganz, self.hilfen)
+            p, info = leitlinie_aus_fahrbahn(ganz, self.hilfen, self.ziel)
             self.info["leitlinie"], self.info["fahrbahn"] = "fahrbahn", info
             self.hinweise.append("The track has no AI line (ai/fast_lane.ai): the route was read from the road surface, "
                                  "starting at the start line. Please check that it takes the right roads.")
@@ -572,9 +585,9 @@ class AcStrecke:
         if luecke > max(LUECKE_MAX_M, LUECKE_MAX_ANTEIL * L):
             raise ImportFehler("%s is not a circuit: start and end of the AI line are %.0f m apart. Only closed circuits can "
                                "be imported." % (self.layout.name, luecke))
-        if L + luecke < MIN_LAENGE_M:
+        if (L + luecke) * self.ziel < MIN_LAENGE_M:
             raise ImportFehler("%s is only %.0f m long, that is too short for a Formula 1 track (at least %.0f m)."
-                               % (self.layout.name, L + luecke, MIN_LAENGE_M))
+                               % (self.layout.name, (L + luecke) * self.ziel, MIN_LAENGE_M))
         if len(p) > 1 and luecke < 1e-3:
             p = p[:-1]
             l, r = (l[:-1], r[:-1]) if l is not None else (None, None)
@@ -690,6 +703,9 @@ class AcStrecke:
         self.xz, self.y, self.links, self.rechts, self.quer = (np.roll(w, -k, axis=0) for w in (
             self.xz, self.y, self.links, self.rechts, self.quer))
         self.ki_anfang = (f_ki - k / len(self.xz)) % 1.0
+        self._runde_festlegen()
+
+    def _runde_festlegen(self) -> None:
         self.haupt = Linie(np.column_stack([self.xz[:, 0], self.y, self.xz[:, 1]]), True)
         # Höhenbezug: Ziellinie auf 0 (Modelle liegen beliebig hoch, z. B. 300 m über dem Meer)
         self.hoehe_0 = float(self.y[0])
@@ -779,21 +795,33 @@ class AcStrecke:
         out: dict = {}
         hinweise: List[str] = []
         ziel_f = 0.0
+        box = self._boxengasse(L, 0.0)
         plaetze = [p for p in self._hilfspunkte("START") if abs(p[2]) < 30.0]
         if plaetze and plaetze[0][0] == 0:
             hinter = ((-plaetze[0][1]) % 1.0) * L                  # Pole hinter der Zeitlinie
             if START_ZIEL_GETRENNT_M < hinter < L - 25.0:
-                ziel_f = (plaetze[0][1] + spielimport.ABSTAND_POLE_M / L) % 1.0
-                out["start_ziel"] = {"s": round(ziel_f * L, 1)}
-                hinweise.append("Start/finish line placed at the starting grid (the timing line of the original is %.0f m "
-                                "away)." % min(hinter, L - hinter))
-                hinter = spielimport.ABSTAND_POLE_M
+                reihe_f = (plaetze[0][1] + spielimport.ABSTAND_POLE_M / L) % 1.0
+                an_reihe = self._boxengasse(L, reihe_f)
+                if "einfahrt_vor_start_m" in box and "einfahrt_vor_start_m" not in an_reihe:
+                    # Die Boxengasse führt an der Zeitlinie vorbei, endet aber vor der Startreihe (Honjo, 28.12.2026): Die Linie
+                    # bleibt, sonst ginge die echte Boxengasse verloren; der Generator stellt die Startplätze dahinter auf
+                    hinweise.append("The pit lane of the original only runs past its timing line, so start and finish stay there and "
+                                    "the starting grid moves behind it (%.0f m)." % min(hinter, L - hinter))
+                else:
+                    if "einfahrt_vor_start_m" in an_reihe:
+                        box = an_reihe                             # sonst nennt der Hinweis die Lage im Original
+                    ziel_f = reihe_f
+                    out["start_ziel"] = {"s": round(ziel_f * L, 1)}
+                    hinweise.append("Start/finish line placed at the starting grid (the timing line of the original is %.0f m "
+                                    "away)." % min(hinter, L - hinter))
+                    hinter = spielimport.ABSTAND_POLE_M
             aufstellung = {"pole_seite": "rechts" if plaetze[0][2] > 0 else "links"}
             if 2.0 <= hinter <= 30.0:
                 aufstellung["abstand_pole_m"] = round(hinter, 1)
             if len(plaetze) >= 6:
                 d = np.diff([((ziel_f - f) % 1.0) * L for _n, f, _q in plaetze[:24]])
-                m = float(np.median(d[d > 0])) if (d > 0).any() else 0.0
+                # Autos wachsen nicht mit der Strecke („Size“): Abstand der Plätze in der Größe des Originals
+                m = float(np.median(d[d > 0])) / self.layout.groesse if (d > 0).any() else 0.0
                 if STARTPLATZ_ABSTAND_M[0] <= m <= STARTPLATZ_ABSTAND_M[1]:
                     aufstellung["abstand_m"] = round(m, 1)
             out["startaufstellung"] = aufstellung
@@ -816,7 +844,6 @@ class AcStrecke:
             if zonen:
                 out["drs"] = {"zonen": zonen}
         # ---- Boxengasse
-        box = self._boxengasse(L, ziel_f)
         if box.get("hinweis"):
             hinweise.append(box.pop("hinweis"))
         if box:

@@ -544,9 +544,11 @@ def _boxpfad(ml, qp, rl, param, kurven=None):
 
 def _linien_kurven(ml, kurven, s_aus_ende, s_ein_anfang):
     """Für BO-08: Kurve, in der das offene Ende der weißen Einfahrtslinie liegt (Index oder None), und Weg vom Ende der
-    weißen Ausfahrtslinie bis zum Anfang der nächsten Kurve (m, None ohne Kurven)."""
+    weißen Ausfahrtslinie bis zum Anfang der nächsten Kurve (m, None ohne Kurven); ``ausfahrt_frueher_m``: um so viel muss die Linie
+    früher enden, damit ``PIT_AUSFAHRT_VOR_KURVE_M`` frei bleiben."""
+    from .querprofil import PIT_AUSFAHRT_VOR_KURVE_M
     L = ml.laenge
-    ein_kurve, aus_m = None, None
+    ein_kurve, aus_m, frueher = None, None, 0.0
     for i, kv in enumerate(kurven or []):
         a, e = kv['i_anfang']*ml.ds, kv['i_ende']*ml.ds
         if (s_ein_anfang - a) % L <= (e - a) % L:
@@ -554,8 +556,12 @@ def _linien_kurven(ml, kurven, s_aus_ende, s_ein_anfang):
         d = (a - s_aus_ende) % L
         if (s_aus_ende - a) % L <= (e - a) % L or d > L - 300.0:
             d = 0.0                  # endet in der Kurve oder knapp dahinter (Donington: Ausfahrt mündet in Redgate)
+            frueher = max(frueher, PIT_AUSFAHRT_VOR_KURVE_M + (s_aus_ende - a) % L)
+        else:
+            frueher = max(frueher, PIT_AUSFAHRT_VOR_KURVE_M - d)
         aus_m = d if aus_m is None else min(aus_m, d)
-    return {'einfahrt_in_kurve': ein_kurve, 'ausfahrt_bis_kurve_m': None if aus_m is None else float(aus_m)}
+    return {'einfahrt_in_kurve': ein_kurve, 'ausfahrt_bis_kurve_m': None if aus_m is None else float(aus_m),
+            'ausfahrt_frueher_m': float(frueher)}
 
 
 def _offen_an(box, s, feld):

@@ -162,6 +162,64 @@ def test_dialog_ohne_strecke_bleibt_offen(app, tmp_path):
 
 
 # ----------------------------------------------------------------------------- Projekt und Umgebung
+def test_grundpaket_der_spielstrecke_bleibt_nicht_haengen(app):
+    """Quelle Spielstrecke schlägt ihr eigenes Grundpaket vor; für Assetto Corsa gilt wieder der alte Vorschlag, eine eigene
+    Wahl bleibt (28.12.2026)."""
+    from mapeditor import traeger
+    spa = {"code": "abu_dhabi", "name": "Abu Dhabi – Yas Marina", "datei": "x.erp", "bruecke": False}
+    vorschlag = traeger.game_key("silverstone")
+    dialog = TemplateDialog(game_tracks=lambda: [spa], toolkit=adapter.toolkit_path(), base=vorschlag, bevorzugt_spiel=True)
+    assert dialog.kind.currentData() == "spiel" and dialog.base.key() == traeger.game_key("abu_dhabi")
+    dialog.kind.setCurrentIndex(dialog.kind.findData("ac"))
+    assert dialog.base.key() == vorschlag and dialog.values()["grundpaket"] == vorschlag
+    dialog.kind.setCurrentIndex(dialog.kind.findData("spiel"))
+    assert dialog.base.key() == traeger.game_key("abu_dhabi")
+    eigene = traeger.game_key("monza")
+    dialog.base.combo.setCurrentIndex(dialog.base.combo.findData(eigene))
+    dialog.kind.setCurrentIndex(dialog.kind.findData("ac"))
+    assert dialog.base.key() == eigene
+
+
+def test_dialog_bleibt_beim_wechsel_der_quelle_im_bild(app):
+    """Windows schob den kurz zu hohen Dialog nach oben aus dem Bild (28.12.2026): Ort bleibt, notfalls bis an den Rand."""
+    from PySide6.QtTest import QTest
+    dialog = TemplateDialog(toolkit=adapter.toolkit_path())
+    dialog.show()
+    QTest.qWait(120)
+    frei = dialog.screen().availableGeometry()
+    for ziel in (frei.topLeft() + (frei.center() - frei.topLeft()) / 8, frei.bottomRight()):
+        dialog.kind.setCurrentIndex(dialog.kind.findData("gpx"))
+        QTest.qWait(80)
+        dialog.move(ziel)
+        QTest.qWait(40)
+        ort = dialog.frameGeometry().topLeft()
+        dialog.kind.setCurrentIndex(dialog.kind.findData("ac"))
+        dialog.move(ort.x(), ort.y() - 400)                       # das tat Windows zwischendurch
+        QTest.qWait(150)
+        rahmen = dialog.frameGeometry()
+        assert rahmen.top() >= frei.top() and rahmen.left() >= frei.left()
+        assert rahmen.height() > frei.height() or rahmen.bottom() <= frei.bottom()
+        if ziel != frei.bottomRight() and ort.y() + rahmen.height() <= frei.bottom():
+            assert rahmen.topLeft() == ort
+    dialog.close()
+
+
+def test_importhinweise_bleiben_lesbar(editor):
+    """Die Statuszeile wird nach Sekunden überschrieben: Hinweise stehen in einem Fenster, das den Editor nicht sperrt."""
+    w = editor()
+    w._show_import_notes("Honjo", ["erster Hinweis"])
+    assert getattr(w, "_import_notes", None) is None              # ohne Oberfläche (Tests, Skripte) kein Fenster
+    w.interactive = True
+    try:
+        w._show_import_notes("Honjo", ["erster Hinweis", "zweiter Hinweis"])
+        box = w._import_notes
+        assert box.isVisible() and not box.isModal() and "Honjo" in box.text()
+        assert "erster Hinweis" in box.informativeText() and "zweiter Hinweis" in box.informativeText()
+        box.close()
+    finally:
+        w.interactive = False
+
+
 def test_speichern_unter_nimmt_beilagen_mit(tmp_path):
     """Eigene Modelle, Flagge und Ladebilder gehören zum Projekt (bis 22.12.2026 blieben sie im alten Ordner)."""
     alt = tmp_path / "alt"

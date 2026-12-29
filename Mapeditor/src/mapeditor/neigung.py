@@ -80,8 +80,13 @@ def _stations(positions, closed):
 def point_banks(points, closed, base=0.0):
     """Wirksame Querneigung je Kontrollpunkt wie im Generator: linear zwischen Punkten mit Wert
     (geschlossen: periodisch), ohne jeden Wert der Fahrbahn-Standard."""
+    return interpoliert(points, [(i, float(p[KEY])) for i, p in enumerate(points) if isinstance(p, dict) and p.get(KEY) is not None],
+                        closed, base)
+
+
+def interpoliert(points, given, closed, base):
+    """Werte ``given`` [(Index, Wert)] wie im Generator auf alle Kontrollpunkte verteilt (auch für ``punktbreite``)."""
     n = len(points)
-    given = [(i, float(p[KEY])) for i, p in enumerate(points) if isinstance(p, dict) and p.get(KEY) is not None]
     if not given:
         return [base] * n
     if len(given) == 1:

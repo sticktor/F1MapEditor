@@ -401,6 +401,83 @@ def _ohne_feld(netze, mx: float, mz: float, h: float):
     return neu, alle, weg
 
 
+#: Dreiecke über den Feldrand: ab so weit draußen bleibt der äußere Teil stehen, ab so weit drinnen und draußen werden behaltene geteilt;
+#: geschnitten wird knapp innerhalb des Rands, damit die Randpunkte der Grundfläche sicher auf dem Umland liegen (m)
+FELDRAND_AB_M, FELDRAND_TEILEN_M, FELDRAND_UEBER_M = 0.5, 16.0, 0.05
+
+
+def _polygon_schneiden(poly: np.ndarray, q: np.ndarray, achse: int, grenze: float, richtung: float) -> np.ndarray:
+    """Teil des konvexen Vielecks ``poly`` (baryzentrisch, N×3) des Dreiecks ``q`` (3×2) mit ``richtung·(Achse − grenze) ≥ 0``."""
+    if not len(poly):
+        return poly
+    d = richtung * (poly @ q[:, achse] - grenze)
+    aus = []
+    for i in range(len(poly)):
+        k = (i + 1) % len(poly)
+        if d[i] >= 0:
+            aus.append(poly[i])
+        if (d[i] >= 0) != (d[k] >= 0):
+            aus.append(poly[i] + (poly[k] - poly[i]) * (d[i] / (d[i] - d[k])))
+    return np.asarray(aus).reshape(-1, 3) if len(aus) >= 3 else np.zeros((0, 3))
+
+
+def _am_feldrand_teilen(netze, mx: float, mz: float, h: float) -> Tuple[list, int]:
+    """Netze, in denen kein großes Dreieck mehr über den Feldrand (Quadrat um mx/mz, halbe Kante h) ragt; Attribute linear.
+
+    Bis 29.12.2026 entschied nur die Mitte des Dreiecks (``_ohne_feld``): Lag sie im Feld, verschwand auch der Teil draußen. Baku fehlten so
+    24 ha Boden bis 540 m vor dem Feld, Mexiko 11, Montréal 10 ha; 13 Spielstrecken waren betroffen. Unter einem Berg stand das Loch
+    offen (Spieltest). Behaltene große Dreiecke werden ebenfalls geteilt: Sonst hängt ein Berg draußen bis tief ins Feld hinein."""
+    neu, zahl = [], 0
+    rand = h - FELDRAND_UEBER_M
+    for n in netze:
+        q = n.positionen.astype(np.float64)[n.dreiecke][:, :, (0, 2)] - (mx, mz)
+        weit = np.abs(q).max(axis=2)                                     # Abstand der Ecken von der Feldmitte (Quadratmaß)
+        c = np.abs(q.mean(axis=1)).max(axis=1)
+        aussen, tief = weit.max(axis=1) - h, h - FELDRAND_TEILEN_M
+        teilen = (c < h) & (aussen > FELDRAND_AB_M)
+        for i in np.flatnonzero((c >= h) & (aussen > FELDRAND_TEILEN_M) & (q.min(axis=1) < tief).all(axis=1) & (q.max(axis=1) > -tief).all(axis=1)):
+            drin = np.eye(3)                                             # auch wenn alle Ecken draußen liegen: reicht es tief ins Feld?
+            for achse, richtung in ((0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)):
+                drin = _polygon_schneiden(drin, q[i], achse, richtung * tief, -richtung)
+            teilen[i] = len(drin) >= 3
+        if not teilen.any():
+            neu.append(n)
+            continue
+        ecken, gewichte, tri, basis = [], [], [], len(n.positionen)
+        for i in np.flatnonzero(teilen):
+            rest, stuecke = np.eye(3), []
+            for achse in (0, 1):
+                for richtung in (-1.0, 1.0):
+                    stuecke.append(_polygon_schneiden(rest, q[i], achse, richtung * rand, richtung))
+                    rest = _polygon_schneiden(rest, q[i], achse, richtung * rand, -richtung)
+            stuecke.append(rest)
+            for s in stuecke:
+                if len(s) < 3:
+                    continue
+                k = basis + len(ecken)
+                ecken.extend([n.dreiecke[i]] * len(s))
+                gewichte.extend(s)
+                tri.extend((k, k + j, k + j + 1) for j in range(1, len(s) - 1))
+        zahl += int(teilen.sum())
+        ecken, gewichte = np.asarray(ecken, np.int64), np.asarray(gewichte)
+
+        def misch(a, einheit=False, ecken=ecken, gewichte=gewichte):
+            if a is None:
+                return None
+            w = np.einsum('ij,ij...->i...', gewichte, a[ecken].astype(np.float64))
+            if einheit:                                                  # Richtung; das Vorzeichen der Bitangente (w) bleibt
+                w[:, :3] /= np.maximum(np.linalg.norm(w[:, :3], axis=1, keepdims=True), 1e-12)
+                w[:, 3:] = np.sign(w[:, 3:])
+            if np.issubdtype(a.dtype, np.integer):
+                w = np.clip(np.rint(w), np.iinfo(a.dtype).min, np.iinfo(a.dtype).max)
+            return np.concatenate([a, w.astype(a.dtype)])
+        alle = np.concatenate([n.dreiecke[~teilen], np.asarray(tri, n.dreiecke.dtype).reshape(-1, 3)])
+        neu.append(gt.TerrainNetz(n.material, misch(n.positionen), alle, misch(n.uvs), normalen=misch(n.normalen, True),
+                                  tangenten=misch(n.tangenten, True), farben=misch(n.farben), uv_welt=misch(n.uv_welt),
+                                  uv_zusatz=misch(n.uv_zusatz), normale_w=misch(n.normale_w)))
+    return neu, zahl
+
+
 def gelaende_ausserhalb(archiv: erp.ErpFile) -> list:
     """Spielträger (1.12.2026): Dreiecke des Original-Hauptgeländes außerhalb des Felds, die der Bau zur neuen
     Geometrie dazunimmt. Ohne Anschlussgelände (Abu Dhabi, Baku, Catalunya, Mexiko) ist das Hauptgelände die ganze
@@ -409,7 +486,8 @@ def gelaende_ausserhalb(archiv: erp.ErpFile) -> list:
     if PROFIL is None or PROFIL.name == 'portimao':
         return []
     mx, mz = PROFIL.loch_mitte
-    neu, _alle, _weg = _ohne_feld(gt.terrain_lesen(archiv, TERRAIN), mx, mz, PROFIL.feld / 2.0)
+    netze, _zahl = _am_feldrand_teilen(gt.terrain_lesen(archiv, TERRAIN), mx, mz, PROFIL.feld / 2.0)
+    neu, _alle, _weg = _ohne_feld(netze, mx, mz, PROFIL.feld / 2.0 - FELDRAND_UEBER_M)
     return neu
 
 

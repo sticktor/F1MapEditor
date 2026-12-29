@@ -922,7 +922,7 @@ Artificial grass;Kunstrasen;인조 잔디;mapview.py
 Asphalt run-off;Asphalt-Auslauf;아스팔트 런오프;mapview.py
 Cameras;Kameras;카메라;mapview.py
 Choose a model in the catalogue and click to place · drag a frame to select several · Esc: back;Modell im Katalog wählen und klicken zum Platzieren · Rahmen ziehen wählt mehrere · Esc: zurück;카탈로그에서 모델을 고르고 클릭해서 놓습니다 · 틀을 끌면 여러 개 선택 · Esc: 돌아가기;mapview.py
-Click inserts a point at the nearest place on the track · V or Esc: back to selection;Klick fügt einen Punkt an der nächsten Stelle der Strecke ein · V oder Esc: zurück zur Auswahl;클릭하면 트랙에서 가장 가까운 곳에 점을 넣습니다 · V 또는 Esc: 선택으로 돌아가기;mapview.py
+Click inserts a point at the nearest place on the track · drag a point: move · V or Esc: back to selection;Klick fügt einen Punkt an der nächsten Stelle der Strecke ein · Punkt ziehen: verschieben · V oder Esc: zurück zur Auswahl;클릭하면 트랙에서 가장 가까운 곳에 점 삽입 · 점 드래그: 이동 · V 또는 Esc: 선택으로 돌아가기;mapview.py
 Click places a hill (inside the track area, negative height = hollow) · Esc: back;Klick setzt einen Hügel (im Streckenbereich, negative Höhe = Senke) · Esc: zurück;클릭하면 언덕을 놓습니다 (트랙 영역 안, 음수 높이 = 움푹한 곳) · Esc: 돌아가기;mapview.py
 "Click places a mountain (outside the track area; zoom out) · Esc: back";"Klick setzt einen Berg (außerhalb des Streckenbereichs; herauszoomen) · Esc: zurück";클릭하면 산을 놓습니다 (트랙 영역 밖, 축소해서 보세요) · Esc: 돌아가기;mapview.py
 Click places “{modell}” · click an object to select it · Esc: deselect model;Klick setzt „{modell}“ · Klick auf ein Objekt wählt es · Esc: Modell abwählen;클릭하면 “{modell}”을(를) 놓습니다 · 오브젝트를 클릭하면 선택 · Esc: 모델 선택 해제;mapview.py
@@ -1563,7 +1563,7 @@ orange;orange;주황;ux.py
 outside;aussen;바깥쪽;ux.py
 Please choose one of {werte}.;Bitte einen der Werte {werte} wählen.;{werte} 중 하나를 고르세요.;ux.py
 Random, valid track with length and number of corners;Zufällige, gültige Strecke mit Länge und Kurvenzahl;길이와 코너 수가 있는 무작위 유효 트랙;ux.py
-Real track (TUM CSV), GPX track or game track;Echte Strecke (TUM-CSV), GPX-Spur oder Spielstrecke;실제 트랙 (TUM CSV), GPX 궤적 또는 게임 트랙;ux.py
+"Real track (TUM CSV), GPX track, game track or Assetto Corsa track";"Echte Strecke (TUM-CSV), GPX-Spur, Spielstrecke oder Strecke aus Assetto Corsa";"실제 트랙 (TUM CSV), GPX 궤적, 게임 트랙 또는 Assetto Corsa 트랙";ux.py
 Recently opened;Zuletzt geöffnet;최근 연 항목;ux.py
 rot;rot;빨강;ux.py
 schwarz;schwarz;검정;ux.py
@@ -1975,6 +1975,8 @@ How the track looks and is named in the game. Every build uses these values, the
 Image reference · Trace;Bildvorlage · Nachzeichnen;그림 참조 · 따라 그리기;window.py
 "Images (*.png *.jpg *.jpeg *.bmp *.webp);;All files (*)";"Bilder (*.png *.jpg *.jpeg *.bmp *.webp);;Alle Dateien (*)";"그림 (*.png *.jpg *.jpeg *.bmp *.webp);;모든 파일 (*)";window.py
 Import model;Modell importieren;;window.py
+Import notes;Hinweise zum Import;가져오기 참고 사항;window.py
+{name} is imported. Please note:;{name} ist importiert. Bitte beachten:;{name}을(를) 가져왔습니다. 참고하세요:;window.py
 Importing model {datei} …;Modell {datei} wird übernommen …;;window.py
 input;eingabe;입력;window.py
 Input;Eingabe;입력;window.py
@@ -2200,7 +2202,7 @@ Reverse direction;Richtung umkehren;방향 뒤집기;window.py
 Reverse order of selection;Reihenfolge der Auswahl umkehren;선택한 순서 뒤집기;window.py
 reversed;umgedreht;뒤집음;window.py
 Right half of the road width in driving direction, in metres. For an asymmetric road.;Rechte Hälfte der Fahrbahnbreite in Fahrtrichtung, in Metern. Für eine asymmetrische Fahrbahn.;주행 방향 기준 도로 폭의 오른쪽 절반(m). 비대칭 도로용.;window.py
-Road width at this point or segment in metres. Changes blend over the transition length of the road.;Fahrbahnbreite an diesem Punkt oder Segment in Metern. Änderungen laufen über die Übergangslänge der Fahrbahn aus.;이 점 또는 구간의 도로 폭(m). 변화는 도로의 전환 길이에 걸쳐 이어집니다.;window.py
+Road width at this point or segment in metres. The neighbouring points keep their width, the change blends in between. For a longer stretch use Sections: width / banking.;Fahrbahnbreite an diesem Punkt oder Segment in Metern. Die Nachbarpunkte behalten ihre Breite, dazwischen läuft die Änderung aus. Für ein längeres Stück „Abschnitte: Breite / Querneigung“ nehmen.;이 점 또는 구간의 도로 폭(m). 이웃한 점은 폭을 유지하고 변화는 그 사이에서 이어집니다. 더 긴 구간은 “구간: 너비 / 뱅킹”를 사용하세요.;window.py
 Road width in this section in metres.;Fahrbahnbreite in diesem Abschnitt in Metern.;이 구역의 도로 폭(m).;window.py
 rotated by {grad:.1f}°;um {grad:.1f}° gedreht;{grad:.1f}° 회전함;window.py
 Row along the track ({anzahl} objects);Reihe entlang der Strecke ({anzahl} Objekte);트랙을 따라 줄({anzahl}개 객체);window.py

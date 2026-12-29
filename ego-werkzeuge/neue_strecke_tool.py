@@ -845,7 +845,7 @@ def cmd_bauen(args):
             umg_bericht = umg.einsetzen(a, umg_daten, code=zustand.code, versatz=platzierung.VERSATZ,
                                         katalog_daten=umg_katalog, protokoll=_log,
                                         projekt=getattr(args, "modelle_projekt", None) or os.path.dirname(args.umgebung))
-            berge = umg.berge_einsetzen(a, umg_daten, versatz=platzierung.VERSATZ, protokoll=_log)
+            berge = umg.berge_einsetzen(a, umg_daten, versatz=platzierung.VERSATZ, protokoll=_log, profil=profil)
         except umg.UmgebungFehler as e:
             raise BauFehler("Umgebung: %s" % e)
         if umg_daten["bodenbewuchs"]:
@@ -1115,7 +1115,7 @@ def cmd_bauen(args):
             geprueft |= pruefregeln.minimap_pruefen(minimap_json, m)
         if umg_bericht is not None:   # 15.11.2026: Objekte auf Hängen / ohne Boden (UMG_SCHIEF, UMG_OHNE_BODEN)
             from strecke import umgebung as umg
-            geprueft |= umg.bau_bewerten(umg_bericht, m)
+            geprueft |= umg.bau_bewerten(umg_bericht, m, berge)
         b = pruefregeln.bericht(m, geprueft, ["bau"])
         _streng_pruefen(args, _meldungen_senden(b, "bau", regel_meldungen, gesehen), "bau")
     # --- Draufsichten

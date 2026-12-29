@@ -215,6 +215,7 @@ class MapView(QGraphicsView):
         self.height_colors = False   # Strecke nach Höhe einfärben (``hoehenfarbe``)
         self.color_mode = "hoehe"     # Farbe nach Höhe oder Steigung (``hoehenfarbe.MODI``)
         self.track_hover = False     # Mausposition auf der Strecke melden (Profil-Reiter)
+        self.station_press = None    # Klick ohne Zug auf die Fahrbahn setzt beim Loslassen den Stationszeiger
         self.hover_station = None    # Station, die das Profil unter der Maus hat (Markierung auf der Karte)
         self.setMouseTracking(True)
         self.document.selection_changed.connect(self._selection)
@@ -838,7 +839,8 @@ class MapView(QGraphicsView):
         elif self.mode == "punkte":
             hint = (tr("Click sets a point · from 4 points “Close lap” · V or Esc: back to selection")
                     if not self.document.project.closed else
-                    tr("Click inserts a point at the nearest place on the track · V or Esc: back to selection"))
+                    tr("Click inserts a point at the nearest place on the track · drag a point: move · V or Esc: back to "
+                       "selection"))
         elif self.document.rotatable():
             what = tr("whole track") if self.document.rotatable() == "strecke" else tr("{count} points", count=count)
             hint = tr("{what} selected · drag or square handle: move · round handle: rotate · arrow keys: 0.1 m · Del: delete",
@@ -1966,8 +1968,14 @@ class MapView(QGraphicsView):
                 self.trace.druecken(scene_point.x(), scene_point.y(), event.position(), self._to_view())
             return
         if self.mode == "punkte" and self.document.ml.get("art") == "kontrollpunkte":
-            self.document.insert(scene_point.x(), scene_point.y())
-            return
+            if not self.document.project.closed:
+                self.document.insert(scene_point.x(), scene_point.y())
+                return
+            # Geschlossene Runde: an der nächsten Stelle einfügen wie der Doppelklick (bis 28.12.2026 hinter dem gewählten Punkt,
+            # die Strecke schoss quer übers Gelände); auf einem Punkt wählen und ziehen
+            if self.nearest_object(event.position())[1] >= 16:
+                self.insert_at(scene_point)
+                return
         for box, number in self._turn_hits:
             if box is not None and box.adjusted(-3, -3, 3, 3).contains(event.position()):
                 self.turn_clicked.emit(number)
@@ -2020,6 +2028,7 @@ class MapView(QGraphicsView):
                 self.drag_group = self.drag_click_clears = False
         elif not event.modifiers() and self.marked_line_at(event.position()):
             self.click_single = None
+            self.station_press = QPointF(event.position())
             self._start_group_drag(event, click_clears=True)
         elif self.input["segments"]:
             click = event.position()
@@ -2035,6 +2044,8 @@ class MapView(QGraphicsView):
                         best, best_distance = i, d
             if best >= 0:
                 self._click_select(best, event.modifiers())
+                if not event.modifiers():
+                    self.station_press = QPointF(event.position())
                 if not event.modifiers() and self.document.rotatable() == "strecke" and len(self.document.selected_indices) > 1:
                     self._start_group_drag(event)          # ganze Strecke gewählt: an jeder Stelle der Linie ziehen
             else:
@@ -2064,6 +2075,7 @@ class MapView(QGraphicsView):
         self.rubber_last = None
         if not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier):
             self.document.select_many(set())
+            self.station_press = QPointF(event.position())
 
     def _update_rubber(self, position):
         self.rubber_end = QPointF(position)
@@ -2393,8 +2405,22 @@ class MapView(QGraphicsView):
         """Station der nächsten Streckenstelle bis 30 px Abstand melden (Mauskopplung mit dem Profil)."""
         if not self.preview or not self.preview.get("s") or self.preview.get("input"):
             return
+        self.hover_changed.emit(self._station_nahe(pos, 30.0 / max(self.transform().m11(), 1e-9)))
+
+    def _station_klick(self, pos):
+        """Klick auf die Fahrbahn: Stationszeiger dorthin (bis 28.12.2026 ging das nur in den Profilen, obwohl die Ziellinie
+        und der Querschnitt es versprachen)."""
+        if not self.preview or not self.preview.get("s") or self.preview.get("input"):
+            return
+        station = self._station_nahe(pos, max(12.0 / max(self.transform().m11(), 1e-9), 8.0))
+        if station is not None:
+            self.station = station
+            self.station_changed.emit(station)
+            self.viewport().update()
+
+    def _station_nahe(self, pos, grenze):
+        """Station der Mittellinie, die der Ansichtsposition am nächsten liegt, höchstens ``grenze`` Meter entfernt, sonst None."""
         scene = self.mapToScene(pos.toPoint())
-        grenze = 30.0 / max(self.transform().m11(), 1e-9)
         punkte = self.preview["pos"]
         schritt = max(1, len(punkte) // 1500)
         best, dist = None, grenze * grenze
@@ -2403,7 +2429,7 @@ class MapView(QGraphicsView):
             d = dx * dx + dz * dz
             if d < dist:
                 best, dist = i, d
-        self.hover_changed.emit(self.preview["s"][best] if best is not None else None)
+        return float(self.preview["s"][best]) if best is not None else None
 
     def mouseMoveEvent(self, event):
         if event.buttons() == Qt.NoButton:
@@ -2496,6 +2522,13 @@ class MapView(QGraphicsView):
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        klick, self.station_press = self.station_press, None
+        self._release(event)
+        if (klick is not None and event.button() == Qt.LeftButton and self.mode == "auswahl"
+                and (event.position() - klick).manhattanLength() <= 3):
+            self._station_klick(event.position())
+
+    def _release(self, event):
         if event.button() == Qt.RightButton and self.right_press is not None:
             press, dragged = self.right_press, self.right_dragged
             self.right_press, self.right_dragged = None, False
@@ -2586,7 +2619,7 @@ class MapView(QGraphicsView):
         super().leaveEvent(event)
 
     def mouseDoubleClickEvent(self, event):
-        if self.mode == "nachzeichnen":
+        if self.mode in ("nachzeichnen", "punkte"):          # Punkte: der erste Klick hat den Punkt schon gesetzt
             return
         if self.mode in ENV_MODES:
             hit = self.env_nearest(event.position()) if self.mode == "umgebung" else None

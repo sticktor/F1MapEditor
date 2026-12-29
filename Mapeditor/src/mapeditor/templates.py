@@ -24,8 +24,20 @@ def _fit_to_text(dialog):
     """Umbrechende Texte (Grundpaket, Hinweise) ganz zeigen: Höhe nach dem Layout und nach jedem Wechsel anpassen.
 
     UX L19 (3.12.2026): ``adjustSize()`` allein ließ am echten Bildschirm die letzte Zeile des Grundpakets weg (Qt
-    rechnet umbrechende Beschriftungen mit einer geschätzten Breite); danach wächst der Dialog um das, was fehlt."""
+    rechnet umbrechende Beschriftungen mit einer geschätzten Breite); danach wächst der Dialog um das, was fehlt.
+
+    28.12.2026: Dabei ist er kurz viel zu hoch, Windows schob ihn deshalb nach oben, bei maximiertem Editor samt Titelleiste
+    und Quellenwahl aus dem Bild. Jetzt bleibt er, wo er war, und immer ganz auf dem Bildschirm."""
     from shiboken6 import isValid
+    platz = []                                          # Ort vor dem laufenden Wechsel
+
+    def halten():
+        frei, rahmen = dialog.screen().availableGeometry(), dialog.frameGeometry()
+        ort = platz.pop() if platz else rahmen.topLeft()
+        x = max(frei.left(), min(ort.x(), frei.right() + 1 - rahmen.width()))
+        y = max(frei.top(), min(ort.y(), frei.bottom() + 1 - rahmen.height()))
+        if (x, y) != (rahmen.x(), rahmen.y()):
+            dialog.move(x, y)
 
     def wachsen():
         if not isValid(dialog):
@@ -36,12 +48,19 @@ def _fit_to_text(dialog):
                 fehlt += max(0, label.heightForWidth(label.width()) - label.height())
         if fehlt:
             dialog.resize(dialog.width(), dialog.height() + fehlt)
+        if dialog.isVisible():
+            halten()
 
     def fit():
         if isValid(dialog):
             dialog.adjustSize()
             QTimer.singleShot(0, wachsen)
-    dialog._passen = lambda: QTimer.singleShot(0, fit)
+
+    def passen():
+        if dialog.isVisible() and not platz:
+            platz.append(dialog.frameGeometry().topLeft())
+        QTimer.singleShot(0, fit)
+    dialog._passen = passen
     dialog.base.changed.connect(lambda _key: dialog._passen())
     QTimer.singleShot(0, fit)
 
@@ -174,6 +193,7 @@ class TemplateDialog(QDialog):
         # Spielstrecke als Vorlage: dieselbe Strecke als Grundpaket vorschlagen, bis der Nutzer selbst wählt (UX E8)
         self._base_touched = False
         self._base_from_track = None
+        self._base_default = self.base.key()                      # gilt wieder, sobald die Quelle keine Spielstrecke mehr ist
         self.base.changed.connect(self._base_chosen)
         _fit_to_text(self)
         form.addRow(tr(BASE_LABEL), self.base)
@@ -260,6 +280,14 @@ class TemplateDialog(QDialog):
             self.base.set_key(ersatz)
             self._base_from_track = None
 
+    def _reset_base(self):
+        """Andere Quelle als eine Spielstrecke: Das nur von ihr vorgeschlagene Grundpaket gilt nicht mehr (28.12.2026). Sonst baute
+        ein Import aus Assetto Corsa in „Abu Dhabi“, der ersten Spielstrecke der Liste, und das wurde auch noch der neue Vorschlag."""
+        self.base.set_own_track(None)
+        if not self._base_touched and self.base.key() != self._base_default:
+            self.base.set_key(self._base_default)
+        self._base_from_track = None
+
     def selected_game_track(self):
         """Gewählter Eintrag der Spielstreckenliste oder None („Andere Datei“ bzw. andere Quelle)."""
         if self.kind.currentData() != "spiel":
@@ -284,6 +312,8 @@ class TemplateDialog(QDialog):
         own_file = not spiel or entry is None
         if spiel:
             self._match_base(entry)
+        else:
+            self._reset_base()
         self.keep.setVisible(self.can_keep())
         nur_selbst = traeger.self_only(self.base.key())          # Monaco: ohne Original gibt es dort nichts zu bauen
         self.keep.setEnabled(not nur_selbst)

@@ -1,5 +1,26 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.4.1
+
+Fixes for the first steps with a new track and for tracks imported from Assetto Corsa.
+
+### Drawing and building
+
+- **Fixed:** *Place mountain* stopped the build on nine base packages from your own game, among them Silverstone, the default. The build now works with mountains on every base package, and the 3D view with *Game look* shows them. Next to water, a mountain slopes down to the shore. Where a base package has no land (the sea around Singapore) or only very coarse land (Bahrain, Mexico, Shanghai), a mountain can be missing or lower than set, and the build tells you which one
+- **Fixed:** holes in the ground around the track area on 13 base packages, among them Baku, Mexico and Montréal
+- **Fixed:** on a closed lap the *Points* tool put new points in the wrong place, and the road shot across the map. New points now go to the nearest place on the track, you can also drag points with this tool, and *Close lap* switches back to *Select*
+- **Fixed:** a width set for a single point changed the whole lap. It now stays local. Tracks you have already saved stay as they are
+- **Fixed:** clicking the road now moves the station cursor, as *Start / finish* promised. Before, the finish line could end up in an old place
+- **Fixed:** *Raise the upper part* left a bridge too low when the control points were far apart
+- The warning about a pit exit too close to a corner now says by how many metres to end the pit lane earlier. The old advice often had no effect
+
+### Import from Assetto Corsa
+
+- **Fixed:** *Size* distorted the layout, up to 9 m off and with half the radius in tight corners. **Import tracks again that you loaded with a size other than 100 %**
+- **Fixed:** above 100 %, tufts of grass became trees, real woods could be missing, and a track could lose its own pit lane
+- **Fixed:** the pit lane could cross a steep ramp at its entry or exit where the ground beside the road slopes
+- The notes of an import open in a window of their own
+
 ## New in 1.4.0
 
 **Build your tracks again to get the AI, road and ground fixes. Load imported game tracks again to use *keep the original track* and to get the better side areas.**
@@ -225,7 +246,7 @@ Thanks to **fb41974-lang** for most of this release ([PR #11](https://github.com
 
 ## Download
 
-`Mapeditor-1.4.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.4.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
@@ -263,4 +284,4 @@ Use offline and at your own risk. Back up your save data and game database first
 
 ## Licence
 
-GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v1.4.0`.
+GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v1.4.1`.

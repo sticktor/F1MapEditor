@@ -316,7 +316,7 @@ class WelcomePanel(QFrame):
         self.buttons = {}
         for row, (key, glyph, text, info) in enumerate((
                 ("zeichnen", "punkte", tr("Draw track"), tr("Click points into the map, then “Close lap”")),
-                ("vorlage", "vorlage", tr("From template …"), tr("Real track (TUM CSV), GPX track or game track")),
+                ("vorlage", "vorlage", tr("From template …"), tr("Real track (TUM CSV), GPX track, game track or Assetto Corsa track")),
                 ("vorschlag", "vorschlag", tr("Generate suggestion …"), tr(("Random, valid track with length and "
                                                                            "number of corners"))),
                 ("bild", "bild", tr("Trace from image …"),
