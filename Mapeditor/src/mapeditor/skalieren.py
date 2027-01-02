@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import copy
 
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QRadioButton,
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QRadioButton,
                                QVBoxLayout)
 
+from .eingaben import QDoubleSpinBox
 from .i18n import tr
+from .ux import F1_LAENGE_M, zahl
 from .project import point_xyz, set_point
 
 FAKTOR_MIN, FAKTOR_MAX = 0.1, 10.0
@@ -119,8 +121,22 @@ def anwenden(raw, umgebung, positionen, faktor):
     return cx, cz
 
 
+#: So weit innerhalb der Formel-1-Längen liegt der Vorschlag für eine zu kurze oder zu lange Runde (m)
+VORSCHLAG_RAND = 100.0
+
+
+def vorschlag(laenge):
+    """Ziellänge für eine Runde außerhalb der Formel-1-Längen, sonst None."""
+    kurz, lang = F1_LAENGE_M
+    return kurz + VORSCHLAG_RAND if laenge < kurz else lang - 50.0 - VORSCHLAG_RAND if laenge > lang else None
+
+
 class SkalierenDialog(QDialog):
-    """Faktor oder Ziellänge wählen; zeigt die aktuelle und die neue Länge."""
+    """Faktor oder Ziellänge wählen; zeigt die aktuelle und die neue Länge.
+
+    Der Dialog beginnt ohne Änderung, bei einer Runde außerhalb der Formel-1-Längen mit einer passenden Ziellänge. Eine Zahl außerhalb des
+    erlaubten Bereichs bleibt stehen, wie sie eingegeben wurde: Der Grund steht darunter, und „OK“ ist gesperrt. Vorher sprang das Feld stumm
+    auf den alten Vorschlag (10 % länger) zurück, aus 300 m wurden 8.120 m (zweiter Erstnutzer-Test, Befund 5)."""
 
     def __init__(self, laenge, parent=None):
         super().__init__(parent)
@@ -133,7 +149,7 @@ class SkalierenDialog(QDialog):
                                    "and the size of environment objects stay. Ctrl+Z undoes it.")))
         layout.itemAt(0).widget().setWordWrap(True)
         form = QFormLayout()
-        form.addRow(tr("Current length"), QLabel(f"{self.laenge:,.0f} m".replace(",", ".")))
+        form.addRow(tr("Current length"), QLabel(zahl(self.laenge, 0, "m")))
         self.nach_faktor = QRadioButton(tr("By factor"))
         self.nach_laenge = QRadioButton(tr("To length"))
         gruppe = QButtonGroup(self)
@@ -141,39 +157,66 @@ class SkalierenDialog(QDialog):
         gruppe.addButton(self.nach_laenge)
         self.nach_faktor.setChecked(True)
         self.faktor = QDoubleSpinBox()
-        self.faktor.setRange(FAKTOR_MIN, FAKTOR_MAX)
+        self.faktor.setRange(0.001, 1000.0)                 # weiter als erlaubt: ``_zeigen`` prüft und sagt warum
         self.faktor.setDecimals(3)
         self.faktor.setSingleStep(0.05)
-        self.faktor.setValue(1.1)
+        self.faktor.setValue(1.0)
         self.faktor.setAccessibleName(tr("Scale factor"))
         self.ziel = QDoubleSpinBox()
-        self.ziel.setRange(round(self.laenge * FAKTOR_MIN), round(self.laenge * FAKTOR_MAX))
+        self.ziel.setRange(1, 1e7)
         self.ziel.setDecimals(0)
         self.ziel.setSingleStep(100)
         self.ziel.setSuffix(" m")
-        self.ziel.setValue(round(self.laenge * 1.1))
+        self.ziel.setValue(round(self.laenge))
         self.ziel.setAccessibleName(tr("Target length in metres"))
-        form.addRow(self.nach_faktor, self.faktor)
-        form.addRow(self.nach_laenge, self.ziel)
+        self.grenzen = (self.laenge * FAKTOR_MIN, self.laenge * FAKTOR_MAX)
+        form.addRow(self.nach_faktor, self._mit_bereich(self.faktor, zahl(FAKTOR_MIN, 1), zahl(FAKTOR_MAX, 0)))
+        form.addRow(self.nach_laenge, self._mit_bereich(self.ziel, zahl(self.grenzen[0], 0), zahl(self.grenzen[1], 0, "m")))
         self.ergebnis = QLabel()
+        self.ergebnis.setWordWrap(True)
         form.addRow(tr("Result"), self.ergebnis)
         layout.addLayout(form)
-        knoepfe = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        knoepfe.accepted.connect(self.accept)
-        knoepfe.rejected.connect(self.reject)
-        layout.addWidget(knoepfe)
+        self.knoepfe = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.knoepfe.accepted.connect(self.accept)
+        self.knoepfe.rejected.connect(self.reject)
+        layout.addWidget(self.knoepfe)
         self.faktor.valueChanged.connect(lambda _: (self.nach_faktor.setChecked(True), self._zeigen()))
         self.ziel.valueChanged.connect(lambda _: (self.nach_laenge.setChecked(True), self._zeigen()))
         self.nach_faktor.toggled.connect(lambda _: self._zeigen())
+        ziel = vorschlag(self.laenge)
+        if ziel is not None and self.grenzen[0] <= ziel <= self.grenzen[1]:
+            self.ziel.setValue(ziel)
         self._zeigen()
+        feld = self.ziel if self.nach_laenge.isChecked() else self.faktor
+        feld.setFocus()
+        feld.selectAll()
+
+    @staticmethod
+    def _mit_bereich(feld, von, bis):
+        """Feld mit dem erlaubten Bereich daneben (wie im Dialog „Generate suggestion“)."""
+        zeile = QHBoxLayout()
+        zeile.addWidget(feld, 1)
+        bereich = QLabel(tr("{von} to {bis}", von=von, bis=bis))
+        bereich.setStyleSheet("color: #9BA9B6;")
+        zeile.addWidget(bereich)
+        return zeile
 
     def wert(self):
         """Gewählter Faktor (aus Faktor oder Ziellänge)."""
         if self.nach_laenge.isChecked():
-            return self.ziel.value() / self.laenge
+            return self.ziel.value() / self.laenge if self.ziel.value() != round(self.laenge) else 1.0
         return self.faktor.value()
 
     def _zeigen(self):
         f = self.wert()
-        self.ergebnis.setText(tr("Factor {faktor} · about {laenge} m", faktor=f"{f:.3f}",
-                                 laenge=f"{self.laenge * f:,.0f}".replace(",", ".")))
+        erlaubt = FAKTOR_MIN - 1e-9 <= f <= FAKTOR_MAX + 1e-9
+        if erlaubt:
+            self.ergebnis.setText(tr("Factor {faktor} · about {laenge} m", faktor=zahl(f, 3), laenge=zahl(self.laenge * f, 0)))
+        elif self.nach_laenge.isChecked():
+            self.ergebnis.setText(tr("{wert} is not possible here. Allowed: {von} to {bis}.", wert=zahl(self.ziel.value(), 0, "m"),
+                                     von=zahl(self.grenzen[0], 0), bis=zahl(self.grenzen[1], 0, "m")))
+        else:
+            self.ergebnis.setText(tr("{wert} is not possible here. Allowed: {von} to {bis}.", wert=zahl(f, 3),
+                                     von=zahl(FAKTOR_MIN, 1), bis=zahl(FAKTOR_MAX, 0)))
+        self.ergebnis.setStyleSheet("" if erlaubt else "color: #F07878;")
+        self.knoepfe.button(QDialogButtonBox.Ok).setEnabled(erlaubt and abs(f - 1.0) > 1e-6)

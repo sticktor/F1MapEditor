@@ -15,18 +15,16 @@ import tempfile
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QDateTime, QEvent, QRectF, QSize, Qt, QTimer, QUrl, Slot, QItemSelection, QItemSelectionModel
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QKeySequence, QPalette, QPixmap, QColor
-from PySide6.QtWidgets import (
-    QApplication, QAbstractItemView, QComboBox, QDialog, QDockWidget, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-    QHeaderView,
-    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
-    QMenu, QMenuBar, QMessageBox,
-    QPushButton, QScrollArea, QSizePolicy, QSplitter, QStatusBar, QTabBar, QTabWidget, QTableWidget, QTableWidgetItem,
-    QToolBar,
-    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QLineEdit,
-)
+from PySide6.QtCore import QDateTime, QEvent, QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal, Slot, QItemSelection, QItemSelectionModel
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QContextMenuEvent, QDesktopServices, QKeySequence, QPalette, QPixmap, QColor
+from PySide6.QtWidgets import (QApplication, QAbstractItemView, QDialog, QDockWidget, QFileDialog, QFrame, QGridLayout,
+                               QHBoxLayout, QHeaderView, QDialogButtonBox, QFormLayout, QInputDialog, QLabel,
+                               QListWidget, QListWidgetItem, QMainWindow, QMenu, QMenuBar, QMessageBox, QPushButton,
+                               QScrollArea, QSizePolicy, QSplitter, QStatusBar, QTabBar, QTabWidget, QTableWidget,
+                               QTableWidgetItem, QToolBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+                               QLineEdit)
 
+from .eingaben import QComboBox, QDoubleSpinBox
 from .adapter import (ProcessJob, ac_layouts, build_grid, camera_auto, camera_plan, camera_station, carrier_path, check_key,
                       env_cache_folder, generator_raw, import_template, spielstrecken, suggest_track, toolkit_path,
                       worker_command)
@@ -42,13 +40,14 @@ from .boxenverlauf import PitGapView
 LIMITER_MIN_LAENGE_M = 20.0
 from .views import CrossSection, MapView, ProfileView, SpeedView
 from .paths import writable_path
-from . import ansicht, arbeitsbereiche, assistenten, neigung, punktbreite, querschnitt, umgebung
+from . import (ansicht, arbeitsbereiche, assistenten, grenzen, neigung, punktbreite, querschnitt, umgebung, wartezeit,
+               wiederherstellung)
 from .neigung import BankPanel
 from .bildvorlage import Nachzeichner, NachzeichnenPanel
 from .livemap import LiveMap
 from .querschnitt import CrossPanel
 from .umgebung_ui import EnvironmentPanel
-from .ux import (BOOL_WORDS, CHOICES, ChoiceDelegate, HelpDialog, Section, WelcomePanel, choice_text, choice_value, edit_text,
+from .ux import (BOOL_WORDS, CHOICES, ChoiceDelegate, HelpDialog, NextStepsBar, Section, WelcomePanel, choice_text, choice_value, edit_text,
                  has_icons, icon, level_text, zahl, LEVEL_NAMES)
 
 
@@ -60,10 +59,9 @@ FIELD_TIPS = {
     "hoehen_glaettung_m": N_("Moving average of the height over this many metres, rounds off crests and dips."),
     "randstein_nutzen": N_("Share of the kerb width that the racing line and the AI may use beyond the edge of the "
                            "asphalt, e.g. 0.5. The AI's limits then reach the white line as on the game's tracks, so it "
-                           "can use the kerbs like a player. 0 = off (AI keeps 1.5 m from the edge). Not yet tested in "
-                           "the game."),
+                           "can use the kerbs like a player. 0 = off (AI keeps 1.5 m from the edge)."),
     "farbe": N_("Colour of the coloured kerb stripes, white stays white. Red is the base package's kerb, other colours are "
-                "made from it when building. Not yet tested in the game."),
+                "made from it when building."),
     "einfahrt_spur_m": N_("Metres before the open end of the white entry line in which AI cars heading for the pits "
                           "move gently from the racing line to the pit side of the track. Never starts in the corner "
                           "before, at most 250 m, 0 = off."),
@@ -199,8 +197,8 @@ FIELD_TIPS = {
     "gebaeude_hoehe_m": N_("Height of the garages in metres."),
     "gebaeude_wand_m": N_("Wall thickness of the garages in metres."),
     "anzahl": N_("Number."),
-    "startaufstellung.anzahl": N_("Number of grid slots. Empty = as many as cars in the build grid (24, or 26 with "
-                                  "the 26-car grid). With fewer slots than cars the build adds the missing ones "
+    "startaufstellung.anzahl": N_("Number of grid slots. Empty = as many as cars in the build (24 or 26, build "
+                                  "option “Field size”). With fewer slots than cars the build adds the missing ones "
                                   "straight behind the last slot."),
     "sektoren.anzahl": N_("Number of sectors. The game needs exactly 3."),
     "drs.anzahl": N_("Number of automatic DRS zones on the longest straights."),
@@ -235,8 +233,8 @@ FIELD_TIPS = {
     "dicke": N_("Thickness of the barrier wall in metres."),
     "mindestabstand": N_("The barrier never comes closer to the road than this, in metres."),
     "luecke_m": N_("Gap between the barriers of neighbouring parts of the track in metres."),
-    "von_s": N_("Start of the section in metres along your input line from its first point."),
-    "bis_s": N_("End of the section in metres along your input line from its first point."),
+    "von_s": N_("Where the section starts, in metres after the finish line in driving direction."),
+    "bis_s": N_("Where the section ends, in metres after the finish line. A smaller number than the start means: across the finish line."),
     "suchbereich_anteil": N_("How far a sector boundary may move from a third of the lap to find a straight, as a share of the"
                              " lap."),
     "kruemmung_gerade": N_("A stretch counts as a straight below this curvature (1/radius). 0.0014 = radius 700 m."),
@@ -246,6 +244,8 @@ FIELD_TIPS = {
     "ende_vor_m": N_("The DRS zone ends this many metres before the end of the straight."),
     "mindestwinkel_grad": N_("A bend must turn at least this many degrees to count as a corner."),
     "zusammenfassen_m": N_("Bends in the same direction with a shorter gap between them count as one corner, in metres."),
+    "teilen_ab_grad": N_("Corners that turn more than this many degrees count as several corners for the AI (braking and "
+                         "corner lines). The road itself stays the same. Empty = off."),
     "erkennung_m": N_("DRS detection point in metres from the finish line in driving direction."),
     "aktivierung_m": N_("Where DRS may be opened, in metres from the finish line."),
     "ende_m": N_("Where the DRS zone ends, in metres from the finish line."),
@@ -257,8 +257,8 @@ FIELD_TIPS = {
     "uebergang.art": N_("Clothoid transition at the start and end of this segment: auto = the rule under Centreline, "
                         "on or off."),
     "uebergang.laenge_m": N_("Fixed length of the transition in metres; empty = from the rule under Centreline."),
-    "gebaeude_modell": N_("Where the garages come from: traeger = the garage modules of the base package (team "
-                          "colours, boards, pit wall stands), generiert = plain concrete shells of the generator."),
+    "gebaeude_modell": N_("Where the garages come from: the garage modules of the base package (team colours, boards, "
+                          "pit wall stands) or plain concrete shells."),
     "min_abbau_kmh": N_("A corner gets boards when the car loses at least this much speed in its braking zone."),
     "abstaende_m": N_("Which boards are used, in metres before the corner (50, 100, 150, 200, 250)."),
     "rand_m": N_("Distance of the boards from the track edge in metres, at most up to 1.2 m before the barrier."),
@@ -295,7 +295,7 @@ LABELS = {
     "hoehen_glaettung_m": N_("Height smoothing · m"), "hoehe_monoton": N_("Height without overshoot"),
     "schliessen": N_("Closing gap"),
     "max_schliessfehler_m": N_("Max. closing error · m"), "umkehren": N_("Reverse direction"),
-    "s": N_("Start/finish from input origin · m"), "punkt": N_("Start/finish at point [X,Z]"), "linienbreite": N_("Finish line width · m"),
+    "s": N_("Finish line · m after the first point"), "punkt": N_("Start/finish at point [X,Z]"), "linienbreite": N_("Finish line width · m"),
     "aktiv": N_("Active"), "mitfuehren": N_("Move base package cameras to this track"),
     "verschiebung_m": N_("Shift along the track · m"), "seitlich_m": N_("Cameras further out · m"),
     "hoehe_m": N_("Cameras higher · m"), "seite": N_("Side in driving direction"), "einfahrt_vor_start_m": N_("Entry before finish · m"),
@@ -329,11 +329,12 @@ LABELS = {
     "tief_breite_m": N_("Negative kerb width · m"), "tief_m": N_("Negative kerb depth · m"), "abstand": N_(("Distance from the track "
                                                                                              "edge · m")),
     "dicke": N_("Thickness · m"), "mindestabstand": N_("Minimum distance · m"), "luecke_m": N_("Gap · m"),
-    "von_s": N_("From input s · m"), "bis_s": N_("To input s · m"), "richtung_grad": N_("Start direction · °"),
+    "von_s": N_("From · m from finish"), "bis_s": N_("To · m from finish"), "richtung_grad": N_("Start direction · °"),
     "suchbereich_anteil": N_("Sector search range · share"), "kruemmung_gerade": N_("Straight curvature · 1/m"),
     "mindestlaenge_m": N_("Minimum length · m"), "erkennung_vor_m": N_("DRS detection before · m"),
     "aktivierung_nach_m": N_("DRS activation after · m"), "ende_vor_m": N_("DRS end before · m"),
     "mindestwinkel_grad": N_("Minimum angle · °"), "zusammenfassen_m": N_("Merge · m"),
+    "teilen_ab_grad": N_("Split long corners from · °"),
     "approximation_m": N_("Smoothing approximation · σ m (0 = off, 6–8 recommended)"),
     "erkennung_m": N_("Detection point · m from finish"), "aktivierung_m": N_("DRS open from · m from finish"),
     "ende_m": N_("DRS open until · m from finish"), "von_m": N_("Straight Mode from · m from finish"), "bis_m": N_(("Straight Mode until · m "
@@ -366,7 +367,7 @@ TRANSITION_DEFAULTS = {"aktiv": False, "laenge_m": None, "a_faktor": 0.5, "min_l
 LISTS = {
     "sections": {"path": ("fahrbahn", "abschnitte"),
                  "keys": ["von_s", "bis_s", "breite", "breite_links", "breite_rechts", "querneigung_grad"],
-                 "title": lambda i, z: f"{i + 1} · {z.get('von_s', 0)}–{z.get('bis_s', 0)} m",
+                 "title": lambda i, z: f"{i + 1} · {zahl(z.get('von_s', 0), 0)}–{zahl(z.get('bis_s', 0), 0, 'm')}",
                  "add": N_("Section +"), "remove": N_("Section −"), "noun": N_("section profile")},
     "drs_zonen": {"path": ("drs", "zonen"), "keys": ["erkennung_m", "aktivierung_m", "ende_m"],
                   "title": lambda i, z: f"DRS {i + 1} · {z.get('aktivierung_m', 0):.0f}–{z.get('ende_m', 0):.0f} m",
@@ -376,6 +377,8 @@ LISTS = {
                     "add": N_("Straight Mode +"), "remove": N_("Straight Mode −"), "noun": N_("Straight Mode zone")},
 }
 ZONE_CATEGORY = {"drs": "drs_zonen", "xmode": "xmode_zonen"}
+#: Beschriftung der Abschnittsgrenzen, solange die Runde offen ist und es keine Ziellinie gibt
+SECTION_OPEN_LABELS = {"von_s": N_("From · m after the first point"), "bis_s": N_("To · m after the first point")}
 
 #: Werkzeugtasten (Karte, Menü „Map“, fensterweit): Taste → Werkzeug, Reihenfolge wie in der Leiste
 TOOL_KEYS_MODES = (("auswahl", "V"), ("punkte", "P"), ("umgebung", "U"), ("streuen", "B"), ("nachzeichnen", "N"),
@@ -494,6 +497,14 @@ def parse_bool(text):
     return BOOL_WORDS[word]
 
 
+def parse_number(text):
+    """Zahl mit Punkt oder Komma; sonst eine lesbare Meldung statt „could not convert string to float“."""
+    try:
+        return float(text.replace(",", "."))
+    except ValueError:
+        raise ValueError(tr("“{eingabe}” is not a number.", eingabe=text)) from None
+
+
 def parse_value(text, template, key):
     text = text.strip()
     if not text:
@@ -507,7 +518,7 @@ def parse_value(text, template, key):
     if key == "uebergang.laenge_m":
         if text.startswith("{"):
             return json.loads(text)
-        number = float(text.replace(",", "."))
+        number = parse_number(text)
         if not math.isfinite(number) or number <= 0:
             raise ValueError(tr("Transition length: a number greater than 0, or empty for automatic."))
         return number
@@ -517,13 +528,13 @@ def parse_value(text, template, key):
             return BOOL_WORDS[text.lower()]
         if text.startswith("{"):
             return json.loads(text)
-        number = float(text.replace(",", "."))
+        number = parse_number(text)
         if not math.isfinite(number) or number <= 0:
             raise ValueError(tr("Transition: yes, no, length > 0 or {\"anfang\": …, \"ende\": …}."))
         return number
     if isinstance(template, bool) or key.endswith(".aktiv") or key in ("aktiv", "umkehren", "partial"):
         return parse_bool(text)
-    number = float(text.replace(",", "."))
+    number = parse_number(text)
     if not math.isfinite(number):
         raise ValueError(tr("Please enter a finite number."))
     if key == "ecke_radius_m" and number <= 0:
@@ -569,12 +580,52 @@ def smooth_transition(ordered, ka, kb):
     return out
 
 
+#: Reichweite von „Smooth“ in Metern (Streuung der Mittelung)
+SMOOTH_REACH_M = 40.0
+
+
 def smooth_range(ordered, ka, kb, passes=None):
-    """Glätten zwischen ka und kb (Endpunkte fest): wiederholtes 1-2-1-Mitteln, Stärke nach Punktzahl."""
+    """Glätten zwischen ka und kb (Endpunkte fest): wiederholtes 1-2-1-Mitteln. Die Reichweite ist in Metern festgelegt, damit
+    ein Klick bei wenigen, weit auseinander liegenden Punkten nicht gleich alles einebnet (vorher ein Durchgang je Punkt:
+    aus einer Kuppe von 14 m wurden 2,5 m; Erstnutzer-Test, Befund 21). Mehr Wirkung: noch einmal klicken."""
     ys = [n["y"] for n in ordered[ka:kb + 1]]
-    for _ in range(passes or max(3, min(40, len(ys)))):
+    abstand = (ordered[kb]["s"] - ordered[ka]["s"]) / max(kb - ka, 1)
+    if passes is None:                                         # n Durchgänge streuen über √(n/2) Punktabstände
+        passes = round(2.0 * (SMOOTH_REACH_M / max(abstand, 1e-3)) ** 2)
+        passes = max(1, min(120, passes))
+    for _ in range(passes):
         ys = [ys[0]] + [(ys[i - 1] + 2 * ys[i] + ys[i + 1]) / 4 for i in range(1, len(ys) - 1)] + [ys[-1]]
     return {ordered[ka + i]["index"]: y for i, y in enumerate(ys) if 0 < i < len(ys) - 1}
+
+
+class ObjectList(QListWidget):
+    """Punkte bzw. Segmente in der linken Spalte. Entf löscht die Auswahl wie in der Karte; dort stand „Del: delete“, in der Liste geschah nichts
+    (zweiter Erstnutzer-Test, Befund 7)."""
+    delete_requested = Signal()
+    menu_requested = Signal(int, QPoint)           # Zeile, Bildschirmstelle
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Delete and not event.modifiers():
+            self.delete_requested.emit()
+            return
+        super().keyPressEvent(event)
+
+    def mousePressEvent(self, event):
+        # Rechtsklick in eine Mehrfachauswahl lässt sie stehen (Qt wählte sonst nur die eine Zeile), daneben wählt er die Zeile
+        item = self.itemAt(event.position().toPoint()) if event.button() == Qt.RightButton else None
+        if item is not None and item.isSelected():
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def contextMenuEvent(self, event):
+        """Dasselbe Menü wie auf der Karte (Befund 20); mit der Menütaste an der aktuellen Zeile."""
+        tastatur = event.reason() == QContextMenuEvent.Keyboard
+        item = self.currentItem() if tastatur else self.itemAt(event.pos())
+        if item is not None:
+            stelle = self.viewport().mapToGlobal(self.visualItemRect(item).center()) if tastatur else event.globalPos()
+            self.menu_requested.emit(self.row(item), stelle)
+        event.accept()
 
 
 class PropertyTable(QTableWidget):
@@ -629,16 +680,17 @@ class PropertyTable(QTableWidget):
             value = actual if actual is not None else fallback
             label_item = QTableWidgetItem(tr(label or LABELS.get(key, key)))
             label_item.setFlags(label_item.flags() & ~Qt.ItemIsEditable)
-            tip = field_tip(key, self.category)
+            tip, bereich = field_tip(key, self.category), grenzen.bereich_text(key, self.category)
             # volle Bezeichnung zuerst: in schmalen Spalten endet sie mit „…“ (UX L15)
-            label_item.setToolTip(label_item.text() + "\n" + (tr(tip) + "\n" if tip else "")
+            label_item.setToolTip(label_item.text() + "\n" + (tr(tip) + "\n" if tip else "") + (bereich + "\n" if bereich else "")
                                   + (tr("Custom value") if actual is not None else
                                    tr("Default value (italic) – only saved once you change it"))
                                   + tr("\nField in the definition: {key}", key=key))
             shown = choice_text(value) if key in CHOICES else value_text(value)
             item = QTableWidgetItem(shown)
             item.setData(Qt.UserRole, shown)
-            item.setToolTip(tr("Double-click or type to change, Enter applies. Clear the field = restore the default."))
+            item.setToolTip((bereich + "\n" if bereich else "")
+                            + tr("Double-click or type to change, Enter applies. Clear the field = restore the default."))
             if actual is None:
                 font = item.font()
                 font.setItalic(True)
@@ -692,8 +744,21 @@ class PropertyTable(QTableWidget):
             item = self.item(row, 1)
             if item.text() != item.data(Qt.UserRole):
                 template = actual if actual is not None else fallback
-                changes[key] = parse_value(item.text(), 0. if template == "—" else template, key)
+                try:
+                    changes[key] = parse_value(item.text(), 0. if template == "—" else template, key)
+                    grenzen.pruefen(key, self.category, changes[key])
+                except ValueError as error:
+                    self.fehler_zeigen(row, str(error))
+                    raise
         return changes
+
+    def fehler_zeigen(self, row, text):
+        """Feld mit falscher Eingabe rot hinterlegen, der Grund steht im Tooltip und über der Tabelle (Befund 11: nur klein unten
+        links in der Statuszeile sah ihn niemand)."""
+        self.blockSignals(True)
+        self.item(row, 1).setBackground(QColor("#6B2B2B"))
+        self.item(row, 1).setToolTip(text)
+        self.blockSignals(False)
 
 
 class StatusZeile(QLabel):
@@ -716,6 +781,10 @@ class MainWindow(QMainWindow):
         self.build_dialog = None
         self.check_generator = False
         self.validation_issues = []
+        self.check_partial = False       # nur die schnelle Vorprüfung der Vorschau, die Fahrlinie mit allen Regeln folgt
+        self.check_manual = False        # „Check“ gedrückt: Ergebnis ausdrücklich melden (Erstnutzer-Test, Befund 23)
+        self.check_time = ""             # Uhrzeit der letzten vollen Prüfung dieses Stands
+        self._geglaettet = (-1, None, 0.0, 0.0)      # (Revision, Profil, höchster Wert vorher, nachher) nach „Smooth“
         self.build_issues = []
         self.validation_report = {}
         self.preview_pending = False
@@ -730,10 +799,16 @@ class MainWindow(QMainWindow):
         # und von „Prüfen“ und der Vorabprüfung des Baus wiederverwendet.
         self.analysis = None
         self.netz_3d = None          # Netz der letzten Fahrlinie für die 3D-Ansicht (ansicht3d.netz_datei)
+        self.netz_3d_key = None      # Definitionsstand dieses Netzes (current_key)
+        self._key_cache = None       # (Revision, Projekt, Schlüssel) für lage_3d
         self.ansicht_3d = None
+        self.sitzung = wiederherstellung.Sitzung()       # Name und Sperre der eigenen Sicherungen
+        self._fragt_wiederherstellung = False
+        self._3d_stand = None        # Kamera, Station, Ebenen … der abgebauten 3D-Ansicht für die nächste
         self.arbeitsbereich = "alles"   # Arbeitsbereich (arbeitsbereiche.py); Tests behalten die alte Aufteilung
         self.bereich_stand = None
         self._bereich_wechsel = False
+        self._kategorie_vor_umgebung = None      # Eigenschaftskategorie der Strecke, während „Environment“ offen ist
         self.analysis_key = None
         self.analysis_job = None
         self.analysis_job_key = None
@@ -749,6 +824,7 @@ class MainWindow(QMainWindow):
         self.analysis_uhr.setInterval(1000)
         self.analysis_uhr.timeout.connect(self._analysis_tick)
         self._analysis_start = None
+        self._analysis_km, self._analysis_dauer = 0.0, None      # Bezugsgröße und geschätzte Dauer des laufenden Laufs (``wartezeit``)
         self._analysis_abgebrochen = None
         # Ein-/Ausblenden (Menü Ansicht), Autosicherung, zuletzt geöffnete Projekte
         self.view_state = ansicht.load_state()
@@ -757,7 +833,13 @@ class MainWindow(QMainWindow):
         self.feature_actions, self.feature_checks = {}, {}
         self.view_dialog = None
         self.bank_feature = True
+        self._kategorien_offen, self._kategorien_meldung = set(), set()     # ausgeblendete Kategorien, die trotzdem zu sehen sind
+        self.categories_hidden, self.categories_more = set(), 0
         self.welcome_feature = True
+        # Leiste „Next steps“ nach dem Schließen der Runde (Erstnutzer-Test, Befund 14): an, in diesem Projekt schon gezeigt, 3D
+        # geöffnet, Runde war beim letzten Stand offen
+        self.steps_active = self.steps_shown = self.steps_3d = False
+        self.steps_open_lap = not self.document.project.closed
         self.interactive = auto_preview
         # Spielstrecke, deren Draufsicht unter der Karte liegt, ihr Arbeitsprozess und (Strecke, Karte) des letzten Stands
         self.original_track, self.original_job, self.original_view = None, None, None
@@ -776,6 +858,7 @@ class MainWindow(QMainWindow):
         # Kameras des Trägers (spiel_kameras.lage_aus_traeger, einmal je Träger im Arbeitsprozess geladen)
         self.camera_lage, self.camera_lage_path, self.camera_job, self.camera_error = None, None, None, None
         self.camera_groups = []
+        self._kameras_auto = False       # Ebene „Kameras“ hat das Werkzeug eingeschaltet, nicht der Nutzer
         self.env_preview_wanted = None
         self.env_preview_paths = {}
         self.env_check_timer = QTimer(self)
@@ -795,6 +878,7 @@ class MainWindow(QMainWindow):
         self.document.changed.connect(self._assistant_refresh)
         self.document.selection_changed.connect(self._selection_changed)
         self.document.env_selection_changed.connect(self._env_selection_changed)
+        self.document.ground_cover_started.connect(self._ground_cover_started)
         self.document.undo.cleanChanged.connect(self._title)
         self._after_build()
         self.map.fit_track()
@@ -820,6 +904,9 @@ class MainWindow(QMainWindow):
         self._restore_layout()
         self._apply_env_catalog()
         self._refresh_env_panel()
+        # Original unter der Karte: Start mit Projekt und Sprachwechsel ändern das Dokument nicht, ``_changed`` läuft dann
+        # nie, und das Bild fehlte bis zur nächsten Änderung (Erstnutzer-Test, Befund 18)
+        self._update_original_view()
         if self.bereich_stand is not None:                     # nach dem Sprachwechsel
             self.set_workspace(self.arbeitsbereich, merken=False)
         elif self.interactive:
@@ -830,6 +917,8 @@ class MainWindow(QMainWindow):
         action.triggered.connect(callback)
         if shortcut:
             action.setShortcut(QKeySequence(shortcut))
+            if shortcut == "Ctrl+Return":          # Qt zeigt „Strg+Return“, überall sonst heißt die Taste Enter (Befund 22)
+                action.setText(title + "\t" + tr("Ctrl+Enter"))
         menu.addAction(action)
         return action
 
@@ -936,7 +1025,7 @@ class MainWindow(QMainWindow):
         tools = self.menuBar().addMenu(tr("&Tools"))
         self.action(tools, tr("Check current draft"), self.request_check, "Ctrl+Return")
         self.action(tools, tr("Build / package …"), self.open_build)
-        self.action(tools, tr("Playtest log …"), self.open_playtests)
+        self.action(tools, tr("Test notes …"), self.open_playtests)
         self.action(tools, tr("Swofty add-ons …"), self.open_swofty_addons)
         tools.addSeparator()
         self.action(tools, tr("Clean up old builds …"), self.open_cleanup)
@@ -962,7 +1051,8 @@ class MainWindow(QMainWindow):
         def tool(text, glyph, callback, tip, shortcut_text=""):
             action = QAction(icon(glyph), text, self)
             action.triggered.connect(callback)
-            action.setToolTip(f"{tip}  ({shortcut_text})" if shortcut_text else tip)
+            kuerzel = QKeySequence(shortcut_text).toString(QKeySequence.NativeText)        # „Strg+Umschalt+G“
+            action.setToolTip(f"{tip}  ({kuerzel})" if kuerzel else tip)
             toolbar.addAction(action)
             return action
         group = QActionGroup(self)
@@ -989,7 +1079,7 @@ class MainWindow(QMainWindow):
             self.mode_actions[mode] = action
             toolbar.addAction(action)
         # Assistenten (20.12.2026, docs/mapeditor/assistenten_plan.md): Knopf öffnet rechts die Seite „Assistants“
-        self.assist_action = tool(tr("Assist"), "assist", self.open_assistants,
+        self.assist_action = tool(tr("Assistants"), "assist", self.open_assistants,
                                   tr("Assistants: suggest run-off, kerbs, pit lane, DRS, grandstands, trees and terrain "
                                      "from the track; preview, then apply"), "Ctrl+Shift+G")
         self.assist_action.setShortcut(QKeySequence("Ctrl+Shift+G"))
@@ -1009,7 +1099,7 @@ class MainWindow(QMainWindow):
         for action in (undo, redo):
             toolbar.widgetForAction(action).setToolButtonStyle(compact)
         toolbar.addSeparator()
-        fit = tool(tr("Fit"), "einpassen", lambda: self.map.fit_track(), tr("Show whole track"), tr("Home"))
+        fit = self.fit_action = tool(tr("Fit"), "einpassen", lambda: self.map.fit_track(), tr("Show whole track"), tr("Home"))
         zoom_in = tool(tr("Zoom in"), "zoom_in", lambda: self.map.zoom_step(1), tr("Zoom into the map"), tr("Mouse wheel"))
         zoom_out = tool(tr("Zoom out"), "zoom_out", lambda: self.map.zoom_step(-1), tr("Zoom out of the map"), tr("Mouse wheel"))
         # Zoomen geht mit dem Mausrad und der Zoomleiste der Karte: im Menü statt in der Werkzeugleiste
@@ -1054,8 +1144,9 @@ class MainWindow(QMainWindow):
         self.build_action = tool(tr("Build"), "bauen", self.open_build, tr("Build the track and install it in Swofty Launcher"))
         self._check_tip, self._build_tip = self.check_action.toolTip(), self.build_action.toolTip()
         toolbar.widgetForAction(self.build_action).setObjectName("primary")
-        self.playtest_action = tool(tr("Playtest"), "spieltest", self.open_playtests,
-                                    tr("Record the results of your playtests"))
+        self.playtest_action = tool(tr("Test notes"), "spieltest", self.open_playtests,
+                                    tr("Note how each build drove in the game. This does not start the game; Build does that with "
+                                       "“Install and start”"))
         # Vorschau erneuern / abbrechen: im Menü und in der Statuszeile (läuft automatisch)
         self.preview_action = QAction(icon("runde"), tr("Recalculate preview"), self)
         self.preview_action.triggered.connect(self.request_preview)
@@ -1102,7 +1193,7 @@ class MainWindow(QMainWindow):
         self.left_stretch = left_layout.count()
         left_layout.addStretch(0)
         section_layout = self.point_section.layout_body
-        self.objects = QListWidget()
+        self.objects = ObjectList()
         self.objects.setSelectionMode(QAbstractItemView.ExtendedSelection)
         # UX L6 (2.12.2026): eine Zeile je Objekt (vorher brach ein Segment bei 1.366 px auf 3–4 Zeilen um)
         self.objects.setWordWrap(False)
@@ -1112,6 +1203,8 @@ class MainWindow(QMainWindow):
         self.objects.setAccessibleName(tr("Centreline objects; selection synchronised with map and profile"))
         self.objects.itemSelectionChanged.connect(self._list_selected)
         self.objects.currentRowChanged.connect(self._list_current_selected)
+        self.objects.delete_requested.connect(self.document.delete)
+        self.objects.menu_requested.connect(self._object_menu)
         section_layout.addWidget(self.objects, 1)
         # UX L6 (2.12.2026): zwei Zeilen à zwei Knöpfen statt fünf gestapelter (Segmente: + Gerade, + Bogen / Teilen,
         # Löschen; Kontrollpunkte: + Punkt, Löschen). „Gerade ↔ Bogen“ (auch Feld „Type“) und „In Kontrollpunkte
@@ -1162,13 +1255,15 @@ class MainWindow(QMainWindow):
         self.profile_timer.setInterval(66)
         self.profile_timer.timeout.connect(self._show_input_profiles)
         self.map.station_changed.connect(self.set_station)
+        self.map.object_clicked.connect(self._object_clicked)
+        self.objects.itemClicked.connect(lambda item: self._object_clicked(self.objects.row(item)))
         self.height = ProfileView()
         self.bank = ProfileView("bank")
         self.cross = CrossSection()
         for profile in (self.height, self.bank):
             profile.station_changed.connect(self.set_station)
             profile.object_selected.connect(self.document.select)
-        self.bank.object_selected.connect(lambda i: self.category.setCurrentIndex(self.category.findData("object")))
+        self.bank.object_selected.connect(lambda i: self.open_category("object"))
         # Höhenprofil: Eingabehöhen als Griffe (ziehen, Rahmen, Pfeiltasten, Rechtsklick-Werkzeuge)
         self._geometry_cache = (-1, None)
         self.height.node_source = self._height_nodes
@@ -1277,12 +1372,12 @@ class MainWindow(QMainWindow):
         self.speed.station_changed.connect(self.set_station)
         self.results.addTab(self.speed, tr("Speed"))
         self.issues = QListWidget()
-        # UX M3 (2.12.2026): eine Zeile je Meldung (Symbol, Titel, Ort, Regel); lange Zeilen enden mit „…“ statt
-        # eines waagerechten Rollbalkens. Alles Weitere steht im Detailbereich daneben.
-        self.issues.setWordWrap(False)
-        self.issues.setTextElideMode(Qt.ElideRight)
+        # UX M3 (2.12.2026): ein Satz je Meldung (Symbol, Titel, Ort, Regel), alles Weitere steht im Detailbereich daneben. Passt er nicht,
+        # bricht er um, statt mit „…“ zu enden (zweiter Erstnutzer-Test, Befund 30)
+        self.issues.setWordWrap(True)
+        self.issues.setTextElideMode(Qt.ElideNone)
         self.issues.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.issues.setUniformItemSizes(True)
+        self.issues.setResizeMode(QListWidget.Adjust)
         self.issues.itemClicked.connect(self.jump_issue)
         self.issues.itemActivated.connect(self.jump_issue)
         self.issue_panel = QWidget()
@@ -1303,13 +1398,12 @@ class MainWindow(QMainWindow):
         self.suggested_shift = None
         self.issue_fix_button = QPushButton(tr("Centre track in the play area"))
         self.issue_fix_button.setToolTip(tr("Sets the game world offset that the check suggests (KO-02), so the track "
-                                            "lies inside the hole of the outer terrain. Undo with Ctrl+Z."))
+                                            "lies inside the free area of the base package. Undo with Ctrl+Z."))
         self.issue_fix_button.clicked.connect(self.apply_suggested_shift)
         self.issue_fix_button.hide()
         filter_row.addWidget(self.issue_fix_button)
         self.issue_summary = QLabel(tr("Not checked yet"))
-        self.issue_summary.linkActivated.connect(lambda _l: self.issue_filter.setCurrentIndex(
-            max(0, self.issue_filter.findData("Nicht geprüft"))))
+        self.issue_summary.linkActivated.connect(self._issue_link)
         issue_layout.addLayout(filter_row)
         issue_layout.addWidget(self.issue_summary)
         from .meldungen_ui import MeldungsDetails
@@ -1363,6 +1457,8 @@ class MainWindow(QMainWindow):
         self.env_panel.collision_changed.connect(self.set_own_model_collision)
         self.env_panel.animation_changed.connect(self.set_own_model_animation)
         self.env_panel.settings_changed.connect(self._env_settings_changed)
+        self.env_panel.overlap_changed.connect(self._env_overlap_changed)
+        self.env_panel.overlap_box.setChecked(str(ansicht.settings().value("umgebung/ueberlappen", "")).lower() == "true")
         self.env_panel.properties_requested.connect(self._env_properties)
         self.env_panel.ground_cover_toggled.connect(self._env_ground_cover)
         self.env_panel.select_group_requested.connect(self._env_select_group)
@@ -1390,7 +1486,16 @@ class MainWindow(QMainWindow):
         self.env_panel.terrain_brush_changed.connect(self._terrain_brush)
         self.env_panel.terrain_map_remove_requested.connect(lambda: self.document.terrain_map_set(None))
         self.karten_split = QSplitter(Qt.Horizontal)     # Karte | 3D-Ansicht (Arbeitsbereich „3D“)
-        self.karten_split.addWidget(self.map)
+        self.karten_seite = QWidget()                    # Karte und darunter die Zeile „Next steps“
+        seite_layout = QVBoxLayout(self.karten_seite)
+        seite_layout.setContentsMargins(0, 0, 0, 0)
+        seite_layout.setSpacing(0)
+        self.next_steps = NextStepsBar()
+        self.next_steps.chosen.connect(self._step_chosen)
+        self.next_steps.closed.connect(self.hide_next_steps)
+        seite_layout.addWidget(self.map, 1)
+        seite_layout.addWidget(self.next_steps)
+        self.karten_split.addWidget(self.karten_seite)
         self.platz_3d = QWidget()
         platz_layout = QVBoxLayout(self.platz_3d)
         platz_layout.setContentsMargins(0, 0, 0, 0)
@@ -1411,8 +1516,8 @@ class MainWindow(QMainWindow):
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
-        right_layout.addWidget(self.env_panel.selection_box)        # nur in den Umgebungswerkzeugen sichtbar
-        right_layout.addWidget(self.env_panel.terrain_box)
+        right_layout.addWidget(self.env_panel.terrain_box)          # nur in den Umgebungswerkzeugen sichtbar; oben, damit ihre Knöpfe
+        right_layout.addWidget(self.env_panel.selection_box)        # stehen bleiben, wenn die Auswahl ihre Felder zeigt
         for box in (self.env_panel.selection_box, self.env_panel.terrain_box):   # nicht stauchen; Eigenschaften weichen
             box.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.inspector_title = self._heading(tr("PROPERTIES"))
@@ -1420,30 +1525,38 @@ class MainWindow(QMainWindow):
         self.category = QComboBox()
         self.category.setToolTip(tr("Which settings are shown · ● = own values in this project"))
         self.category.setMaxVisibleItems(28)
-        from .uebersicht_ui import GRUPPEN, Uebersicht
-        self.category.addItem(tr("Selected object"), "object")
-        self.category.addItem(tr("Assistants"), "assistenten")       # 20.12.2026: Assistenten B/C
-        for _ueberschrift, eintraege in GRUPPEN:          # UX P1 (2.12.2026): dieselben Gruppen wie die Übersicht
-            self.category.insertSeparator(self.category.count())
-            for key, title, _satz in eintraege:
-                self.category.addItem(tr(title), key)
+        from .uebersicht_ui import Uebersicht
         self._markiert = None                            # Punkte ● der Klappliste (_mark_categories)
+        self._kategorien_liste = None                    # Kategorien, die gerade in der Klappliste stehen (_fill_categories)
         self.category.currentIndexChanged.connect(self._refresh_properties)
         right_layout.addWidget(self.category)
+        # Schalter „Advanced settings“ (Nutzer 30.12.2026): ohne ihn nur die Kategorien, die fast jeder braucht
+        zeile = QHBoxLayout()
+        self.advanced_box = QCheckBox(tr("Advanced settings"))
+        self.advanced_box.setChecked(self.view_state.get("erweitert", True))
+        self.advanced_box.toggled.connect(lambda on: self.apply_feature("erweitert", on))
+        self.advanced_more = QLabel()
+        self.advanced_more.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.advanced_more.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
+        self.advanced_more.linkActivated.connect(lambda _link: self.apply_feature("erweitert", True))
+        zeile.addWidget(self.advanced_box)
+        zeile.addWidget(self.advanced_more, 1)
+        right_layout.addLayout(zeile)
+        self._fill_categories()
         # „← Overview“ (UX A9): zurück zum Leerzustand bzw. zum gewählten Objekt
         self.overview_back = QPushButton()
         self.overview_back.setFlat(True)
         self.overview_back.setCursor(Qt.PointingHandCursor)
         self.overview_back.setStyleSheet("QPushButton { text-align: left; padding: 2px 0; color: #63BFCF; }")
         self.overview_back.setToolTip(tr("Back to the overview of all settings, or to the selected object"))
-        self.overview_back.clicked.connect(lambda: self.category.setCurrentIndex(self.category.findData("object")))
+        self.overview_back.clicked.connect(lambda: self.open_category("object"))
         self.overview_back.hide()
         right_layout.addWidget(self.overview_back)
         self.scope_hint = QLabel(tr("Italic: default/inherited. An empty field removes the setting."))
         self.scope_hint.setWordWrap(True)
         right_layout.addWidget(self.scope_hint)
         self.overview = Uebersicht()                     # Leerzustand: alle Einstellungen auf einen Blick (UX A9)
-        self.overview.linkActivated.connect(lambda key: self.category.setCurrentIndex(self.category.findData(key)))
+        self.overview.linkActivated.connect(lambda key: self.open_category(key))
         self.overview.hide()
         right_layout.addWidget(self.overview)
         self.section_choice = QComboBox()
@@ -1458,6 +1571,12 @@ class MainWindow(QMainWindow):
         self.properties = PropertyTable()
         self.properties.cellChanged.connect(lambda row, col: self.apply_properties() if col == 1 else None)
         right_layout.addWidget(self.properties, 1)
+        # Grund einer nicht angenommenen Eingabe; darüber schob er die Zeilen unter der Maus weg (zweiter Erstnutzer-Test, Befund 9)
+        self.field_error = QLabel()
+        self.field_error.setWordWrap(True)
+        self.field_error.setStyleSheet("color: #F07878;")
+        self.field_error.hide()
+        right_layout.addWidget(self.field_error)
         # UX A10 (2.12.2026): Feinabstimmung unter den Grundwerten ein- und ausklappen (wie „Advanced“ im Baudialog)
         self.fine_toggle = QPushButton()
         self.fine_toggle.setFlat(True)
@@ -1523,7 +1642,7 @@ class MainWindow(QMainWindow):
         self.finish_cursor_button.clicked.connect(self.finish_at_cursor)
         right_layout.addWidget(self.finish_cursor_button)
         self.finish_clear_button = QPushButton(tr("Remove fixed finish point"))
-        self.finish_clear_button.setToolTip(tr("Use the distance from the input origin again. Ctrl+Z undoes it."))
+        self.finish_clear_button.setToolTip(tr("Use the distance from the first point again. Ctrl+Z undoes it."))
         self.finish_clear_button.clicked.connect(self.finish_clear)
         right_layout.addWidget(self.finish_clear_button)
         self.right_layout, self.right_stretch = right_layout, right_layout.count()
@@ -1551,6 +1670,7 @@ class MainWindow(QMainWindow):
         center.setCollapsible(1, False)
         horizontal.splitterMoved.connect(lambda *args: self._anteile_merken())
         for splitter in (horizontal, center, self.karten_split):
+            splitter.setHandleWidth(7)                        # vorher 4 Pixel, kaum zu greifen (Befund 44)
             splitter.splitterMoved.connect(lambda *args: self._save_layout())
         content = QWidget()
         content_layout = QVBoxLayout(content)
@@ -1600,8 +1720,9 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.cancel_button)
         self.issue_badge = QPushButton(tr("Not checked yet"))
         self.issue_badge.setFlat(True)
+        self.issue_badge.setObjectName("zaehler")
         self.issue_badge.setToolTip(tr("Show check result (Check: Ctrl+Enter)"))
-        self.issue_badge.clicked.connect(lambda: self.show_results(self.issue_panel))
+        self.issue_badge.clicked.connect(self.show_check_result)
         self.statusBar().addPermanentWidget(self.issue_badge)
         self.group_hint = QLabel(tr("To move a group, first “Convert to control points”"))
         self.group_hint.setWordWrap(True)
@@ -1732,6 +1853,67 @@ class MainWindow(QMainWindow):
         panel.setGeometry(max(20, (self.map.width() - width) // 2), max(20, (self.map.height() - height) // 2),
                           width, height)
 
+    def show_next_steps(self):
+        """„Next steps“ einmal je Projekt zeigen: nach dem Schließen einer gezeichneten Runde und bei neuen fertigen Runden (Vorschlag,
+        Vorlage), nicht bei Spielstrecken, deren Original der Bau behält."""
+        project = self.document.project
+        if self.steps_shown or not project.closed or project.readonly or self.kept_original():
+            return
+        self.steps_shown = self.steps_active = True
+        ganz = self.map.track_visible()
+        self._update_next_steps()
+        if ganz:                                              # die Zeile nimmt der Karte Höhe: Strecke bleibt ganz im Bild
+            QTimer.singleShot(0, self.map, self.map.fit_track)
+
+    def hide_next_steps(self):
+        self.steps_active = False
+        self._update_next_steps()
+
+    def _assistant_used(self, aid) -> bool:
+        project = self.document.project
+        return assistenten.zustand(project.manifest, project.umgebung or {}, aid) is not None
+
+    def _steps_done(self) -> dict:
+        """Welche Schritte erledigt sind: aus dem Projekt gelesen, nicht gemerkt."""
+        from .build import GOOD_BUILDS
+        auslauf, randstein = self._assistant_used("auslauf"), self._assistant_used("randstein")
+        raw = self.document.project.raw
+        # auch von Hand gesetzt zählt; ``aktiv`` steht in jeder neuen Strecke
+        gasse = self._assistant_used("boxengasse") or bool(set(raw.get("boxengasse") or {}) - {"aktiv"})
+        drs = self._assistant_used("drs") or bool((raw.get("drs") or {}).get("zonen"))
+        return {"auslauf": True if auslauf and randstein else "halb" if auslauf else False,
+                "box": True if gasse and drs else "halb" if gasse else False,
+                "kulisse": bool(self.document.env_objects), "3d": self.steps_3d,
+                "bauen": any(e.get("bau_status") in GOOD_BUILDS for e in self.document.project.playtests)}
+
+    def _update_next_steps(self):
+        bar = getattr(self, "next_steps", None)
+        if bar is None:
+            return
+        show = self.steps_active and self.document.project.closed and self.view_state.get("naechste_schritte", True)
+        if show:
+            aktuell = self.preview is not None and self.preview_revision == self.document.revision
+            bar.update_state(self.preview["length"] if aktuell else self.map.input["length"], self._steps_done())
+        bar.setVisible(show)
+
+    def _step_chosen(self, key):
+        if key == "skalieren":
+            self.scale_track()
+        elif key == "3d":
+            self.set_workspace("3d")
+        elif key == "bauen":
+            self.open_build()
+        else:
+            # Schritte aus zwei Assistenten: beim zweiten Klick (bzw. wenn der erste erledigt ist) kommt der zweite
+            fertig = self._steps_done().get(key)
+            if key == "auslauf":
+                key = "randstein" if fertig else "auslauf"
+            elif key == "box":
+                key = "drs" if fertig else "boxengasse"
+            self.open_assistants(key)
+            self._assistant_preview(key)                  # Vorschlag gleich rechnen; ob er bleibt, entscheidet „Apply“
+        self._update_next_steps()
+
     def _update_welcome(self):
         if not hasattr(self, "welcome"):
             return
@@ -1758,6 +1940,7 @@ class MainWindow(QMainWindow):
             self.load_project(key.split(":", 1)[1])
         elif key == "zeichnen":
             self.set_mode("punkte")
+            self.status_label.setText(self._entwurf_text())        # sonst blieb „choose above how to start“ stehen (Befund 22)
         elif key == "vorlage":
             self.new_from_template()
         elif key == "vorschlag":
@@ -1805,7 +1988,7 @@ class MainWindow(QMainWindow):
                  "<span style='color:#D6A94A'>● " + tr("not saved yet") + "</span>" if unsaved else
                  "<span style='color:#5BD08A'>● " + tr("saved") + "</span>")
         sicherung = getattr(self, "_sicherung_zeit", None)
-        if sicherung and unsaved and p.folder and not self.document.undo.isClean():
+        if sicherung and unsaved and not self.document.undo.isClean():
             state += ("<span style='color:#8D9BA9'>&nbsp;" + tr("(recovery copy {time})", time=sicherung)
                       + "</span>")
         ordner = str(p.folder) if p.folder else ""
@@ -1828,6 +2011,10 @@ class MainWindow(QMainWindow):
             self._bild_changed()
             return
         self._update_original_view()
+        if self.document.project.closed and self.steps_open_lap:
+            QTimer.singleShot(0, self.map, self.show_next_steps)       # eben geschlossen; nach dem Neuzeichnen der Karte
+        self.steps_open_lap = not self.document.project.closed
+        self._update_next_steps()
         self._refresh_objects()
         if self.properties.state() != QAbstractItemView.EditingState:
             self._refresh_properties()
@@ -1838,12 +2025,15 @@ class MainWindow(QMainWindow):
         self.cross.update()
         self.analysis_timer.stop()
         self._mark_analysis_stale()
-        self.status_label.setText(tr("Changed · preview outdated, will be recalculated shortly"))
+        self.status_label.setText(tr("Changed · preview outdated, will be recalculated shortly") if self.document.project.closed
+                                  else self._entwurf_text())
         if self.map.input["error"]:
             self.status_label.setText(tr("Input error: {error} · input stays editable.", error=self.map.input['error']))
+        self.check_manual, self.check_time = False, ""
         self.set_issues([], {})
         self.issue_summary.setText(tr("Draft changed · check follows"))
         self.issue_badge.setText(tr("Check follows …"))
+        self.issue_badge.setStyleSheet("color: #C8D2DC;")
         self._title()
         if self.job:
             self.job.cancel()
@@ -1999,9 +2189,96 @@ class MainWindow(QMainWindow):
         self._refresh_properties()
         self._cross_follow_selection()
 
+    #: Kategorien mit Werten für die ganze Strecke, die weder den Stationszeiger noch Griffe auf der Karte brauchen: Ein Klick auf einen
+    #: Punkt zeigt dann dessen Eigenschaften (Erstnutzer-Test, Befund 29). In den übrigen gehört der Klick zur Arbeit dort
+    FOLLOW_CATEGORIES = {"aussehen", "fahrbahn", "mittellinie", "start", "bruecke", "randstein", "gruenstreifen", "kiesbett",
+                         "barriere", "bremsmarker", "kurven", "ideallinie"}
+
+    # ------------------------------------------------------------------ Kategorien der Eigenschaften, „Advanced settings“
+    def open_category(self, key):
+        """Kategorie der Eigenschaften öffnen, auch eine ausgeblendete: Sie bleibt dann in diesem Projekt in der Liste."""
+        from .uebersicht_ui import MEHR
+        if key == MEHR:
+            self.apply_feature("erweitert", True)
+            return
+        if self.category.findData(key) < 0:
+            self._kategorien_offen.add(key)
+            self._fill_categories()
+        self.category.setCurrentIndex(self.category.findData(key))
+
+    def _needed_categories(self) -> set:
+        """Kategorien, die auch ohne „Advanced settings“ zu sehen sind: offen oder schon benutzt, von einer Meldung genannt, Brücken
+        bei einer Kreuzung. Kategorien mit eigenen Werten ergänzt ``uebersicht_ui.sichtbare``."""
+        noetig = self._kategorien_offen | self._kategorien_meldung | {self.category.currentData()}
+        if self._bridge_list():
+            noetig |= {"bruecke", "bruecken_einzeln"}
+        return noetig
+
+    def _fill_categories(self):
+        """Klappliste füllen (Gruppen wie die Übersicht, UX P1); nur wenn sich die sichtbaren Kategorien geändert haben."""
+        from .uebersicht_ui import GRUPPEN, eigene_werte, mehr_text, sichtbare, titel
+        project = self.document.project
+        an = bool(self.view_state.get("erweitert", True))
+        keys = sichtbare(an, eigene_werte(project.raw, project.manifest), self._needed_categories())
+        alle = sichtbare(True)
+        versteckt = [k for k in alle if k not in keys]
+        self.categories_hidden = set(versteckt)
+        # „Segment start“ gibt es nur bei Segmentstrecken, die Übersicht zeigt sie sonst nie: nicht mitzählen
+        self.categories_more = len([k for k in versteckt if k != "start" or self.document.ml.get("art") == "segmente"])
+        self.advanced_more.setText("" if not self.categories_more else
+                                   '<a href="#" style="color:#63BFCF; text-decoration:none;">%s</a>' % html.escape(mehr_text(self.categories_more)))
+        self.advanced_box.setToolTip(tr("On: all categories. Off: only those most tracks need. The others appear when the project has own "
+                                        "values there, a check message leads to them or the track crosses itself.")
+                                     + ("\n" + tr("Hidden now: {liste}", liste=", ".join(tr(titel(k)) for k in versteckt)) if versteckt else ""))
+        if keys == self._kategorien_liste:
+            return
+        self._kategorien_liste, offen = keys, self.category.currentData() or "object"
+        self.category.blockSignals(True)
+        self.category.clear()
+        self.category.addItem(tr("Selected object"), "object")
+        self.category.addItem(tr("Assistants"), "assistenten")       # 20.12.2026: Assistenten B/C
+        for _ueberschrift, eintraege in GRUPPEN:
+            zeigen = [(key, title) for key, title, _satz in eintraege if key in keys]
+            if zeigen:
+                self.category.insertSeparator(self.category.count())
+            for key, title in zeigen:
+                self.category.addItem(tr(title), key)
+        self.category.setCurrentIndex(max(0, self.category.findData(offen)))
+        self.category.blockSignals(False)
+        self._markiert = None                            # Punkte ● neu setzen
+        self._mark_categories(eigene_werte(project.raw, project.manifest))
+
+    def _categories_later(self):
+        """Klappliste nach dem laufenden Ereignis angleichen: Beim Wechsel der Kategorie meldet sie sich selbst gerade noch."""
+        from .uebersicht_ui import eigene_werte, sichtbare
+        project = self.document.project
+        if sichtbare(self.view_state.get("erweitert", True), eigene_werte(project.raw, project.manifest),
+                     self._needed_categories()) != self._kategorien_liste:
+            QTimer.singleShot(0, self.category, self._categories_now)
+
+    def _categories_now(self):
+        self._fill_categories()
+        if self.overview.isVisibleTo(self):
+            self._refresh_properties()
+
+    def _advanced_changed(self, on):
+        """Schalter umgelegt (Haken rechts, Menü View, „Customise view“, Link „Show n more“)."""
+        self._kategorien_offen.clear()
+        if self.advanced_box.isChecked() != on:
+            self.advanced_box.blockSignals(True)
+            self.advanced_box.setChecked(on)
+            self.advanced_box.blockSignals(False)
+        self._fill_categories()
+        self._refresh_properties()
+
+    def _object_clicked(self, index):
+        if index >= 0 and len(self.document.selected_indices) == 1 and self.category.currentData() in self.FOLLOW_CATEGORIES:
+            self.open_category("object")
+
     def _refresh_properties(self, *args):
         if not hasattr(self, "properties"):
             return
+        from .uebersicht_ui import eigene_werte
         raw = self.document.project.raw
         ml = self.document.ml
         category = self.category.currentData()
@@ -2074,6 +2351,8 @@ class MainWindow(QMainWindow):
         elif category in LISTS:
             spec = LISTS[category]
             items = self._list_items(raw, category)
+            if category == "sections":                # gespeichert ab dem ersten Punkt, gezeigt ab Ziel wie alles andere (Befund 6)
+                items = [self._section_shown(z) for z in items]
             previous = self.section_choice.currentIndex()
             titles = [spec["title"](i, z) for i, z in enumerate(items)]
             if [self.section_choice.itemText(i) for i in range(self.section_choice.count())] != titles:
@@ -2093,9 +2372,13 @@ class MainWindow(QMainWindow):
                 continue
             if isinstance(defaults.get(key), dict):
                 continue
-            entries.append((key, values.get(key), defaults.get(key), LABELS.get(key, key)))
+            label = LABELS.get(key, key)
+            if category == "sections" and key in SECTION_OPEN_LABELS and self._cross_frame() is None:
+                label = SECTION_OPEN_LABELS[key]           # offene Runde: noch keine Ziellinie
+            entries.append((key, values.get(key), defaults.get(key), label))
         entries, fein = split_basic(category, entries)                  # UX A10: Grundwerte oben
         self.properties.populate(entries, self.document.project.readonly, category)
+        self.field_error.hide()
         self._show_fine_rows(category, fein)
         listed = category in LISTS
         self.section_choice.setVisible(listed or category in ("kameras", "kurven_einzeln", "bruecken_einzeln"))
@@ -2124,6 +2407,8 @@ class MainWindow(QMainWindow):
         if self.section_choice.count() == 0:
             self.remove_section_button.setToolTip(tr("Create a {noun} first.", noun=tr(LISTS.get(category, LISTS['sections'])['noun'])))
         text = tr("Double-click to change, Enter applies. Italic = default value.")
+        if category != "object" and category in eigene_werte(raw, self.document.project.manifest):
+            text += " " + tr("Green dot in the list above: this project has own values there.")
         if category == "object":
             if len(self.document.selected_indices) > 1:
                 text = tr("{anzahl} objects selected. ", anzahl=len(self.document.selected_indices)) + (tr(("Set the height for all; — = "
@@ -2135,7 +2420,8 @@ class MainWindow(QMainWindow):
             elif self.document.selected < 0:
                 text = tr("Nothing selected – click an object in the map or list, or choose what to set up:")
         if category == "sections":
-            text += tr(" Metres from the input origin; where sections overlap, the later one wins.")
+            text += " " + tr("Metres from the finish line in driving direction; a section may run across it (5,000 to 300). A new one starts at "
+                             "the station cursor. Where sections overlap, the later one wins.")
         if category == "boxengasse":
             text += tr(" Left/right apply in driving direction.")
             if autos == 26:
@@ -2144,13 +2430,13 @@ class MainWindow(QMainWindow):
             text += " " + tr("The shape along the pit lane is set in the diagram below (double-click adds a point).")
         if category == "start_ziel":
             if punkt:
-                text += " " + tr("Finish line fixed at X {x} · Z {z}; the distance from the input origin is not used.",
+                text += " " + tr("Finish line fixed at X {x} · Z {z}; the distance from the first point is not used.",
                                  x=zahl(punkt[0], 1), z=zahl(punkt[1], 1))
             else:
                 text += " " + tr("Or click the track to put the station cursor there and use the button below.")
         if category == "startaufstellung":
             eigene_zahl = (raw.get("startaufstellung") or {}).get("anzahl")
-            text += " " + tr("Slots for {cars} cars (Build → Grid); Count follows the grid unless you set your own.",
+            text += " " + tr("Slots for {cars} cars (Build → Field size); Count follows it unless you set your own.",
                              cars=autos)
             if autos == 26 and eigene_zahl not in (None, 26):
                 text += " " + tr("With 26 cars the build always places 26 slots.")
@@ -2198,12 +2484,12 @@ class MainWindow(QMainWindow):
                        "start). New zone at the station cursor; drag the squares on the map."))
         self.scope_hint.setText(text)
         # Übersicht im Leerzustand, Punkte ● in der Klappliste, „← Overview“ (UX A9/P1, 2.12.2026)
-        from .uebersicht_ui import eigene_werte
         eigene = eigene_werte(raw, self.document.project.manifest)
+        self._categories_later()
         leer = (category == "object" and self.document.selected < 0 and len(self.document.selected_indices) <= 1)
         self.overview.setVisible(leer)
         if leer:
-            self.overview.zeigen(eigene, ohne=() if ml.get("art") == "segmente" else ("start",))
+            self.overview.zeigen(eigene, self.categories_hidden | (set() if ml.get("art") == "segmente" else {"start"}), self.categories_more)
         self.overview_back.setVisible(category != "object")
         self.overview_back.setText(tr("← Overview") if self.document.selected < 0 else tr("← Selected object"))
         self._mark_categories(eigene)
@@ -2213,9 +2499,11 @@ class MainWindow(QMainWindow):
         self.properties.updateGeometry()
         self._refresh_bank_panel()
         self._update_zone_overlay()
-        if category == "kameras" and getattr(self, "_kategorie_vorher", None) != "kameras":
+        vorher, self._kategorie_vorher = getattr(self, "_kategorie_vorher", None), category
+        if category == "kameras" and vorher != "kameras":
             self._kameras_einblenden()
-        self._kategorie_vorher = category
+        elif category != "kameras" and vorher == "kameras":
+            QTimer.singleShot(0, self.map, self._kameras_aufraeumen)
         self._update_camera_overlay()
         highlight = {"start_ziel": "start", "startaufstellung": "grid", "sektoren": "sektoren"}.get(category)
         if hasattr(self, "map") and self.map.highlight != highlight:
@@ -2351,8 +2639,8 @@ class MainWindow(QMainWindow):
         self._update_bank_bar()
         if not hasattr(self, "height_info"):
             return
-        nodes = {n["index"]: n for n in self.height.nodes()} if self.height.preview else {}
-        chosen = sorted((i for i in self.document.selected_indices if i in nodes), key=lambda i: nodes[i]["s"])
+        ordered, chosen = self._profile_range(self.height)
+        nodes = {n["index"]: n for n in ordered}
         editable = self.height.editable and bool(nodes)
         need = {"uebergang": 3, "rampe": 3, "eben": 2, "glaetten": 3}
         for key, button in self.height_buttons.items():
@@ -2366,7 +2654,17 @@ class MainWindow(QMainWindow):
             a, b = nodes[chosen[0]], nodes[chosen[-1]]
             run = b["s"] - a["s"]
             grade = (b["y"] - a["y"]) / run * 100 if run > 1e-6 else 0.0
-            self.height_info.setText(tr("A→B: {anzahl} points · {run} · height {y} → {y2} m · Ø {grade} %", anzahl=len(chosen), run=zahl(run, 0, 'm'), y=zahl(a['y'], 1), y2=zahl(b['y'], 1), grade=zahl(grade, 1)))
+            self.height_info.setText(tr("A→B: {anzahl} points · {run} · height {y} → {y2} m · Ø {grade} %", anzahl=len(chosen), run=zahl(run, 0, 'm'), y=zahl(a['y'], 1), y2=zahl(b['y'], 1), grade=zahl(grade, 1))
+                                     + self._smooth_text(self.height))
+
+    def _smooth_text(self, view):
+        """Was „Smooth“ eben bewirkt hat (Zusatz der Infozeile): Die Skala des Profils passt sich an, das Bild allein sieht
+        danach fast gleich aus (Erstnutzer-Test, Befund 21)."""
+        revision, ansicht_, alt, neu = self._geglaettet
+        if revision != self.document.revision or ansicht_ is not view:
+            return ""
+        einheit = "m" if view is self.height else "°"
+        return " · " + tr("smoothed: peak {alt} → {neu}, click again for more", alt=zahl(alt, 1), neu=zahl(neu, 1, einheit))
 
     def _bank_nodes(self, data):
         """Griffe für das Querneigungsprofil: Kontrollpunkte an ihrer Station, Segmente in ihrer Mitte; Wert = wirksame
@@ -2400,8 +2698,8 @@ class MainWindow(QMainWindow):
     def _update_bank_bar(self):
         if not hasattr(self, "bank_info"):
             return
-        nodes = {n["index"]: n for n in self.bank.nodes()} if self.bank.preview else {}
-        chosen = sorted((i for i in self.document.selected_indices if i in nodes), key=lambda i: nodes[i]["s"])
+        ordered, chosen = self._profile_range(self.bank)
+        nodes = {n["index"]: n for n in ordered}
         editable = self.bank.editable and bool(nodes)
         need = {"uebergang": 3, "rampe": 3, "eben": 2, "glaetten": 3}
         for key, button in self.bank_buttons.items():
@@ -2414,7 +2712,8 @@ class MainWindow(QMainWindow):
         else:
             a, b = nodes[chosen[0]], nodes[chosen[-1]]
             self.bank_info.setText(tr("A→B: {anzahl} points · {run} · banking {y}° → {y2}°", anzahl=len(chosen),
-                                      run=zahl(b["s"] - a["s"], 0, "m"), y=zahl(a["y"], 1), y2=zahl(b["y"], 1)))
+                                      run=zahl(b["s"] - a["s"], 0, "m"), y=zahl(a["y"], 1), y2=zahl(b["y"], 1))
+                                   + self._smooth_text(self.bank))
 
     def set_banks(self, changes):
         """Neue Querneigung {Objektindex: Grad} in einem Undo-Schritt (Begrenzung wie im Querneigungsfeld)."""
@@ -2462,13 +2761,27 @@ class MainWindow(QMainWindow):
     def bank_tool(self, tool):
         self._profile_tool(self.bank, self.set_banks, tool)
 
+    def _profile_range(self, view):
+        """(Punkte in Fahrtrichtung, gewählte Indizes darin von A nach B) für die Profilwerkzeuge. Reicht die Auswahl über die
+        Ziellinie, beginnt die Reihe dort, wo die größte Lücke der Auswahl endet; die Stationen laufen dann über die Rundenlänge hinaus.
+        Vorher lag „A→B“ in dem Fall auf dem ganzen Rest der Runde, „Smooth“ und „Ramp“ änderten lauter nicht gewählte Punkte."""
+        ordered = sorted(view.nodes() if view.preview else [], key=lambda n: n["s"])
+        raenge = [k for k, n in enumerate(ordered) if n["index"] in self.document.selected_indices]
+        if len(raenge) > 1 and (self.document.project.closed or self.document.ml.get("art") == "segmente"):
+            n = len(ordered)
+            luecken = [((b - a) % n, b) for a, b in zip(raenge, raenge[1:] + raenge[:1])]
+            weite, start = max(luecken, key=lambda l: l[0])
+            if start != raenge[0] and weite > luecken[-1][0]:
+                laenge = float(view.preview["length"])
+                ordered = ordered[start:] + [dict(k, s=k["s"] + laenge) for k in ordered[:start]]
+        return ordered, [n["index"] for n in ordered if n["index"] in self.document.selected_indices]
+
     def _profile_tool(self, view, apply, tool):
         """Werkzeuge Übergang/Rampe/Gleich/Glätten/Eingeben für Höhen- und Querneigungsprofil (``apply`` schreibt)."""
-        nodes = {n["index"]: n for n in view.nodes()}
-        chosen = sorted((i for i in self.document.selected_indices if i in nodes), key=lambda i: nodes[i]["s"])
+        ordered, chosen = self._profile_range(view)
         if not chosen:
             return
-        ordered = sorted(nodes.values(), key=lambda n: n["s"])
+        nodes = {n["index"]: n for n in ordered}
         rank = {n["index"]: k for k, n in enumerate(ordered)}
         if tool == "uebergang" and len(chosen) >= 3:
             apply(smooth_transition(ordered, rank[chosen[0]], rank[chosen[-1]]))
@@ -2482,7 +2795,12 @@ class MainWindow(QMainWindow):
             apply({i: mean for i in chosen})
         elif tool == "glaetten":
             if len(chosen) >= 3:
-                apply(smooth_range(ordered, rank[chosen[0]], rank[chosen[-1]]))
+                neu = smooth_range(ordered, rank[chosen[0]], rank[chosen[-1]])
+                apply(neu)
+                bereich = [n["y"] for n in ordered[rank[chosen[0]]:rank[chosen[-1]] + 1]]
+                danach = [neu.get(n["index"], n["y"]) for n in ordered[rank[chosen[0]]:rank[chosen[-1]] + 1]]
+                self._geglaettet = (self.document.revision, view, max(bereich, key=abs), max(danach, key=abs))
+                self._update_height_bar()
             else:                                   # einzelner Punkt: mit den Nachbarn mitteln
                 closed = self.document.project.closed or self.document.ml.get("art") == "segmente"
                 new = {}
@@ -2673,7 +2991,8 @@ class MainWindow(QMainWindow):
                 elif category == "bruecken_einzeln":
                     self._apply_bridge_changes(raw, section, changes)
                 elif category in LISTS:
-                    self.update_fields(self._list_items(raw, category, create=True)[section], changes)
+                    eintrag = self._list_items(raw, category, create=True)[section]
+                    self.update_fields(eintrag, self._section_changes(eintrag, changes) if category == "sections" else changes)
                 elif category == "start":
                     self.update_fields(raw["mittellinie"].setdefault("start", {}), changes)
                 elif category == "mittellinie":
@@ -2707,7 +3026,10 @@ class MainWindow(QMainWindow):
                         self.properties.entries[row] = (key, changes[key], fallback, label)
                 self.properties.blockSignals(False)
                 QTimer.singleShot(0, self._refresh_after_edit)
+            self.field_error.hide()
         except (ValueError, TypeError, KeyError, IndexError) as error:
+            self.field_error.setText(tr("Not applied: {error}", error=error))
+            self.field_error.show()
             self.status_label.setText(tr("Invalid input: {error} · correct the field; your input is kept.", error=error))
 
     def _update_pit_gap(self, category=None):
@@ -2758,11 +3080,30 @@ class MainWindow(QMainWindow):
             return float(self.preview["length"])
         return float(self.map.input.get("length") or 1000.0)
 
+    def _section_shown(self, section):
+        """Fahrbahnabschnitt mit ``von_s``/``bis_s`` in Metern ab Ziel; ohne geschlossene Runde unverändert."""
+        frame = self._cross_frame()
+        if frame is None:
+            return section
+        von, bis = querschnitt.section_from_finish(section, frame[1], frame[0])
+        return dict(section, von_s=von, bis_s=bis)
+
+    def _section_changes(self, section, changes):
+        """Eingaben der Tabelle für einen Fahrbahnabschnitt: Grenzen von „ab Ziel“ auf den ersten Punkt umrechnen."""
+        frame, grenzen_neu = self._cross_frame(), {k: changes[k] for k in ("von_s", "bis_s") if k in changes}
+        if frame is None or not grenzen_neu:
+            return changes
+        return {**{k: v for k, v in changes.items() if k not in grenzen_neu},
+                **querschnitt.section_to_input(section, grenzen_neu, frame[1], frame[0])}
+
     def _new_list_item(self, category):
-        if category == "sections":
-            return {"von_s": 0, "bis_s": 100}
         L = self._track_length()
         s = float(self.map.station or 0.0) % L
+        if category == "sections":
+            frame = self._cross_frame()
+            if frame is None:
+                return {"von_s": 0, "bis_s": 100}
+            return {k: querschnitt.to_input_s(s + d, frame[1], frame[0]) for k, d in (("von_s", 0.0), ("bis_s", 100.0))}
         if category == "drs_zonen":
             return {"erkennung_m": round((s - 150) % L, 1), "aktivierung_m": round(s, 1), "ende_m": round((s + 500) % L, 1)}
         return {"von_m": round(s, 1), "bis_m": round((s + 500) % L, 1)}
@@ -2969,6 +3310,17 @@ class MainWindow(QMainWindow):
         box = getattr(self, "feature_checks", {}).get("kameras")
         if box is not None and not box.isChecked():
             box.setChecked(True)
+            self._kameras_auto = True
+
+    def _kameras_aufraeumen(self):
+        """Ebene „Kameras“ wieder ausblenden, wenn Werkzeug oder Kategorie sie eingeschaltet haben und beide verlassen sind: Sie
+        blieb sonst an und überlud die Karte (Erstnutzer-Test, Befund 32). Selbst eingeschaltet bleibt sie."""
+        if not self._kameras_auto or self.map.mode == "kameras" or self.category.currentData() == "kameras":
+            return
+        self._kameras_auto = False
+        box = self.feature_checks.get("kameras")
+        if box is not None and box.isChecked():
+            box.setChecked(False)
 
     def _update_camera_overlay(self):
         if not hasattr(self, "map"):
@@ -3312,7 +3664,7 @@ class MainWindow(QMainWindow):
         self._update_camera_overlay()
 
     def _camera_clicked(self, gruppe):
-        self.category.setCurrentIndex(self.category.findData("kameras"))
+        self.open_category("kameras")
         self._refresh_properties()
         names = [g["gruppe"] for g in self.camera_groups]
         if gruppe in names:
@@ -3324,14 +3676,14 @@ class MainWindow(QMainWindow):
 
     def _zone_clicked(self, art, index):
         if art == "box":
-            self.category.setCurrentIndex(self.category.findData("boxengasse"))
+            self.open_category("boxengasse")
             self.status_label.setText(tr("Pit lane selected: drag the squares at entry and exit on the map or change "
                                          "the values on the right."))
             self._refresh_properties()
             return
         category = ZONE_CATEGORY[art]
         own = self._list_items(self.document.project.raw, category)
-        self.category.setCurrentIndex(self.category.findData(category))
+        self.open_category(category)
         if own and 0 <= index < len(own):
             self.section_choice.setCurrentIndex(index)
         self.status_label.setText(tr("Automatic zone: create your own zone with “+” to change it.")
@@ -3435,6 +3787,39 @@ class MainWindow(QMainWindow):
         sichtbar = getattr(self, "_runde_erlaubt", True) and not self.document.project.closed
         self.close_tool.setVisible(sichtbar)
         self._trenner_runde.setVisible(sichtbar)
+        self._leiste_anpassen()
+
+    def _leiste_anpassen(self):
+        """Werkzeugleiste an die Fensterbreite anpassen: Reicht der Platz nicht, zeigen Knöpfe nach und nach nur noch ihr
+        Symbol (der Name steht im Tooltip), Check, Build und Close lap zuletzt. Vorher verschwanden rechts Check, Build und Playtest
+        ohne Hinweis, auf Deutsch schon bei 1440 Pixeln (Erstnutzer-Test, Befund 12)."""
+        if not hasattr(self, "playtest_action") or not has_icons():
+            return
+        knopf = self.toolbar.widgetForAction
+        stufen = ([self.fit_action], [self.mode_actions[m] for m in ("kameras", "nachzeichnen")],
+                  [a for m, a in self.mode_actions.items() if m not in ("kameras", "nachzeichnen")] + [self.assist_action],
+                  [self.playtest_action], [self.check_action], [self.build_action], [self.close_tool])
+        sichtbar = tuple(a.text() for a in self.toolbar.actions() if a.isVisible())
+        merkmal = (sichtbar, self.isVisible(), self.font().toString(), self.styleSheet())
+        alle = [a for stufe in stufen for a in stufe]
+
+        def setzen(anzahl):
+            schmal = {id(a) for stufe in stufen[:anzahl] for a in stufe}
+            for a in alle:
+                stil = Qt.ToolButtonIconOnly if id(a) in schmal else Qt.ToolButtonTextBesideIcon
+                if knopf(a).toolButtonStyle() != stil:
+                    knopf(a).setToolButtonStyle(stil)
+        if getattr(self, "_leiste_bedarf", (None,))[0] != merkmal:      # Breite je Stufe nur bei anderem Inhalt messen
+            breiten = []
+            for a in alle:
+                knopf(a).ensurePolished()
+            for n in range(len(stufen) + 1):
+                setzen(n)
+                self.toolbar.layout().invalidate()      # eben erst eingeblendete Knöpfe melden ihre neue Größe nicht selbst
+                breiten.append(self.toolbar.sizeHint().width())
+            self._leiste_bedarf = (merkmal, breiten)
+        breiten = self._leiste_bedarf[1]
+        setzen(next((n for n, b in enumerate(breiten) if b <= self.width()), len(stufen)))
 
     def set_mode(self, mode, focus=True):
         if mode == "punkte" and self.document.ml.get("art") != "kontrollpunkte":
@@ -3448,14 +3833,22 @@ class MainWindow(QMainWindow):
 
         if mode == "nachzeichnen" and (self.werkzeug_bild.vorlage is None or self.document.project.readonly):
             if focus and self.werkzeug_bild.vorlage is None and not self.document.project.readonly:
-                self.status_label.setText(tr("Tracing needs a reference image: Map → “Load reference image …” or "
-                                             "paste a screenshot with Ctrl+V."))
+                # Befund 31: Das Werkzeug sprang stumm auf „Select“ zurück, der Grund stand klein in der Statuszeile
+                text = tr("Tracing needs a reference image: Map → “Load reference image …” or paste a screenshot with Ctrl+V.")
+                self.status_label.setText(text)
+                self.map.show_notice(text, 12000)
+                if self.interactive:
+                    QTimer.singleShot(0, self.map, self._bild_anbieten)
             mode = "auswahl"
         if mode == "kameras" and self.map.mode != "kameras":
             self._kameras_einblenden()
+        elif mode != "kameras" and self.map.mode == "kameras":
+            QTimer.singleShot(0, self.map, self._kameras_aufraeumen)
         self.werkzeug_bild.aktiv = mode == "nachzeichnen"
         if mode == "nachzeichnen":
             self.bild_dock.show()
+        if mode == "streuen" and self.map.mode != "streuen" and focus and self.env_panel.keep_plants():
+            self.map.show_notice(tr("Plant: choose one or more trees or bushes in the catalogue"), 10000)
         self.map.mode = mode
         self.mode_actions[mode].setChecked(True)
         if mode in getattr(self, "tool_menu_actions", {}):
@@ -3468,7 +3861,7 @@ class MainWindow(QMainWindow):
                                 "streuen": tr("Tool: Plant (B)"), "nachzeichnen": tr("Tool: Trace (N)"),
                                 "kameras": tr("Tool: Cameras (K)")}.get(mode, tr("Tool: select")))
         if mode == "kameras":
-            self.category.setCurrentIndex(self.category.findData("kameras"))
+            self.open_category("kameras")
             self._refresh_properties()
         self.env_panel.selection_box.setVisible(mode in ("umgebung", "streuen"))
         self.env_panel.terrain_box.setVisible(mode in ("umgebung", "streuen"))
@@ -3481,6 +3874,12 @@ class MainWindow(QMainWindow):
             self._results_tab_changed()
         self._update_welcome()
 
+    def _bild_anbieten(self):
+        """„Trace“ ohne Bild: gleich anbieten, eines zu laden (Befund 31)."""
+        if self.ask_action(tr("Trace"), tr("Trace draws the track along a reference image, for example a screenshot of a map or a "
+                                           "circuit plan. This project has no image yet."), tr("Load reference image …")):
+            self.load_bildvorlage()
+
     def layer_changed(self, attr, value):
         if hasattr(self, "map"):
             setattr(self.map, attr, value)
@@ -3488,7 +3887,33 @@ class MainWindow(QMainWindow):
         if attr == "show_hints" and getattr(self, "ansicht_3d", None) is not None:
             self.ansicht_3d.hinweis_zeigen(value)          # Hinweiszeile der 3D-Ansicht (UX K8)
 
-    def _3d_erzeugen(self):
+    def _3d_entfernen(self):
+        """3D-Ansicht abbauen und ihren Stand für die nächste merken."""
+        a, self.ansicht_3d = self.ansicht_3d, None
+        if a is None:
+            return
+        self._3d_stand = a.stand()
+        a.station_geaendert.disconnect()
+        a.geschlossen.disconnect()
+        if a.parent() is self.platz_3d:
+            self.platz_3d.layout().removeWidget(a)
+        a.abbauen()
+
+    def _3d_ansicht(self, eltern):
+        """3D-Ansicht in ``eltern`` (Bereich „3D“) oder als eigenes Fenster (None). Steht sie am anderen Ort, wird sie dort ab- und hier mit
+        demselben Stand neu aufgebaut, nie umgehängt (siehe ``Ansicht3D``). None, wenn Qt Quick 3D fehlt."""
+        if self.ansicht_3d is not None and self.ansicht_3d.parent() is not eltern:
+            self._3d_entfernen()
+        if self.ansicht_3d is not None:
+            return self.ansicht_3d
+        return self._3d_erzeugen(eltern)
+
+    def _3d_geschlossen(self):
+        """Eigenes 3D-Fenster zugemacht: Im Bereich „3D“ kommt die Ansicht an ihren Platz zurück, sonst bliebe er leer."""
+        if self.arbeitsbereich == "3d" and self.isVisible():
+            QTimer.singleShot(0, self, self._3d_einbetten)
+
+    def _3d_erzeugen(self, eltern=None):
         """3D-Ansicht anlegen; None, wenn Qt Quick 3D fehlt (z. B. unvollständig gepackt): Meldung statt Absturz
         (26.11.2026: gepackte 0.5.1-Spec schloss QtQuick aus, der Start im Arbeitsbereich 3D brach ab)."""
         try:
@@ -3498,8 +3923,10 @@ class MainWindow(QMainWindow):
             return None
         if self.ansicht_3d is None:
             vorhanden = self.netz_3d is not None or self.netz_von_platte()
-            self.ansicht_3d = Ansicht3D(self)
+            stand, self._3d_stand = self._3d_stand, None
+            self.ansicht_3d = Ansicht3D(self, eltern, stand)
             self.ansicht_3d.station_geaendert.connect(lambda s: self.set_station(s, von_3d=True))
+            self.ansicht_3d.geschlossen.connect(self._3d_geschlossen)
             if not vorhanden and self.auto_analysis is False:
                 self.status_label.setText(tr("3D view: run the racing line (Check) to see the track."))
             if not vorhanden or not self._welt_3d_vorhanden():
@@ -3520,36 +3947,44 @@ class MainWindow(QMainWindow):
 
     def open_3d_view(self):
         """3D-Ansicht im eigenen Fenster (docs/3d_ansicht.md); eingebettet im Arbeitsbereich „3D“."""
-        a = self._3d_erzeugen()
+        vorher, laedt = self.status_label.text(), tr("Loading the 3D view …")
+        if self.ansicht_3d is None or self.ansicht_3d.parent() is not None:
+            self.status_label.setText(laedt)
+            self.status_label.repaint()
+        QApplication.setOverrideCursor(Qt.WaitCursor)         # einige Sekunden: Qt Quick 3D bereitet die Shader vor
+        try:
+            a = self._3d_ansicht(None)
+            if a is not None:
+                self.platz_3d.hide()
+                a.show()
+        finally:
+            QApplication.restoreOverrideCursor()
+            if self.status_label.text() == laedt:
+                self.status_label.setText(vorher)
         if a is None:
             return
-        if a.parent() is not None:                              # aus dem Arbeitsbereich lösen
-            self.platz_3d.layout().removeWidget(a)
-            a.setParent(None, Qt.Window)
-            a.resize(1280, 760)
-            self.platz_3d.hide()
-        a.show()
         a.raise_()
         a.activateWindow()
 
     def _3d_einbetten(self):
         platzhalter = None
-        if self.ansicht_3d is None and self.isVisible():
+        if self.isVisible() and (self.ansicht_3d is None or self.ansicht_3d.parent() is not self.platz_3d):
             # Anlegen blockiert einige Sekunden (Qt Quick 3D übersetzt die Shader): vorher sichtbar ankündigen
             platzhalter = self._3d_platzhalter()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            a = self._3d_erzeugen()
-        finally:
+            a = self._3d_ansicht(self.platz_3d)
             if platzhalter is not None:
                 self.platz_3d.layout().removeWidget(platzhalter)
                 platzhalter.deleteLater()
-        if a is None:
-            return False
-        if a.parent() is not self.platz_3d:
-            a.setParent(self.platz_3d, Qt.Widget)
-            self.platz_3d.layout().addWidget(a)
-        a.show()
-        self.platz_3d.show()
+            if a is None:
+                return False
+            if self.platz_3d.layout().indexOf(a) < 0:
+                self.platz_3d.layout().addWidget(a)
+            a.show()
+            self.platz_3d.show()
+        finally:
+            QApplication.restoreOverrideCursor()
         return True
 
     def _rhi_vorbereiten(self):
@@ -3618,6 +4053,7 @@ class MainWindow(QMainWindow):
                                           else arbeitsbereiche.vorgabe(name))
             for key, on in stand["schalter"].items():
                 self.apply_feature(key, on, save=False)
+            self.steps_3d = self.steps_3d or stand["3d"]
             if stand["3d"] and not self._3d_einbetten():
                 self._bereich_wechsel = False                # ohne 3D-Ansicht: zurück auf „Track“
                 return self.set_workspace("strecke", merken=merken)
@@ -3637,9 +4073,16 @@ class MainWindow(QMainWindow):
             self._werkzeuge_zeigen()
             if hasattr(self, "assistant_panel"):
                 self.assistant_panel.bereich(name)
-            if name == "umgebung" and self.category.currentData() == "object":
-                # „Selected object“ meint die Strecke und war hier leer (UX L12); Aussehen gehört hierher (UX A7)
-                self.category.setCurrentIndex(self.category.findData("aussehen"))
+            kategorie = self.category.currentData()
+            if name == "umgebung" and kategorie not in ("aussehen", "assistenten"):
+                # „Selected object“ meint die Strecke und war hier leer (UX L12); Aussehen gehört hierher (UX A7). Auch andere
+                # Kategorien der Strecke blieben stehen, etwa DRS-Zonen (Erstnutzer-Test, Befund 29); zurück gibt es sie wieder
+                self._kategorie_vor_umgebung = kategorie
+                self.open_category("aussehen")
+            elif vorher == "umgebung" and name != "umgebung":
+                alt, self._kategorie_vor_umgebung = self._kategorie_vor_umgebung, None
+                if alt and kategorie == "aussehen":
+                    self.open_category(alt)
             i = arbeitsbereiche.SCHLUESSEL.index(name)
             if self.bereich_leiste.currentIndex() != i:
                 self.bereich_leiste.blockSignals(True)
@@ -3731,6 +4174,7 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._leiste_anpassen()
         if event.oldSize().width() > 0 and abs(event.size().width() - event.oldSize().width()) > 8:
             QTimer.singleShot(0, self._anteile_anwenden)
 
@@ -3939,15 +4383,34 @@ class MainWindow(QMainWindow):
     def request_check(self):
         """Prüfen = Fahrlinienlauf (Generator + alle Regeln); gleicher Stand → Ergebnis aus dem Zwischenspeicher."""
         self.show_results(self.issue_panel)
+        self.check_manual = True
         if not self.document.project.closed:
+            self.check_manual = False
+            self.map.show_notice(self._entwurf_text())
             self.request_preview()
             return
         if self.job or self.preview_timer.isActive() or self.preview_revision != self.document.revision:
             self.check_after_preview = True        # erst die Vorschau des aktuellen Stands, dann prüfen
             if not self.job:
                 self.request_preview()
+            self.render_issues()                   # „Checking …“
             return
         self.request_analysis(force=True)
+        self.render_issues()
+
+    def _check_kommt(self) -> bool:
+        """Folgt auf die Vorprüfung noch die volle Prüfung (Fahrlinienlauf)?"""
+        return self.document.project.closed and (
+            self.job is not None or self.analysis_job is not None or self.preview_timer.isActive()
+            or self.analysis_timer.isActive() or getattr(self, "check_after_preview", False))
+
+    def _check_gemeldet(self):
+        """Antwort auf „Check“: Uhrzeit und Ergebnis in der Statuszeile, die Zusammenfassung leuchtet kurz auf. Bei gleichem Stand
+        kommt das Ergebnis aus dem Zwischenspeicher, es änderte sich dann gar nichts (Erstnutzer-Test, Befund 23)."""
+        self.check_manual = False
+        self.status_label.setText(tr("Check finished at {zeit} · {ergebnis}", zeit=self.check_time, ergebnis=self.issue_badge.text()))
+        self.issue_summary.setStyleSheet("background: #005C73; border-radius: 4px; padding: 2px 6px;")
+        QTimer.singleShot(1200, self.issue_summary, lambda: self.issue_summary.setStyleSheet(""))
 
     # ------------------------------------------------------------------ Fahrlinienlauf
     def current_key(self):
@@ -3975,10 +4438,31 @@ class MainWindow(QMainWindow):
             pfad = netz_datei(self.current_key())
         except Exception:  # noqa: BLE001  ohne Projekt/Schlüssel einfach nicht
             return False
-        if pfad.is_file() and str(pfad) != self.netz_3d:
-            self.netz_3d = str(pfad)
-            return True
-        return pfad.is_file()
+        if not pfad.is_file():
+            return False
+        self.netz_3d, self.netz_3d_key = str(pfad), self.current_key()
+        return True
+
+    def lage_3d(self) -> str:
+        """Zeigt das Netz der 3D-Ansicht den aktuellen Entwurf? ``aktuell``; ``rechnet`` (kommt gleich); sonst der Grund,
+        warum es nicht kommt: ``offen`` (Runde offen), ``fehler`` (Strecke nicht berechenbar), ``aus`` (Fahrlinie nur von
+        Hand). Vorher zeigte die Ansicht dann stumm einen alten Stand (Erstnutzer-Test, Befund 6)."""
+        stand = (self.document.revision, id(self.document.project))
+        if self._key_cache is None or self._key_cache[0] != stand:
+            try:
+                self._key_cache = (stand, self.current_key())
+            except (ValueError, TypeError, KeyError):
+                self._key_cache = (stand, None)
+        if self.netz_3d and self.netz_3d_key in (None, self._key_cache[1]):
+            return "aktuell"
+        if not self.document.project.closed:
+            return "offen"
+        if (self.job is not None or self.analysis_job is not None or self.preview_timer.isActive()
+                or self.analysis_timer.isActive()):
+            return "rechnet"
+        if not self.auto_analysis and (not self.interactive or self.preview_revision == self.document.revision):
+            return "aus"
+        return "fehler"
 
     def _welt_3d_vorhanden(self) -> bool:
         from .ansicht3d import welt_datei
@@ -4015,8 +4499,19 @@ class MainWindow(QMainWindow):
         self.analysis_job.done.connect(lambda code, text, key=key: self._analysis_done(code, text, key))
         self.analysis_job.start(worker_command(), payload)
         self._analysis_start = time.monotonic()
+        self._analysis_km = float(self.preview.get("length") or 0.0) / 1000.0
+        self._analysis_dauer = wartezeit.schaetzen("fahrlinie", self._analysis_km)
         self.analysis_uhr.start()
-        self._set_analysis_note(tr("Calculating racing line …"))
+        self._analysis_anzeige(0.0)
+
+    def _analysis_anzeige(self, dauer):
+        """Laufende Fahrlinie: Text mit Restzeit und Balken auf der Karte und im wartenden Assistenten."""
+        zusatz = wartezeit.zusatz(dauer, self._analysis_dauer)
+        self.map.analysis_share = wartezeit.anteil(dauer, self._analysis_dauer or 30.0)
+        self._set_analysis_note(tr("Calculating racing line … {zeit}", zeit=zusatz))
+        if self._assistant_wartend and hasattr(self, "assistant_panel"):
+            self.assistant_panel.karte(self._assistant_wartend).zeige_rechnen(
+                tr("Waiting for the racing line … {zeit}", zeit=zusatz), self.map.analysis_share)
 
     def _analysis_tick(self):
         if self.analysis_job is None or self._analysis_start is None:
@@ -4024,9 +4519,7 @@ class MainWindow(QMainWindow):
             return
         dauer = time.monotonic() - self._analysis_start
         if dauer < ANALYSE_GRENZE_S:
-            if dauer >= 15:
-                minuten, sekunden = divmod(int(dauer), 60)
-                self._set_analysis_note(tr("Calculating racing line … {zeit}", zeit=f"{minuten}:{sekunden:02d}"))
+            self._analysis_anzeige(dauer)
             return
         key = self.analysis_job_key
         punkte = len(self.document.points)
@@ -4034,6 +4527,8 @@ class MainWindow(QMainWindow):
         self._analysis_abgebrochen = key
         minuten = int(ANALYSE_GRENZE_S // 60)
         self._set_analysis_note(tr("Racing line stopped after {minuten} minutes", minuten=minuten))
+        self.check_manual = False
+        self.render_issues()
         self.status_label.setText(tr(("The racing line did not finish within {minuten} minutes and was stopped. Please "
                                       "report it with the project folder; Check starts it again."), minuten=minuten))
         from . import __version__, fehlerprotokoll
@@ -4043,6 +4538,7 @@ class MainWindow(QMainWindow):
     def _stop_analysis(self):
         self.analysis_timer.stop()
         self.analysis_uhr.stop()
+        self.map.analysis_share = None
         if self.analysis_job is not None:
             job, self.analysis_job = self.analysis_job, None
             self.analysis_job_key = None
@@ -4057,6 +4553,7 @@ class MainWindow(QMainWindow):
 
     def _analysis_done(self, code, text, key):
         self.analysis_uhr.stop()
+        self.map.analysis_share = None
         job, self.analysis_job = self.analysis_job, None
         self.analysis_job_key = None
         if job:
@@ -4069,12 +4566,16 @@ class MainWindow(QMainWindow):
                 raise ValueError(result.get("error", text))
         except (ValueError, TypeError) as error:
             self._set_analysis_note(tr("Racing line: error in the generator"))
+            self.check_manual = False
+            self.render_issues()
             self.status_label.setText(tr("Racing-line run failed: {error}", error=error))
             if self._assistant_wartend and hasattr(self, "assistant_panel"):
                 aid, self._assistant_wartend = self._assistant_wartend, None
                 self.assistant_panel.karte(aid).zeige_fehler(tr("The racing line could not be calculated; the "
                                                                 "assistant needs it."))
             return
+        if result.get("analysis") and self._analysis_start is not None:      # nur volle Läufe zählen für die nächste Schätzung
+            wartezeit.merken("fahrlinie", time.monotonic() - self._analysis_start, self._analysis_km)
         self.store_analysis(key, result)
 
     def store_analysis(self, key, result):
@@ -4090,10 +4591,11 @@ class MainWindow(QMainWindow):
     def apply_analysis(self, result, key):
         self.analysis_key = key
         self.map.focus_curve = None
+        self.check_time = QDateTime.currentDateTime().toString("HH:mm:ss")
         self.set_issues(result["issues"], result.get("report", {}))
         self.analysis = result.get("analysis")
         if result.get("netz_3d"):
-            self.netz_3d = result["netz_3d"]
+            self.netz_3d, self.netz_3d_key = result["netz_3d"], key
         for widget in (self.map, self.speed):
             widget.analysis = self.analysis
         self.map.analysis_stale = self.speed.stale = False
@@ -4108,6 +4610,8 @@ class MainWindow(QMainWindow):
             self._set_analysis_note(tr("Racing line up to date · lap {zeit}", zeit=lap_text(self.analysis["rundenzeit_s"])))
         else:
             self._set_analysis_note(tr("Racing line: generator did not run (see Check)"))
+        if self.check_manual:
+            self._check_gemeldet()
 
     def _mark_analysis_stale(self):
         if self.analysis is not None:
@@ -4219,6 +4723,8 @@ class MainWindow(QMainWindow):
     def apply_feature(self, key, on, save=True):
         on = bool(on)
         self.view_state[key] = on
+        if key == "kameras" and save:
+            self._kameras_auto = False                 # von Hand geschaltet: danach entscheidet der Haken allein
         if key in self.MAP_FEATURES:
             self.layer_changed(self.MAP_FEATURES[key], on)
         elif key == "seitenleiste":
@@ -4243,11 +4749,17 @@ class MainWindow(QMainWindow):
                 self.results.setTabVisible(index, on)
         elif key == "fahrlinie_auto":
             self._auto_analysis_toggled(on)
+        elif key == "erweitert":
+            self._advanced_changed(on)
         elif key == "hoehenfarben":
             self._apply_height_colors()
         elif key == "startbildschirm":
             self.welcome_feature = on
             self._update_welcome()
+        elif key == "naechste_schritte":
+            if save and on and self.document.project.closed:       # von Hand eingeschaltet: gleich wieder zeigen
+                self.steps_active = True
+            self._update_next_steps()
         for widget in (self.feature_actions.get(key), self.feature_checks.get(key)):
             if widget is not None and widget.isChecked() != on:
                 widget.blockSignals(True)
@@ -4304,6 +4816,27 @@ class MainWindow(QMainWindow):
         """Reiter unter der Karte zeigen."""
         self.results.setCurrentWidget(widget)
 
+    def show_check_result(self):
+        """Zähler in der Statusleiste angeklickt: Prüfliste mit allen Meldungen, die er zählt (ohne Filter). Blendet der Bereich sie aus
+        (3D, Umgebung), geht es nach „Review“; dort tat der Klick sonst nichts (zweiter Erstnutzer-Test, Befund 15)."""
+        if not (self.view_state.get("unterer_bereich", True) and self.view_state.get("reiter_pruefung", True)):
+            self.set_workspace("bauen")
+        self.reset_issue_filter()
+        self.show_results(self.issue_panel)
+
+    def reset_issue_filter(self):
+        """Prüfliste zeigt wieder alles. Der Filter „Not checked“ blieb sonst stehen und verdeckte echte Fehler, auch im
+        nächsten Projekt (Erstnutzer-Test, Befund 9)."""
+        self.issue_search.clear()
+        self.issue_filter.setCurrentIndex(max(0, self.issue_filter.findData("Alle")))
+
+    def _issue_link(self, link):
+        """Links der Zusammenfassung: Regeln zeigen, die erst der Bau prüft, oder zurück zu allen Meldungen."""
+        if link == "#nicht_geprueft":
+            self.issue_filter.setCurrentIndex(max(0, self.issue_filter.findData("Nicht geprüft")))
+        else:
+            self.reset_issue_filter()
+
     def _map_hover(self, station):
         for profile in (self.height, self.bank):
             if profile.hover_station != station:
@@ -4338,6 +4871,12 @@ class MainWindow(QMainWindow):
                 vorher = [int(total * .68), int(total * .32)]
             self.vertical_split.setSizes(vorher)
         self._save_layout()
+
+    def restore_window(self):
+        """Größe, Ort und Vollbild des Fensters vom letzten Mal (vor dem ersten Anzeigen aufrufen). Liegt der Ort nicht mehr auf
+        einem Bildschirm, rückt Qt das Fenster zurecht. Vorher öffnete der Editor immer mit 1440 × 940 (Befund 41)."""
+        stand = ansicht.settings().value("fenster/geometrie")
+        return bool(stand) and self.restoreGeometry(stand)
 
     def _save_layout(self):
         if not self.interactive:
@@ -4387,23 +4926,16 @@ class MainWindow(QMainWindow):
             action.setEnabled(False)
 
     def recovery_path(self):
+        """Sicherung dieses Projekts: im Projektordner, für eine nie gespeicherte Strecke bei den Programmdaten (``wiederherstellung``)."""
         folder = self.document.project.folder
-        return Path(folder) / ".mapeditor_wiederherstellung.json" if folder else None
+        return Path(folder) / wiederherstellung.NAME if folder else self.sitzung.entwurf
 
     def autosave(self):
         """Ungespeicherte Änderungen in eine Wiederherstellungsdatei (das Projekt selbst bleibt unverändert)."""
-        path = self.recovery_path()
-        if not self.view_state.get("autosicherung", True) or path is None or self.document.undo.isClean() \
-                or self.document.project.readonly:
+        if not self.view_state.get("autosicherung", True) or self.document.undo.isClean() or self.document.project.readonly:
             return False
         try:
-            writable_path(path.parent)
-            data = {"zeit": QDateTime.currentDateTime().toString(Qt.ISODate),
-                    "raw": self.document.project.raw, "manifest": self.document.project.manifest,
-                    "umgebung": self.document.project.umgebung}
-            tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-            tmp.replace(path)
+            self.sitzung.schreiben(self.recovery_path(), self.document.project)
             # UX L20: nicht in der Statuszeile (jede Minute über dem Stand der Vorschau), sondern in der Projektzeile
             self._sicherung_zeit = QDateTime.currentDateTime().toString("HH:mm")
             self._title()
@@ -4412,38 +4944,102 @@ class MainWindow(QMainWindow):
             return False
 
     def _drop_recovery(self):
+        """Gespeichert, verworfen oder normal beendet: Die Sicherungen dieses Fensters sind überflüssig."""
         self._sicherung_zeit = None
-        path = self.recovery_path()
-        if path is not None:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        for path in {self.recovery_path(), self.sitzung.entwurf}:
+            if not self._fremde_sicherung(path):
+                wiederherstellung.loeschen(path)
+
+    def _fremde_sicherung(self, path):
+        """Gehört die Sicherung einem zweiten Editor, der noch läuft und dasselbe Projekt offen hat?"""
+        kennung = (wiederherstellung.lesen(path) or {}).get("sitzung") if path.is_file() else None
+        return bool(kennung) and kennung != self.sitzung.kennung and wiederherstellung.laeuft(kennung)
 
     def offer_recovery(self, ask=None):
         """Beim Öffnen: neuere Wiederherstellungsdatei anbieten (Übernahme als rückgängig machbarer Schritt)."""
-        path = self.recovery_path()
-        if path is None or not path.exists():
+        project = self.document.project
+        data = wiederherstellung.lesen(self.recovery_path()) if project.folder else None
+        if data is None or self._fremde_sicherung(self.recovery_path()):
             return False
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        if data.get("raw") == self.document.project.raw and data.get("umgebung", self.document.project.umgebung) == self.document.project.umgebung:
+        if all(data.get(k, jetzt) == jetzt for k, jetzt in (("raw", project.raw), ("umgebung", project.umgebung), ("manifest", project.manifest))):
             self._drop_recovery()
             return False
         ask = ask or (lambda text: QMessageBox.question(
             self, tr("Restore?"), text, QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes) == QMessageBox.Yes)
-        if not ask(tr("There are unsaved changes for this project from {zeit}. Restore them? (Undo: Ctrl+Z; “No” "
-                      "discards the backup.)", zeit=data.get('zeit', '?'))):
+        self._fragt_wiederherstellung = True
+        try:
+            ja = ask(tr("There are unsaved changes for this project from {zeit}. Restore them? (Undo: Ctrl+Z; “No” "
+                        "discards the backup.)", zeit=wiederherstellung.zeit_text(data)))
+        finally:
+            self._fragt_wiederherstellung = False
+        if not ja:
             self._drop_recovery()
             return False
-        raw, env = data["raw"], data.get("umgebung", self.document.project.umgebung)
+        self._apply_recovery(data)
+        return True
+
+    def _apply_recovery(self, data):
+        """Gesicherten Stand als einen rückgängig machbaren Schritt übernehmen und gleich wieder sichern."""
         def operation(target, meta, current):
-            target.clear()
-            target.update(copy.deepcopy(raw))
-            return copy.deepcopy(env)
+            for alt, neu in ((target, data["raw"]), (meta, data.get("manifest"))):       # Manifest: Runde geschlossen, Versatz, Baueinstellungen
+                if isinstance(neu, dict):
+                    alt.clear()
+                    alt.update(copy.deepcopy(neu))
+            return copy.deepcopy(data.get("umgebung", current))
         self.document.replace_content(tr("Apply recovery"), operation)
+        self.fit_after_preview = True
+        self.autosave()
+
+    def offer_lost_work(self, ask=None):
+        """Beim Start: Arbeit einer unerwartet beendeten Sitzung anbieten, auch eine nie gespeicherte Strecke (zweiter Erstnutzer-Test, Befunde 2
+        und 3). ``ask(Fund)`` gibt „ja“, „spaeter“ oder „nein“ zurück; bei „spaeter“ bleibt alles liegen."""
+        if self._fragt_wiederherstellung:                # die Frage zum geöffneten Projekt steht noch da
+            QTimer.singleShot(500, self, self.offer_lost_work)
+            return False
+        wiederherstellung.aufraeumen()
+        offen = self.document.project.folder
+        for fund in wiederherstellung.liegengeblieben([] if offen else ansicht.recent_projects()):
+            antwort = (ask or self._ask_lost_work)(fund)
+            if antwort == "spaeter":
+                return False
+            if antwort == "nein":
+                wiederherstellung.loeschen(fund.pfad)
+                continue
+            return self._restore_lost_work(fund)
+        return False
+
+    def _ask_lost_work(self, fund):
+        zeit = wiederherstellung.zeit_text(fund.daten)
+        text = (tr("The editor ended unexpectedly last time. There are unsaved changes for “{name}” from {zeit}. Open the project and restore them?",
+                   name=fund.name, zeit=zeit) if fund.projekt else
+                tr("The editor ended unexpectedly last time. Your track “{name}” from {zeit}, never saved so far, is still there. Restore it?",
+                   name=fund.name, zeit=zeit))
+        frage = QMessageBox(QMessageBox.Question, tr("Restore?"), text, parent=self)
+        ja = frage.addButton(tr("Restore"), QMessageBox.AcceptRole)
+        spaeter = frage.addButton(tr("Not now"), QMessageBox.RejectRole)
+        nein = frage.addButton(tr("Discard"), QMessageBox.DestructiveRole)
+        nein.setToolTip(tr("Deletes this backup."))
+        frage.setDefaultButton(ja)
+        frage.setEscapeButton(spaeter)
+        frage.exec()
+        return {ja: "ja", nein: "nein"}.get(frage.clickedButton(), "spaeter")
+
+    def _restore_lost_work(self, fund):
+        try:
+            if fund.projekt:
+                self.load_project(fund.projekt, restore=True)
+                return self.document.project.folder == fund.projekt
+            daten = fund.daten
+            entwurf = daten.get("entwurf") if daten.get("entwurf") and Path(daten["entwurf"]).is_dir() else None
+            project = Project(source=daten.get("quelle"), entwurf=entwurf)
+            bild = fund.pfad.with_suffix(".png")
+            project.bildvorlage_daten = bild.read_bytes() if bild.is_file() else None
+            self.replace_project(project)
+            self._apply_recovery(daten)
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            self.error(meldung(error))
+            return False
+        wiederherstellung.loeschen(fund.pfad)
         return True
 
     # ------------------------------------------------------------------ Gehe zu
@@ -4569,7 +5165,9 @@ class MainWindow(QMainWindow):
                 self.status_label.setText(self._entwurf_text())
                 return
             if result.get("validation_only"):
+                self.check_manual = self.check_after_preview = False
                 self.set_issues(result["issues"], result["report"])
+                self._assistant_ohne_vorschau()
                 self.status_label.setText(" · ".join(meldung(m["text"]) for m in result["issues"]) + tr(" · input stays editable"))
                 return
             self.install_preview(result, revision)
@@ -4579,6 +5177,8 @@ class MainWindow(QMainWindow):
             self.issues.clear()
             self.issues.addItem(tr("Error · toolkit: {error}", error=error))
             self.status_label.setText(tr("Preview failed: {error} · the draft can be saved", error=error))
+            self.check_manual = self.check_after_preview = False
+            self._assistant_ohne_vorschau()
 
     def install_preview(self, preview, revision=None):
         self.preview, self.preview_revision = preview, self.document.revision if revision is None else revision
@@ -4591,10 +5191,11 @@ class MainWindow(QMainWindow):
             widget.preview = preview
             widget.stale = False
             widget.update()
-        self.set_issues(preview["issues"], preview.get("report", {}))
+        self.set_issues(preview["issues"], preview.get("report", {}), partial=True)
         self._refresh_after_edit()
         self._update_cross_panel()
         self._update_height_bar()
+        self._update_next_steps()                             # genaue Rundenlänge
         self._schedule_env_check()
         key = self.current_key()
         if key in self.check_cache:
@@ -4604,6 +5205,8 @@ class MainWindow(QMainWindow):
             self.request_analysis(force=True)
         elif self.auto_analysis:
             self.analysis_timer.start()
+        if self.check_partial:
+            self.render_issues()                              # jetzt steht fest, ob die volle Prüfung folgt
         direction = {"im_uhrzeigersinn": tr("clockwise"), "gegen_uhrzeigersinn": tr("anticlockwise")}.get(
             preview["direction"], preview["direction"].replace("_", " "))
         self.status_label.setText(tr(("Preview up to date · length {length} · smallest radius {min_radius} · "
@@ -4736,7 +5339,9 @@ class MainWindow(QMainWindow):
             point = preview["pos"][i]
             self.map.centerOn(point[0], point[2])
 
-    def set_issues(self, issues, report=None):
+    def set_issues(self, issues, report=None, partial=False):
+        """``partial``: Ergebnis der Vorschau; die meisten Regeln prüft erst der Fahrlinienlauf danach."""
+        self.check_partial = partial
         self.validation_issues = list(issues)
         self.validation_report = report or {}
         self.render_issues()
@@ -4804,6 +5409,10 @@ class MainWindow(QMainWindow):
         self.issues.verticalScrollBar().setValue(rollstand)
         if self.issues.currentItem() is None:
             self.issue_details.zeigen(None)
+        genannt = {meldungen_ui.kategorie(i) for i in issues if i["level"] != "Nicht geprüft"} - {None}
+        if genannt != self._kategorien_meldung:            # Kategorie einer Meldung steht auch ohne „Advanced settings“ in der Liste
+            self._kategorien_meldung = genannt
+            self._categories_later()
         self.suggested_shift = next((issue["versatz_vorschlag"] for issue in issues if issue.get("versatz_vorschlag")),
                                     None)
         self.issue_fix_button.setVisible(self.suggested_shift is not None)
@@ -4818,9 +5427,20 @@ class MainWindow(QMainWindow):
         offen = len(self.validation_report.get('nicht_geprueft', []))
         teile = [trn(errors, "{n} error", "{n} errors"), trn(warnings, "{n} warning", "{n} warnings"),
                  trn(hints, "{n} hint", "{n} hints")]
-        if offen:     # UX M12: Klick zeigt diese Regeln (Filter „Not checked“)
+        # Befund 9: sagen, wenn der Filter Meldungen verdeckt, und mit einem Klick zurück
+        verdeckt = sum(1 for i in issues if i["level"] != "Nicht geprüft" and not any(i is s for s in sichtbar))
+        if verdeckt or level == "Nicht geprüft":
+            text = (trn(verdeckt, "{n} message hidden by the filter: show all", "{n} messages hidden by the filter: show all")
+                    if verdeckt else tr("back to all messages"))
+            teile.append('<a href="#alle" style="color:#E8BE62">%s</a>' % text)
+        if offen and level != "Nicht geprüft":     # UX M12: Klick zeigt diese Regeln (Filter „Not checked“)
             teile.append('<a href="#nicht_geprueft" style="color:#8FB8E0">%s</a>' % trn(
                 offen, "{n} rule is checked during the build", "{n} rules are checked during the build"))
+        kommt = self.check_partial and self._check_kommt()
+        if kommt:
+            teile.append(tr("check still running …"))
+        elif self.check_time and not self.check_partial and self.validation_report.get("stufen"):
+            teile.append(tr("checked at {zeit}", zeit=self.check_time))
         if veraltet:
             teile.append(trn(len(veraltet), "{n} message from the last build", "{n} messages from the last build"))
         if self.validation_report.get("stufen") or issues:
@@ -4839,15 +5459,23 @@ class MainWindow(QMainWindow):
             self.issue_badge.setStyleSheet("")
             self.results.setTabText(self.issue_tab, tr("Checks"))
         else:
-            self.issue_badge.setText(" · ".join((trn(errors, "{n} error", "{n} errors"),
-                                                trn(warnings, "{n} warning", "{n} warnings"),
-                                                trn(hints, "{n} hint", "{n} hints"))) if errors or warnings or hints
-                                     else tr("No problems found"))
+            # Befund 34: grün erst nach der vollen Prüfung. Die Vorschau prüft nur einen Teil der Regeln, „No problems found“ stand
+            # deshalb schon da, bevor die Fahrlinie drei Warnungen brachte
+            befund = bool(errors or warnings or hints)
+            zaehler = " · ".join((trn(errors, "{n} error", "{n} errors"), trn(warnings, "{n} warning", "{n} warnings"),
+                                  trn(hints, "{n} hint", "{n} hints")))
+            if kommt:
+                text = (zaehler + " …") if befund else tr("Checking …")
+            elif self.check_partial:
+                text = zaehler if befund else tr("Not fully checked")
+            else:
+                text = zaehler if befund else tr("No problems found")
+            self.issue_badge.setText(text)
             self.issue_badge.setStyleSheet("color: %s; font-weight: 600;" % (
-                "#F07878" if errors else "#D6A94A" if warnings else "#5BD08A"))
+                "#F07878" if errors else "#D6A94A" if warnings else "#C8D2DC" if self.check_partial else "#5BD08A"))
             # UX M5: ein Name, dieselbe Zählweise wie die Statuszeile (Fehler, Warnungen, Hinweise)
             zahlen = [f"{symbol} {anzahl}" for symbol, anzahl in (("✖", errors), ("▲", warnings), ("ⓘ", hints)) if anzahl]
-            self.results.setTabText(self.issue_tab, tr("Checks") + " · " + (" ".join(zahlen) if zahlen else tr("ok")))
+            self.results.setTabText(self.issue_tab, tr("Checks") + " · " + (" ".join(zahlen) if zahlen else "…" if self.check_partial else tr("ok")))
 
     def choose_game_folder(self):
         """Spielordner von F1 25 wählen (programmweit gemerkt) und den Umgebungskatalog neu laden."""
@@ -4878,6 +5506,11 @@ class MainWindow(QMainWindow):
             self.status_label.setText(tr("Base package set up: {path}", path=path))
 
     # ------------------------------------------------------------------ Kontextmenü der Karte (UX K1, 2.12.2026)
+    def _object_menu(self, row, stelle):
+        """Kontextmenü der Punkte- bzw. Segmentliste: dasselbe wie auf der Karte."""
+        self.object_menu = self._map_context_menu({"art": "punkt", "index": row, "punkt_szene": None}, None)
+        self.object_menu.popup(stelle)
+
     def _map_context_menu(self, ziel, pos):
         """Menü für die Stelle unter der Maus: Punkt/Segment, Linie, Zone, Kamera, Kurve, Umgebungsobjekt oder leere
         Fläche. Wie in anderen Editoren folgt die Auswahl dem Rechtsklick (eine gewählte Gruppe bleibt)."""
@@ -4979,6 +5612,7 @@ class MainWindow(QMainWindow):
     def _issue_actions(self, issue):
         """Knöpfe im Detailbereich einer Meldung: nur, wo die Handlung eindeutig ist; jede ist rückgängig zu machen."""
         from . import meldungen_ui
+        from .uebersicht_ui import titel
         rid = issue.get("id")
         objekt = (issue.get("ort") or {}).get("objekt")
         aktionen = []
@@ -5007,22 +5641,15 @@ class MainWindow(QMainWindow):
             aktionen.append((tr("Scale track …"), self.scale_track))
         if rid in ("GEO_RAND_FALTUNG", "GEO_RAENDER_SCHNITT", "BRUECKE_ZU_NIEDRIG", "BRUECKE_FLACH", "BRUECKE_UEBERLAPPT"):
             aktionen.append((tr("Show properties"), lambda: self._issue_properties(issue)))
-        if rid == "GRID_IN_KURVE":
-            kategorie("startaufstellung", tr("Starting grid"))
-        if rid == "DRS_ANZAHL":
-            kategorie("drs_zonen", tr("DRS: own zones"))
-        if rid in ("XMODE_IN_KURVE", "XMODE_EIGENE_UNGETESTET"):
-            kategorie("xmode_zonen", tr("Straight Mode: zones"))
-        if meldungen_ui.unterart(issue)[0] == "klothoide_gekuerzt":
-            kategorie("mittellinie", tr("Centreline: smoothing, transitions"))
         if rid == "BRUECKE_ZU_NIEDRIG" and (self.document.project.raw.get("mittellinie") or {}).get("art") == "kontrollpunkte":
             aktionen.append((tr("Raise the upper part"), self._raise_bridge))
         if rid == "BOX_FEHLT":
             aktionen.append((tr("Switch on pit lane"), self._pit_lane_on))
         if rid == "BOX_ANZAHL_ANGEHOBEN":
             aktionen.append((tr("Set 11 pit boxes"), lambda: self._set_pit_boxes(11)))
-        if rid in ("BOX_ANZAHL_ANGEHOBEN", "BOX_BEGRENZT", "BOX_LINIE_KURVE", "BOX_SPLINE_SPRUNG"):
-            kategorie("boxengasse", tr("Pit lane"), fein=rid == "BOX_LINIE_KURVE")   # Linienlängen: Feinabstimmung
+        ziel = meldungen_ui.kategorie(issue)
+        if ziel:
+            kategorie(ziel, tr(titel(ziel)), fein=rid == "BOX_LINIE_KURVE")          # Linienlängen: Feinabstimmung
         if rid == "UMG_SCHIEF" and objekt and self.document.env_object(objekt) is not None:
             aktionen.append((tr("Put on a foundation"), lambda: self._env_foundation(objekt)))
         if rid == "UMG_AUSSERHALB" and objekt and self.document.env_object(objekt) is not None:
@@ -5072,12 +5699,14 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ Assistenten B/C (20.12.2026)
     def open_assistants(self, aid=None):
-        """Knopf „Assist“: rechts die Seite „Assistants“ des aktiven Arbeitsbereichs (Track/Environment) zeigen."""
+        """Knopf „Assistants“: rechts die Seite „Assistants“ des aktiven Arbeitsbereichs (Track/Environment) zeigen."""
         if self.arbeitsbereich in ("bauen", "3d"):
             self.set_workspace("strecke")
+        if aid and self.arbeitsbereich != "alles":             # die Karte gibt es nur im Bereich des Assistenten
+            self.set_workspace("umgebung" if aid in assistenten.KULISSE else "strecke")
         if self.right_panel.isHidden():
             self.apply_feature("eigenschaften", True)
-        self.category.setCurrentIndex(self.category.findData("assistenten"))
+        self.open_category("assistenten")
         self.assistant_panel.bereich(self.arbeitsbereich)
         if aid:
             self.assistant_panel.oeffnen(aid)
@@ -5090,6 +5719,12 @@ class MainWindow(QMainWindow):
         Gelände, eine aktuelle Fahrlinie (sonst wird sie angestoßen und der Lauf wartet)."""
         card = self.assistant_panel.karte(aid)
         project = self.document.project
+        if project.closed and (self.preview is None or self.preview_revision != self.document.revision) and (
+                self.job is not None or self.preview_timer.isActive()):
+            self._assistant_wartend = aid                      # Runde eben erst geschlossen: läuft nach Vorschau und Fahrlinie weiter
+            self.check_after_preview = True
+            card.zeige_rechnen(tr("Waiting for the preview and the racing line …"))
+            return
         if not project.closed or self.preview is None:
             card.zeige_fehler(tr("Close the lap and wait for the preview first."))
             return
@@ -5128,6 +5763,12 @@ class MainWindow(QMainWindow):
         self.assistant_job.start(worker_command(), payload)
         card.zeige_rechnen(tr("Calculating suggestion …"))
 
+    def _assistant_ohne_vorschau(self):
+        """Die Strecke lässt sich nicht berechnen: wartenden Assistenten nicht endlos warten lassen."""
+        aid, self._assistant_wartend = self._assistant_wartend, None
+        if aid and hasattr(self, "assistant_panel"):
+            self.assistant_panel.karte(aid).zeige_fehler(tr("The track can't be calculated as it is now. The check list says why."))
+
     def _assistant_weiter(self):
         """Nach der Fahrlinie: wartenden Assistenten-Lauf starten."""
         aid, self._assistant_wartend = self._assistant_wartend, None
@@ -5150,7 +5791,9 @@ class MainWindow(QMainWindow):
             card.zeige_fehler(tr("Assistant failed: {error}", error=meldung(str(error))[:300]))
             return
         self.assistant_results[aid] = (result, key)
-        card.zeige_ergebnis(result, [meldung(w) for w in result.get("warnungen") or []] + assistenten.hinweise(aid, result))
+        card.zeige_ergebnis(result, [meldung(w) for w in result.get("warnungen") or []]
+                             + assistenten.hinweise(aid, result, None if self.kept_original() else
+                                                    (self.document.project.manifest.get("bauen") or {}).get("grundpaket")))
         if key != self._assistant_key():
             card.zeige_veraltet()
         self._assistant_map(aid)
@@ -5240,7 +5883,7 @@ class MainWindow(QMainWindow):
             self.set_workspace("strecke")
         if fein:
             self._fein_offen.add(key)
-        self.category.setCurrentIndex(self.category.findData(key))
+        self.open_category(key)
         self._refresh_properties()
         self.right_panel.ensureWidgetVisible(self.properties)
 
@@ -5266,7 +5909,7 @@ class MainWindow(QMainWindow):
         """Eigenschaften des gewählten Objekts zeigen (Kontextmenü)."""
         if not self.view_state.get("eigenschaften", True):
             self.apply_feature("eigenschaften", True)
-        self.category.setCurrentIndex(self.category.findData("object"))
+        self.open_category("object")
         self.right_panel.ensureWidgetVisible(self.properties)
 
     def keyPressEvent(self, event):
@@ -5290,7 +5933,7 @@ class MainWindow(QMainWindow):
             self.set_workspace("umgebung")
         if not self.view_state.get("eigenschaften", True):
             self.apply_feature("eigenschaften", True)
-        self.category.setCurrentIndex(self.category.findData("aussehen"))
+        self.open_category("aussehen")
         self.right_panel.ensureWidgetVisible(self.look_panel)
         self.raise_()
         self.activateWindow()
@@ -5400,6 +6043,13 @@ class MainWindow(QMainWindow):
         palette.setColor(QPalette.Disabled, QPalette.Text, QColor("#9BA9B6" if dark else "#657B8E"))
         palette.setColor(QPalette.Disabled, QPalette.ButtonText, QColor("#9BA9B6" if dark else "#657B8E"))
         QApplication.instance().setPalette(palette)
+        # Der Rahmen leerer Kästchen war fast schwarz auf Dunkelblau (zweiter Erstnutzer-Test, Befund 28): Fusion leitet ihn aus der Fensterfarbe
+        # ab. Diese Widgets zeichnen ihren Hintergrund nicht selbst, eine hellere Fensterfarbe ändert bei ihnen nur den Rahmen.
+        for klassen, farbe in ((("QCheckBox", "QRadioButton", "QGroupBox"), "#A9BBCB"), (("QListWidget", "QTableWidget", "QTreeWidget"), "#8397A9")):
+            rahmen = QPalette(palette)
+            rahmen.setColor(QPalette.Window, QColor(farbe))
+            for klasse in klassen:
+                QApplication.setPalette(rahmen, klasse)
         line = "#52677A" if dark else "#CFDAE2"
         muted = "#8D9BA9" if dark else "#5B6F80"
         QApplication.instance().setStyleSheet(
@@ -5407,6 +6057,7 @@ class MainWindow(QMainWindow):
             "QToolBar { spacing: 4px; padding: 4px 6px; border-bottom: 1px solid %(line)s; } "
             "QToolButton { padding: 4px 8px; border-radius: 4px; } "
             "QToolButton:checked { background: #005C73; color: #FFFFFF; } "
+            "QToolButton#qt_toolbar_ext_button { background: #3A4A58; } "        # reicht der Platz doch nicht: „»“ sichtbar
             "QToolButton#primary { background: #0A7D4B; color: #FFFFFF; font-weight: 600; padding: 4px 14px; } "
             "QToolButton#primary:hover { background: #0E9A5D; } "
             "QToolButton#primary:disabled { background: #3A4A58; color: #9BA9B6; font-weight: 600; } "
@@ -5420,10 +6071,13 @@ class MainWindow(QMainWindow):
             "color: %(muted)s; background: transparent; } "
             "QTabBar#arbeitsbereiche::tab:selected { background: #005C73; color: #FFFFFF; font-weight: 600; } "
             "QTabBar#arbeitsbereiche::tab:hover:!selected { color: palette(text); background: %(line)s; } "
-            "QSplitter::handle { background: %(line)s; } QStatusBar QLabel { padding: 0 6px; } "
+            "QSplitter::handle { background: %(line)s; } QSplitter::handle:hover { background: #4FB3D9; } QStatusBar QLabel { padding: 0 6px; } "
             # UX V9 (3.12.2026): Fokus mit der Tastatur sichtbar (vorher nur im Feld „Go to“ zu ahnen)
             "QToolButton:focus { border: 1px solid #4FB3D9; } "
-            "QPushButton:focus { border: 1px solid #4FB3D9; border-radius: 4px; padding: 4px 10px; background: palette(button); } "
+            # schmaler Innenabstand: Mit 10 px schnitt der Fokusrahmen den Text angeklickter Knöpfe ab (Befund 27)
+            "QPushButton:focus { border: 1px solid #4FB3D9; border-radius: 4px; padding: 4px 3px; background: palette(button); } "
+            "QPushButton#zaehler { min-height: 22px; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; background: transparent; } "
+            "QPushButton#zaehler:hover, QPushButton#zaehler:focus { border: 1px solid #4FB3D9; } "
             "QLineEdit:focus, QAbstractSpinBox:focus { border: 1px solid #4FB3D9; } "
             "QAbstractItemView:focus { border: 1px solid #4FB3D9; } "
             "QCheckBox:focus, QRadioButton:focus { color: #8FD3F0; }"
@@ -5449,8 +6103,8 @@ class MainWindow(QMainWindow):
         dialog = QDialog(self)
         dialog.setWindowTitle(tr("Game world offset"))
         layout = QVBoxLayout(dialog)
-        intro = QLabel(tr("Moves the whole track in the game world, in metres. It has to lie inside the hole of the "
-                          "outer terrain; the check (KO-02) suggests a value when it does not."))
+        intro = QLabel(tr("Moves the whole track in the game world, in metres. It has to lie inside the free area "
+                          "of the base package; the check (KO-02) suggests a value when it does not."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         form = QFormLayout()
@@ -5486,7 +6140,7 @@ class MainWindow(QMainWindow):
         """Spielweltversatz setzen (mit Rückgängig); gleicher Wert: nichts tun."""
         value = [float(v) for v in value]
         if len(value) != 3 or any(not math.isfinite(v) for v in value):
-            self.error(tr("Three finite numbers expected as a JSON list."))
+            self.error(tr("Please enter three numbers."))
             return
         if [float(v) for v in self.document.project.manifest.get("versatz", [0, 0, 0])] == value:
             return
@@ -5538,9 +6192,14 @@ class MainWindow(QMainWindow):
     def confirm_discard(self):
         if self.document.undo.isClean():
             return True
-        answer = QMessageBox.question(self, tr("Unsaved draft"), tr("Save changes before leaving?"), QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
+        name = self.document.project.raw.get("name", tr("Track"))
+        answer = QMessageBox.question(self, tr("Unsaved changes"),
+                                      tr("“{name}” has changes that are not saved yet. Save them now? Otherwise they are lost.",
+                                         name=name), QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
         if answer == QMessageBox.Save:
             return self.save_project()
+        if answer == QMessageBox.Discard:
+            self._drop_recovery()                     # sonst böte der Editor das Verworfene beim nächsten Öffnen an
         return answer == QMessageBox.Discard
 
     def open_dialog(self):
@@ -5609,13 +6268,16 @@ class MainWindow(QMainWindow):
             self.document.edit(tr("Rename track"), lambda raw, meta: raw.update(name=sauber))
         return str(Path(ort_feld.text().strip()) / sauber)
 
-    def load_project(self, path, shift=None):
+    def load_project(self, path, shift=None, restore=False):
+        """Projekt öffnen. Liegt im Ordner eine Sicherung, fragt der Editor danach; ``restore`` übernimmt sie ohne Frage."""
         try:
             project = Project.open(path)
             if shift is not None:
                 project.manifest["versatz"] = list(shift)
             if self.confirm_discard():
                 self.replace_project(project)
+                if self.document.project is project and (self.interactive or restore):
+                    self.offer_recovery(ask=(lambda _text: True) if restore else None)
         except (ValueError, OSError, KeyError, TypeError) as error:
             self.error(meldung(error))
 
@@ -5623,7 +6285,7 @@ class MainWindow(QMainWindow):
         if self.build_dialog and self.build_dialog.job:
             self.status_label.setText(tr("Finish or cancel the build before switching projects."))
             return
-        self._sicherung_zeit = None
+        self._drop_recovery()                                 # das bisherige Projekt ist gespeichert, verworfen oder unverändert
         self.preview_timer.stop()
         self.preview_pending = False
         if self.job:
@@ -5633,7 +6295,11 @@ class MainWindow(QMainWindow):
             self.job.deleteLater()
             self.job = None
         self._stop_analysis()
+        self.steps_active = self.steps_shown = self.steps_3d = self.steps_open_lap = False
+        self._kategorien_offen.clear()
         self.check_cache.clear()
+        self.netz_3d = self.netz_3d_key = None                # die 3D-Ansicht zeigte sonst die Strecke des alten Projekts
+        self._3d_stand = None
         self.analysis = self.analysis_key = None
         self.map.analysis = self.speed.analysis = None
         self._set_analysis_note("")
@@ -5653,6 +6319,7 @@ class MainWindow(QMainWindow):
         self.preview, self.defaults = None, {}
         self.output_tree.clear()
         self.build_issues.clear()
+        self.reset_issue_filter()                             # ein stehen gebliebener Filter verdeckte die Fehler des neuen Projekts
         self.set_issues([], {})
         self.fit_after_preview = True
         self.set_theme(project.manifest.get("thema", "dunkel"))
@@ -5670,7 +6337,7 @@ class MainWindow(QMainWindow):
         from .adapter import build_grid
         self.document.undo.resetClean()
         self._title()
-        self.status_label.setText(tr("Grid slots now follow the build grid ({cars} cars) instead of the old fixed 22. "
+        self.status_label.setText(tr("The number of grid slots now follows the field size of the build ({cars} cars) instead of the old fixed 22. "
                                      "Save to keep it; a fixed number can be set under Starting grid → Count.",
                                      cars=build_grid(self.document.project.manifest)))
 
@@ -5864,10 +6531,11 @@ class MainWindow(QMainWindow):
         self.replace_project(project)
         if self.document.project is not project:
             return
+        QTimer.singleShot(0, self.map, self.show_next_steps)
         # Der Entwurf ist neu und ungespeichert: Schließen/Neu fragt vorher nach dem Speichern.
         self.document.undo.resetClean()
         self._title()
-        parts = [tr("{label}: {anzahl} points", label=label, anzahl=len(project.raw['mittellinie']['punkte'])), f"{info.get('laenge_m', 0) / 1000:.2f} km"]
+        parts = [tr("{label}: {anzahl} points", label=label, anzahl=len(project.raw['mittellinie']['punkte'])), zahl(info.get('laenge_m', 0) / 1000, 2, "km")]
         if info.get("kurven_gezaehlt") is not None:
             parts.append(tr("{kurven} corners, smallest radius {radius} m, attempt {versuch}", kurven=info['kurven_gezaehlt'],
                             radius=info.get('radius_min_m'), versuch=info.get('versuch')))
@@ -5934,11 +6602,13 @@ class MainWindow(QMainWindow):
                                                                                 "project. Replace it?")), QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                 if answer != QMessageBox.Yes:
                     return False
+        sicherung = self.recovery_path()                      # „Speichern unter“: auch die im bisherigen Ordner ist überholt
         try:
             self.document.project.save(folder)
             self.document.undo.setClean()
             self._title()
             self.status_label.setText(tr("Project saved: {folder}", folder=folder))
+            wiederherstellung.loeschen(sicherung)
             self._drop_recovery()
             self._remember_current()
             return True
@@ -6151,7 +6821,7 @@ class MainWindow(QMainWindow):
             self.status_label.setText(tr("No track to scale."))
             return
         dialog = SkalierenDialog(laenge, self)
-        if dialog.exec() != QDialog.Accepted:
+        if dialog.exec() != QDialog.Accepted or abs(dialog.wert() - 1.0) < 1e-6:
             return
         try:
             faktor = self.document.scale_track(dialog.wert())
@@ -6162,7 +6832,7 @@ class MainWindow(QMainWindow):
         self.map.fit_track()
         self.status_label.setText(tr(("Track scaled by factor {faktor}, new length about {laenge} m{hinweis} · "
                                       "Ctrl+Z: undo."),
-                                     faktor=f"{faktor:.3f}", laenge=f"{laenge * faktor:,.0f}".replace(",", "."),
+                                     faktor=zahl(faktor, 3), laenge=zahl(laenge * faktor, 0),
                                      hinweis="" if aus_vorschau else " " + tr(("(input line, the preview shows the "
                                                                                "exact length)"))))
 
@@ -6356,10 +7026,18 @@ class MainWindow(QMainWindow):
             return
         self.env_job = ProcessJob(self)
         self.env_job.done.connect(self._env_catalog_done)
-        self.env_panel.status.setText(tr("Loading catalogue …") if not neu else tr(("Rebuilding the catalogue "
-                                                                                       "(this takes a while) …")))
+        self.env_panel.show_loading(tr("Loading catalogue …\nThe first time the models are read from your F1 25 game folder, "
+                                       "which takes a while.") if not neu else tr(("Rebuilding the catalogue "
+                                                                                  "(this takes a while) …")))
         self.env_panel.reload_button.setEnabled(False)
-        self.env_job.start(worker_command(), {"task": "umgebung_katalog", "neu": neu, "toolkit": str(root),
+        start = time.monotonic()
+
+        def fortschritt(anteil):
+            dauer = time.monotonic() - start
+            rest = tr("about {zeit} left", zeit=wartezeit.uhr(dauer * (1 - anteil) / anteil)) if anteil >= 0.1 and dauer > 3 else ""
+            self.env_panel.show_progress(anteil, rest)
+        self.env_job.progress.connect(fortschritt)
+        self.env_job.start(worker_command(), {"task": "umgebung_katalog", "neu": neu, "toolkit": str(root), "fortschritt": True,
                                               "projekt": self._model_project()})
 
     def _env_catalog_done(self, code, text):
@@ -6431,6 +7109,16 @@ class MainWindow(QMainWindow):
         if "radius_m" in felder:
             self.map.terrain_radius = float(felder["radius_m"])
 
+    def _env_overlap_changed(self, an):
+        """Schalter „Allow overlapping models“ (Nutzer 2.1.2027): gilt für Karte, Reihe und 3D-Ansicht und bleibt gemerkt."""
+        self.map.env_overlap = bool(an)
+        ansicht.settings().setValue("umgebung/ueberlappen", "true" if an else "false")
+        self.map.viewport().update()
+
+    def env_replace_index(self):
+        """Katalog für das Ersetzen verdeckter Objekte oder None, wenn Überlappen erlaubt ist."""
+        return None if self.env_panel.overlap_box.isChecked() else self.map.env_index
+
     def _env_settings_changed(self):
         settings = self.env_panel.scatter_settings()
         self.map.env_form, self.map.env_radius = settings["form"], float(settings["radius"])
@@ -6440,7 +7128,7 @@ class MainWindow(QMainWindow):
         """Silhouette des gewählten Modells: aus dem Zwischenspeicher oder im Arbeitsprozess erzeugen. Eigene Modelle
         (Quelle ``projekt``) bekommen ein Schrägbild aus ihrer Datei, Schlüssel mit dem Dateistand."""
         eintrag = (self.env_panel.index or {}).get(modell) or {}
-        schluessel = modell + "|schraegbild"        # I8-14: neue Vorschau, alte Silhouetten nicht wiederverwenden
+        schluessel = modell + "|schraegbild2"       # neue Art der Vorschau: alte Bilder nicht wiederverwenden
         if eintrag.get("quelle") == "projekt":
             datei = Path(self._model_project() or ".") / "modelle" / str(eintrag.get("datei", ""))
             try:
@@ -6697,9 +7385,17 @@ class MainWindow(QMainWindow):
         modell = self.env_panel.armed_model() or self.map.env_model
         if not modell or not self.document.env_editable:
             return
-        objekt = self.document.env_place(modell, x, z)
-        self.status_label.setText(tr("{modell} placed at X {x} · Z {z} · Ctrl+Z undoes.",
-                                     modell=umgebung.kurzname(modell), x=zahl(objekt["x"], 1), z=zahl(objekt["z"], 1)))
+        vorher = len(self.document.env_objects)
+        objekt = self.document.env_place(modell, x, z, ersetzen=self.env_replace_index())
+        self.status_label.setText(self.env_placed_text(objekt, vorher + 1 - len(self.document.env_objects)))
+
+    def env_placed_text(self, objekt, ersetzt):
+        """Statuszeile nach dem Setzen eines Modells (Karte und 3D-Ansicht), mit der Zahl der ersetzten Objekte."""
+        name = umgebung.kurzname(objekt["modell"])
+        if ersetzt > 0:
+            return trn(ersetzt, "{modell} placed, {n} object under it replaced · Ctrl+Z undoes.",
+                       "{modell} placed, {n} objects under it replaced · Ctrl+Z undoes.", modell=name)
+        return tr("{modell} placed at X {x} · Z {z} · Ctrl+Z undoes.", modell=name, x=zahl(objekt["x"], 1), z=zahl(objekt["z"], 1))
 
     def _env_line(self):
         """Mittellinie als ``umgebung.Linie`` (Vorschau ab Start/Ziel, sonst Eingabe) oder None."""
@@ -6746,6 +7442,7 @@ class MainWindow(QMainWindow):
             return
         korrekturen = self.document.env.get("vorderseiten") or {}
         vorne = umgebung.vorderseite(modell, self.map.env_index, korrekturen)[0]
+        breite = umgebung.reihen_breite(self.map.env_index.get(modell), vorne, settings["ausrichtung"])
         gruppe = settings["gruppe"] or umgebung.neue_gruppe(self.document.env_objects, tr("Row {n}"))
         try:
             objekte, info = umgebung.reihe(
@@ -6762,10 +7459,19 @@ class MainWindow(QMainWindow):
             self.status_label.setText(tr("Nothing placed: the area is outside the track area (world X −920 … 1128, "
                                          "Z −1008 … 1040 m, offset included)."))
             return
-        self.document.env_add(objekte, tr("Row along the track ({anzahl} objects)", anzahl=len(objekte)))
+        index = self.env_replace_index()
+        ersetzt = umgebung.verdeckt(objekte, self.document.env_objects, index) if index else set()
+        self.document.env_add(objekte, tr("Row along the track ({anzahl} objects)", anzahl=len(objekte)), ersetzt=ersetzt)
         text = tr("{anzahl} objects placed in the group “{gruppe}” · Ctrl+Z undoes.", anzahl=len(objekte), gruppe=gruppe)
+        if ersetzt:
+            text += " " + trn(len(ersetzt), "{n} object under them was replaced.", "{n} objects under them were replaced.")
         if not info["ab_mauer"]:
             text += " " + tr("(distance measured from the centreline: the preview is not up to date)")
+        if len(objekte) > 1 and settings["schritt_m"] < breite - 0.5:
+            hinweis = tr("The model is {breite} wide, one every {schritt} overlaps: use at least {breite}.", breite=zahl(breite, 0, "m"),
+                         schritt=zahl(settings["schritt_m"], 0, "m"))
+            text += " " + hinweis
+            self.map.show_notice(hinweis, 12000)
         self.status_label.setText(text)
 
     def _env_scatter(self, area, gebiet=None):
@@ -6843,6 +7549,9 @@ class MainWindow(QMainWindow):
     def _env_front_reset(self):
         self.document.env_set_front({m: None for m in self._env_front_models()})
 
+    def _ground_cover_started(self):
+        self.map.show_notice(tr("Ground cover (grass and weeds beside the track) is on from now on · the tick under Environment switches it off."), 12000)
+
     def _env_ground_cover(self, on):
         self.document.env_set_ground_cover(on)
 
@@ -6895,6 +7604,7 @@ class MainWindow(QMainWindow):
     def _env_changed(self):
         """Nur die Umgebung wurde geändert: Karte, Reiter, Titel; Vorschau und Fahrlinie bleiben gültig."""
         self._refresh_env_panel()
+        self._update_next_steps()
         self._title()
         self.map.viewport().update()
         count = len(self.document.env_objects)
@@ -6948,6 +7658,8 @@ class MainWindow(QMainWindow):
             if code != 0 or "error" in result:
                 raise ValueError(result.get("error", text))
             self.env_issues = list(result["issues"])
+            if self.check_time:                    # „checked at …“ gilt auch für diese Teilprüfung (zweiter Erstnutzer-Test, Befund 37)
+                self.check_time = QDateTime.currentDateTime().toString("HH:mm:ss")
         except (ValueError, TypeError, KeyError) as error:
             self.env_issues = [{"id": "UMG_PRUEFUNG", "kurz": "UM", "level": "Hinweis", "schwere": "hinweis", "stufe": "eingabe",
                                 "text": tr("The environment could not be checked: {error}", error=str(error)[:200])}]
@@ -6979,6 +7691,11 @@ class MainWindow(QMainWindow):
         if code != sprache():
             self.retranslate(code)
         return self
+
+    def show_first_language(self):
+        """Erster Start in der Sprache von Windows: sagen, warum, und wo man sie ändert (Befund 16)."""
+        self.map.show_notice(tr("Language: {name}, like Windows. Change it under View → {menue}.", name=SPRACHEN[sprache()],
+                                menue=tr("Sprache / Language")), 12000)
 
     def retranslate(self, code):
         state = self._ui_state()
@@ -7016,11 +7733,7 @@ class MainWindow(QMainWindow):
             if dialog is not None:
                 dialog.close()
         self.view_dialog = self.help_dialog = None
-        if self.ansicht_3d is not None:                 # Texte der 3D-Ansicht: neu erzeugen
-            self.ansicht_3d.setParent(None)
-            self.ansicht_3d.close()
-            self.ansicht_3d.deleteLater()
-            self.ansicht_3d = None
+        self._3d_entfernen()                            # Texte der 3D-Ansicht: mit dem Bereich neu erzeugen, der Blick bleibt
         self.removeToolBar(self.toolbar)
         self.toolbar.deleteLater()
         self.removeDockWidget(self.bild_dock)
@@ -7048,15 +7761,14 @@ class MainWindow(QMainWindow):
             self._update_summary()
             self._mark_analysis_stale()
         if self.analysis_job is not None:
-            self._set_analysis_note(tr("Calculating racing line …"))
+            self._set_analysis_note(tr("Calculating racing line … {zeit}", zeit="").rstrip())
         self._busy(self.job is not None)
         self.cancel_action.setEnabled(self.job is not None)
         self.horizontal_split.setSizes(state["horizontal"])
         self.vertical_split.setSizes(state["vertical"])
         self.results.setCurrentIndex(state["tab"])
-        index = self.category.findData(state["category"])
-        if index >= 0:
-            self.category.setCurrentIndex(index)
+        if state["category"]:
+            self.open_category(state["category"])
         if 0 <= state["section"] < self.section_choice.count():
             self.section_choice.setCurrentIndex(state["section"])
         self.find_field.setText(state["find"])
@@ -7137,13 +7849,19 @@ class MainWindow(QMainWindow):
         self.env_job = self.env_preview_job = self.model_job = None
         if not getattr(self, "_rebuilding", False):
             self.werkzeug_bild.beenden()
-        if self.document.undo.isClean():
-            self._drop_recovery()
+        if not getattr(self, "_rebuilding", False):
+            self._drop_recovery()                     # gespeichert oder bewusst verworfen
+            self.sitzung.beenden()
         self._save_layout()
+        if self.interactive and not getattr(self, "_rebuilding", False):
+            ansicht.settings().setValue("fenster/geometrie", self.saveGeometry())
         if self.job:
             self.job.done.disconnect()
             self.job.cancel()
             self.job.process.waitForFinished(1500)
             self.job._kill_if_running()
             self.job.process.waitForFinished(1000)
+        if self.ansicht_3d is not None and self.ansicht_3d.isWindow():       # ohne Editor wäre das 3D-Fenster tot und hielte ihn am Leben
+            self.ansicht_3d.geschlossen.disconnect()
+            self.ansicht_3d.close()
         event.accept()

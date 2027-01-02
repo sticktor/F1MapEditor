@@ -8,12 +8,12 @@ import html as html_lib
 import re
 
 from PySide6.QtCore import QLocale, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap, QShortcut, QTextCursor
-from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSizePolicy,
-    QSplitter, QStyledItemDelegate, QTextBrowser, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
-)
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPixmap, QShortcut, QTextCursor
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QPushButton, QSizePolicy, QSplitter, QStyle, QStyledItemDelegate, QStyleOptionButton, QTextBrowser, QToolButton,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from .eingaben import QComboBox
 from .i18n import N_, html, qlocale, sprache, tr, trn
 
 GERMAN = QLocale(QLocale.German, QLocale.Germany)
@@ -70,19 +70,30 @@ CHOICES = {
     "kiesbett": ["auto", "an", "aus"],
     "bremsmarker": ["auto", "an", "aus"],
     "poller_seite": ["innen", "aussen"],
+    "gebaeude_modell": ["traeger", "generiert"],
+    "mindestzeit_fahrzeug": ["f1_25_ki_portimao", "f1_2025_openf1"],      # strecke/fahrzeuge/
 }
 
 
 #: Anzeigetexte der Auswahlwerte (Übersetzung; gespeichert wird immer der deutsche Wert der Definition)
 CHOICE_WORDS = [N_("gerade"), N_("bogen"), N_("klothoide"), N_("links"), N_("rechts"), N_("verteilen"), N_("fehler"),
-                N_("rot"), N_("blau"), N_("gruen"), N_("gelb"), N_("orange"), N_("schwarz"),
+                N_("orange"),
                 N_("auto"), N_("beide"), N_("innen"), N_("aussen"), N_("an"), N_("aus")]
+
+
+#: Auswahlwerte, deren gespeicherter Wert kein lesbares Wort ist oder auf Englisch deutsch blieb („rot“, „traeger“;
+#: Erstnutzer-Test, Befund 17): Wert → Anzeigetext
+CHOICE_LABELS = {"rot": N_("red"), "blau": N_("blue"), "gruen": N_("green"), "gelb": N_("yellow"),
+                 "schwarz": N_("black"), "traeger": N_("from the base package"), "generiert": N_("plain concrete"),
+                 "f1_25_ki_portimao": N_("F1 25 AI car"), "f1_2025_openf1": N_("real F1 car of 2025")}
 
 
 def choice_text(value):
     """Auswahlwert der Definition in der Oberflächensprache (``links`` → ``left``, Zahlen als Text)."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return edit_text(float(value))
+    if isinstance(value, str) and value in CHOICE_LABELS:
+        return tr(CHOICE_LABELS[value])
     return tr(value) if isinstance(value, str) and value in CHOICE_WORDS else value
 
 
@@ -365,6 +376,161 @@ class WelcomePanel(QFrame):
         self.recent_title.setVisible(bool(self.recent_buttons))
 
 
+#: Länge der Formel-1-Strecken in Metern: Monaco 3.337 bis Spa 7.007 (für die Einordnung beim Zeichnen)
+F1_LAENGE_M = (3300.0, 7050.0)
+
+
+class ElidedLabel(QLabel):
+    """Einzeiler, der kürzt, statt das Layout zu verbreitern oder am Rand abzureißen (voller Text als Tooltip)."""
+
+    def __init__(self, parent=None, mode=Qt.ElideMiddle, blass=True):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.full, self.mode, self.blass = "", mode, blass
+
+    def set_full(self, text):
+        self.full = text
+        self.setToolTip(text)
+        self.update()
+
+    def setText(self, text):
+        self.set_full(text)
+
+    def text(self):
+        return self.full
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self.full) + 4, super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return super().minimumSizeHint().boundedTo(self.fontMetrics().boundingRect("x").size() * 4)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(self.palette().placeholderText().color() if self.blass else self.palette().windowText().color())
+        painter.drawText(self.rect(), Qt.AlignVCenter | Qt.AlignLeft, self.fontMetrics().elidedText(self.full, self.mode, self.width()))
+
+
+class NextStepsBar(QFrame):
+    """Zeile unter der Karte nach „Close lap“ (Erstnutzer-Test, Befund 14: Die Assistenten blieben unentdeckt). Nennt die Länge und
+    die nächsten Schritte zum fertigen Paket; erledigte bekommen ein Häkchen. Eigene Zeile statt Fenster über der Karte, damit sie
+    nichts von der Strecke verdeckt. Meldet nur, was gewählt wurde."""
+
+    chosen = Signal(str)
+    closed = Signal()
+    #: (Schlüssel, Beschriftung, Erklärung) in der Reihenfolge des Wegs
+    SCHRITTE = (("auslauf", N_("Run-off and kerbs"), N_("Assistant: suggests gravel, asphalt, barriers and then kerbs from the speed in each corner. You see "
+                                                        "it on the map first and decide.")),
+                ("box", N_("Pit lane and DRS"), N_("Assistant: suggests places for the pit lane and then DRS zones on the straights where overtaking "
+                                                   "is possible. You see them on the map first and decide.")),
+                ("kulisse", N_("Dress the track"), N_("Assistant: suggests grandstands, buildings, trees and signs along the whole lap.")),
+                ("3d", N_("Look at it in 3D"), N_("Shows the track in 3D; Camera → Onboard and Play drive a lap.")),
+                ("bauen", N_("Build for the game"), N_("Checks the track and packs it as an add-on for F1 25.")))
+
+    #: Schritte aus zwei Assistenten: Beschriftung, wenn der erste schon gelaufen ist
+    HALB = {"auslauf": N_("Now the kerbs"), "box": N_("Now the DRS zones")}
+    #: Beschriftung in schmalen Karten (neben der 3D-Ansicht), sonst nähme die Zeile vier Reihen ein
+    KURZ = {"auslauf": N_("Run-off"), "box": N_("Pit/DRS"), "kulisse": N_("Dress"), "3d": N_("3D"), "bauen": N_("Build")}
+    HALB_KURZ = {"auslauf": N_("Kerbs"), "box": N_("DRS")}
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("nextsteps")
+        self.setStyleSheet("QFrame#nextsteps { background: #16202A; border-top: 1px solid #52677A; }")
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(12, 6, 6, 6)
+        self.grid.setSpacing(6)
+        self.title = QLabel()
+        self.title.setTextFormat(Qt.RichText)
+        self.title.setWordWrap(True)
+        self.title.linkActivated.connect(self.chosen.emit)
+        self.buttons = {}
+        self._texte = {key: (tr(text), tr(self.KURZ[key])) for key, text, _tip in self.SCHRITTE}       # (ausführlich, kurz)
+        for key, text, tip in self.SCHRITTE:
+            button = QPushButton(tr(text))
+            button.setToolTip(tr(tip))
+            button.clicked.connect(lambda _c=False, key=key: self.chosen.emit(key))
+            self.buttons[key] = button
+        self.close_button = QToolButton()
+        self.close_button.setText("✕")
+        self.close_button.setToolTip(tr("Hide the next steps · back under View → Automation"))
+        self.close_button.clicked.connect(self.closed.emit)
+        self._form = None
+        self._anordnen()
+        self.hide()
+
+    def update_state(self, laenge, done):
+        """``laenge`` in Metern (None: unbekannt), ``done``: {Schritt: erledigt}; „halb“ bei Schritten aus zwei Assistenten (``HALB``): der
+        erste ist gelaufen, der zweite fehlt."""
+        text = f"<b>{tr('Next steps')}</b>"
+        if laenge:
+            text += " · " + tr("your lap is {laenge} long", laenge=zahl(laenge, 0, "m"))
+            if not F1_LAENGE_M[0] <= laenge <= F1_LAENGE_M[1]:
+                text += " (%s, <a href=\"skalieren\" style=\"color:#8FB8E0\">%s</a>)" % (
+                    tr("Formula 1: 3.3 to 7.0 km"), tr("change the length"))
+        self.title.setText(text)
+        for key, name, tip in self.SCHRITTE:
+            stand = done.get(key)
+            haken = "✓ " if stand is True else ""
+            self._texte[key] = ((tr(self.HALB[key]), tr(self.HALB_KURZ[key])) if stand == "halb" else
+                                (haken + tr(name), haken + tr(self.KURZ[key])))
+            self.buttons[key].setStyleSheet("color: #5BD08A;" if stand is True else "")
+            self.buttons[key].setToolTip(f"{tr(name)}\n{tr(tip)}")
+        self._form = None                                       # neue Texte, neue Breiten
+        self._anordnen()
+
+    def _breite(self, spalten, kurz=False):
+        """Breite der Knöpfe in ``spalten`` Spalten (jede so breit wie ihr breitester Knopf), mit ausführlichen oder kurzen Texten."""
+        breiten = [self._knopfbreite(knopf, self._texte[key][kurz]) for key, knopf in self.buttons.items()]
+        return sum(max(breiten[n::spalten]) + 6 for n in range(spalten)) + 24
+
+    @staticmethod
+    def _knopfbreite(knopf, text):
+        """Breite, die ``knopf`` mit ``text`` hätte, ohne ihn zu ändern (Stil und Schrift geben Mindestbreiten vor)."""
+        option = QStyleOptionButton()
+        knopf.initStyleOption(option)
+        option.text = text
+        inhalt = knopf.fontMetrics().size(Qt.TextShowMnemonic, text)
+        return knopf.style().sizeFromContents(QStyle.ContentsType.CT_PushButton, option, inhalt, knopf).width()
+
+    def _anordnen(self):
+        """Alles in einer Zeile, wenn es passt, sonst der Text darüber und die Knöpfe in möglichst wenigen Reihen. Passen nicht einmal drei
+        nebeneinander, bekommen sie ihre kurzen Namen."""
+        knoepfe = [self.buttons[k] for k, *_ in self.SCHRITTE]
+        alle, breite = len(knoepfe), self.width()
+        spalten, kurz = next(((n, k) for n, k in ((alle, False), (3, False), (alle, True), (3, True)) if self._breite(n, k) <= breite),
+                             (2, True))
+        einzeilig = self._breite(alle) + 290 <= breite
+        form = (einzeilig, spalten, kurz)
+        if form == self._form:
+            return
+        self._form = form
+        for key, knopf in self.buttons.items():
+            knopf.setText(self._texte[key][kurz])
+        for n in range(self.grid.columnCount()):
+            self.grid.setColumnStretch(n, 0)
+        if einzeilig:
+            self.grid.addWidget(self.title, 0, 0)
+            for n, knopf in enumerate(knoepfe):
+                self.grid.addWidget(knopf, 0, 1 + n)
+            self.grid.addWidget(self.close_button, 0, 1 + alle)
+            self.grid.setColumnStretch(0, 1)
+        else:
+            self.grid.addWidget(self.title, 0, 0, 1, spalten)
+            self.grid.addWidget(self.close_button, 0, spalten, Qt.AlignTop)
+            for n, knopf in enumerate(knoepfe):
+                self.grid.addWidget(knopf, 1 + n // spalten, n % spalten)
+                self.grid.setColumnStretch(n % spalten, 1)
+
+    def minimumSizeHint(self):
+        """Breite der schmalsten Anordnung: Sonst hielte die gerade gewählte die Karte auf ihrer Breite fest."""
+        return QSize(self._breite(2, True) + self.close_button.sizeHint().width(), super().minimumSizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._anordnen()
+
+
 # ------------------------------------------------------------------ Hilfe
 #: Platzhalter der Tastentabelle in ``hilfe_<sprache>.html`` (Abschnitt ``keys``), gefüllt aus den echten Menükürzeln
 TASTEN_MARKE = "<!--TASTEN-->"
@@ -424,7 +590,7 @@ def menu_shortcuts(fenster):
 def shortcuts_html(eintraege):
     if not eintraege:
         return ""
-    ersatz = {"de": (("Ctrl+", "Strg+"), ("Shift+", "Umschalt+"), ("Return", "Eingabe"))}.get(sprache(), ())
+    ersatz = {"de": (("Ctrl+", "Strg+"), ("Shift+", "Umschalt+"))}.get(sprache(), ()) + (("Return", "Enter"),)
     zeilen = []
     for taste, pfad in eintraege:
         for a, b in ersatz:
@@ -447,6 +613,7 @@ class HelpDialog(QDialog):
         if window is not None:
             text = text.replace(TASTEN_MARKE, shortcuts_html(menu_shortcuts(window)))
         self.sections = help_sections(text)
+        self._html, self._leer = text, False
         layout = QVBoxLayout(self)
         oben = QHBoxLayout()
         self.search = QLineEdit()
@@ -485,6 +652,8 @@ class HelpDialog(QDialog):
         split.addWidget(self.toc)
         self.browser = QTextBrowser()
         self.browser.setHtml(text)
+        self.browser.setOpenLinks(False)                   # Sprungziele im Text und „Show the whole help“
+        self.browser.anchorClicked.connect(self._link)
         split.addWidget(self.browser)
         split.setStretchFactor(1, 1)
         split.setSizes([300, 680])
@@ -522,10 +691,35 @@ class HelpDialog(QDialog):
                 item = self.toc_items[s["id"]]
                 item.setHidden(bool(woerter) and all(item.child(i).isHidden() for i in range(item.childCount()))
                                and woerter[0] not in s["titel"].lower())
-        self.hits.setText(trn(sichtbar, "{n} section", "{n} sections") if woerter else "")
-        if woerter:
+        leer = bool(woerter) and all(item.isHidden() for item in self.toc_items.values())
+        self.hits.setText(tr("nothing found") if leer else trn(sichtbar, "{n} section", "{n} sections") if woerter else "")
+        self.hits.setStyleSheet("color: #D6A94A;" if leer else "")
+        self._nichts_gefunden(text.strip() if leer else None)
+        if woerter and not leer:
             self.browser.moveCursor(QTextCursor.MoveOperation.Start)
             self.next_hit()
+
+    def _nichts_gefunden(self, suche):
+        """Ohne Treffer sagt es auch der Textbereich; bisher blieb dort der Anfang der Hilfe stehen (zweiter Erstnutzer-Test, Befund 39)."""
+        if suche is not None:
+            self.browser.setHtml("<h2>%s</h2><p>%s</p><p><a href=\"#alles\" style=\"color:#8FB8E0\">%s</a></p>" % (
+                html_lib.escape(tr("Nothing found for “{suche}”", suche=suche)),
+                html_lib.escape(tr("Try a shorter or different word. All words have to occur in the same section.")),
+                html_lib.escape(tr("Show the whole help"))))
+        elif self._leer:
+            self.browser.setHtml(self._html)
+        self._leer = suche is not None
+
+    def _link(self, url):
+        """Verweis im Text: zurück zur ganzen Hilfe, ein Abschnitt oder eine Internetseite."""
+        ziel = url.fragment()
+        if ziel == "alles":
+            self.search.clear()
+        elif ziel and not url.scheme():
+            if not self.jump(ziel):
+                self.browser.scrollToAnchor(ziel)
+        elif url.scheme() in ("http", "https"):
+            QDesktopServices.openUrl(url)
 
     def next_hit(self):
         """Nächste Fundstelle des ersten Suchworts markieren (am Ende wieder von vorn)."""

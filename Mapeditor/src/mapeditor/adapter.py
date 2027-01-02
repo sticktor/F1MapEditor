@@ -406,6 +406,22 @@ def issue_from_message(message):
     return issue
 
 
+#: Fortschrittszeile eines Arbeiters auf stderr („@@fortschritt 0.42“); ``ProcessJob`` macht daraus das Signal ``progress``
+FORTSCHRITT = "@@fortschritt "
+
+
+def _fortschritt_melder(von=0.0, bis=1.0):
+    """``melden(anteil)`` für den Werkzeugkasten: 0 bis 1 wird auf ``von`` … ``bis`` des ganzen Laufs abgebildet, je Prozent eine Zeile."""
+    zuletzt = [-1]
+
+    def melden(anteil):
+        prozent = int(100 * (von + (bis - von) * min(max(float(anteil), 0.0), 1.0)))
+        if prozent > zuletzt[0]:
+            zuletzt[0] = prozent
+            print(f"{FORTSCHRITT}{prozent / 100:.2f}", file=sys.stderr, flush=True)
+    return melden
+
+
 class ProcessJob(QObject):
     """Abbrechbarer Einzelprozess mit unverfälschter Textausgabe, ohne Prozentfiktion.
 
@@ -413,10 +429,12 @@ class ProcessJob(QObject):
     Abbruch beendet auch die Arbeitsprozesse von ``ego/parallel.py``, am Ende bleibt keiner übrig (22.12.2026,
     docs/fahrlinie_haenger.md). Fremde Programme (Swofty, das von ihm gestartete Spiel) bleiben außerhalb."""
     output = Signal(str)
+    progress = Signal(float)                    # 0 bis 1, nur von Aufgaben, die ihn melden (``FORTSCHRITT``)
     done = Signal(int, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._stderr_rest = ""
         self.process = QProcess(self)
         self.process.setProcessChannelMode(QProcess.MergedChannels)
         env = QProcessEnvironment.systemEnvironment()
@@ -461,10 +479,22 @@ class ProcessJob(QObject):
             self.group = ProcessGroup()
             self.group.attach(self.process.processId())
         except OSError as error:
-            self.output.emit(f"Windows-Prozessgruppe nicht verfügbar: {error}\n")
+            self.output.emit(f"Windows process group not available: {error}\n")
 
     def _stderr(self, final=False):
-        text = self.stderr_decoder.decode(bytes(self.process.readAllStandardError()), final=final)
+        text = self._stderr_rest + self.stderr_decoder.decode(bytes(self.process.readAllStandardError()), final=final)
+        self._stderr_rest = ""
+        if "@@" in text:                        # Fortschrittszeilen herausnehmen; eine angefangene wartet auf ihren Rest
+            zeilen = text.splitlines(keepends=True)
+            if not final and zeilen[-1].startswith("@@") and not zeilen[-1].endswith("\n"):
+                self._stderr_rest = zeilen.pop()
+            for z in zeilen:
+                if z.startswith(FORTSCHRITT):
+                    try:
+                        self.progress.emit(float(z[len(FORTSCHRITT):]))
+                    except ValueError:
+                        pass
+            text = "".join(z for z in zeilen if not z.startswith(FORTSCHRITT))
         if text:
             self.diagnose = (self.diagnose + text)[-4000:]
             self.output.emit(text)
@@ -507,7 +537,7 @@ class ProcessJob(QObject):
             if self.group:
                 self.group.kill()
         except OSError as error:
-            self.output.emit(f"Windows-Prozessgruppe: {error}\n")
+            self.output.emit(f"Windows process group: {error}\n")
         self.process.kill()
 
 
@@ -579,7 +609,7 @@ class BuildJob(ProcessJob):
                     atomic_write(self.work / "bau_status.json", encoded({"status": "abgebrochen",
                                  "text": tr("Cancel timeout: process tree killed"), "hart_beendet": True}))
                 except (ValueError, OSError) as error:
-                    self.output.emit(f"Abbruchstatus nicht gespeichert: {error}\n")
+                    self.output.emit(f"Cancelled state not saved: {error}\n")
         if not self.completed:
             self.completed = True
             self.done.emit(-2 if self.killed else code, self.buffer.decode("utf-8", errors="replace"))
@@ -602,14 +632,14 @@ class BuildJob(ProcessJob):
                 self.process.kill()
                 return
         except OSError as error:
-            self.output.emit(f"Windows-Prozessgruppe: {error}\n")
+            self.output.emit(f"Windows process group: {error}\n")
         if os.name == "nt":
             # Tiefe Paketprüfung ist ein Kindprozess; beim harten Abbruch mit beenden.
             try:
                 subprocess.run(["taskkill", "/PID", str(self.process.processId()), "/T", "/F"],
                                capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=15)
             except (OSError, subprocess.TimeoutExpired) as error:
-                self.output.emit(f"Prozessbaum-Abbruch: {error}\n")
+                self.output.emit(f"Stopping the processes failed: {error}\n")
         self.process.kill()
 
 
@@ -774,7 +804,7 @@ def calculate_preview(request):
             "gradient": (st.steigung[indices] * 100).tolist(), "curvature": st.kappa[indices].tolist(),
             "left": offset(st.wl), "right": offset(-st.wr), "sides": sides,
             "objects": object_positions, "object_s": object_stations, "defaults": definition.STANDARD,
-            "curves": curves, "original": kept, "issues": issues, "report": report, "min_radius": check["min_radius_m"],
+            "curves": curves, "original": kept, "issues": issues, "report": report, "min_radius": kleinster_radius(st.kappa, ml.ds),
             "direction": ml.laufrichtung(), "source_count": len(defn.punkte),
             "edge_reach": float((defn.param.get("seitenraum") or {}).get("rand_breite_m", 12.0)),
             "line_width": defn.param["fahrbahn"]["randlinie_breite"], "barrier": defn.param["barriere"],
@@ -1360,10 +1390,13 @@ def calculate_env_catalog(request):
     modul = _umgebung_modul(request.get("toolkit"))
     if modul is None:
         raise ValueError(tr("The toolkit does not contain environment models yet (strecke/umgebung.py is missing)."))
-    katalog = modul.katalog(spielordner=request.get("spielordner"), neu=bool(request.get("neu")))
+    melden = request.get("fortschritt")                # Anteile: einlesen und Vorderseiten dauern etwa gleich lang
+    katalog = modul.katalog(spielordner=request.get("spielordner"), neu=bool(request.get("neu")),
+                            **({"fortschritt": _fortschritt_melder(0.0, 0.5)} if melden else {}))
     if hasattr(modul, "vorderseite"):   # 15.11.2026: Vorderseite je Modell (Originalstrecken oder Annahme)
         if hasattr(modul, "vorderseiten_sicherstellen"):   # einmalig aus dem Spielordner des Nutzers (≈ 20 s)
-            modul.vorderseiten_sicherstellen(katalog_daten=katalog, neu=bool(request.get("neu")))
+            modul.vorderseiten_sicherstellen(katalog_daten=katalog, neu=bool(request.get("neu")),
+                                             **({"fortschritt": _fortschritt_melder(0.5, 1.0)} if melden else {}))
         for eintrag in katalog.get("modelle", []):
             eintrag["vorne_grad"], eintrag["vorne_quelle"] = modul.vorderseite(eintrag["modell"], eintrag)
     eigene = _eigene_modelle_katalog(request)
@@ -1473,6 +1506,16 @@ def calculate_model_change(request):
 MODELL_3D_FASSUNG = 3
 #: Teilnetze ohne sichtbare Fläche in der Ansicht (Schattenkarten, Billboard der Fernstufe)
 MODELL_3D_OHNE = ("shadow", "billboard")
+
+
+def kleinster_radius(kappa, ds, fenster_m=7.0):
+    """Kleinster Radius der Mittellinie, Krümmung als gleitender Median über ``fenster_m``: An den Enden eines Bogens mit festem Radius schwingt
+    die Krümmung auf ein, zwei Metern über, die Anzeige nannte 16,8 m bei eingestellten 20 m (Erstnutzer-Test, Befund 45)."""
+    import numpy as np
+    k = np.asarray(kappa, float)
+    halb = int(round(fenster_m / max(float(ds), 1e-6) / 2.0))
+    ruhig = np.median(np.stack([np.roll(k, v) for v in range(-halb, halb + 1)]), axis=0)
+    return float(1.0 / max(np.abs(ruhig).max(), 1e-12))
 
 
 def _modell_stufe(lm_stufen, pflanze: bool) -> int:

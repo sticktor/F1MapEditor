@@ -281,7 +281,7 @@ def runde_ein_klick(kb, klick, abbrechen=None):
     pts = np.column_stack([xs + max(0, x - r) - x, ys + max(0, y - r) - y]).astype(float)
     pts = pts[np.hypot(pts[:, 0], pts[:, 1]) <= r]
     if len(pts) < 5:
-        raise ValueError("keine Fahrbahn")
+        raise ValueError("no road")
     _, eigv = np.linalg.eigh(np.cov(pts.T))
     t = eigv[:, -1] / np.linalg.norm(eigv[:, -1])
     n = np.array([-t[1], t[0]])
@@ -305,7 +305,7 @@ def runde_ein_klick(kb, klick, abbrechen=None):
     wege = wegsuche(kb.kosten, p, None, suche, abbrechen)
     kandidat = maske & (abstand >= max(1.0, 0.6 * halb)) & (abstand <= 1.6 * halb + 1) & np.isfinite(wege)
     if not kandidat.any():
-        raise ValueError("keine Fahrbahn")
+        raise ValueError("no road")
     gy, gx = np.unravel_index(int(np.argmax(np.where(kandidat, wege, -1.0))), wege.shape)
     hin, _ = wegsuche(kb.kosten, vorn, (int(gx), int(gy)), sperre, abbrechen)
     zurueck, _ = wegsuche(kb.kosten, (int(gx), int(gy)), hinten, sperre, abbrechen)

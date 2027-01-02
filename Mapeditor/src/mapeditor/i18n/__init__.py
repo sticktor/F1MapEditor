@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import re
+import string
 from pathlib import Path
 
 HIER = Path(__file__).resolve().parent
@@ -32,6 +33,8 @@ MEHRZAHL_TRENNER = "|"
 
 _sprache = STANDARD
 _cache = {}
+#: Übersetzer für Qts eigene Texte: [(Übersetzer, Sprache)] (``_qt_texte``)
+_qt_uebersetzer = []
 
 
 def N_(text):
@@ -94,9 +97,27 @@ def setze_sprache(code):
     try:
         from PySide6.QtCore import QLocale
         QLocale.setDefault(qlocale())
+        _qt_texte(code)
     except ImportError:        # pragma: no cover - nur ohne Qt
         pass
     return _sprache
+
+
+def _qt_texte(code):
+    """Qts eigene Texte in der Sprache der Oberfläche: Standardknöpfe („Speichern/Verwerfen/Abbrechen“), Kürzel in Menüs
+    („Strg+N“), Kontextmenüs der Textfelder. Ohne Übersetzer blieben sie auf Deutsch und Koreanisch englisch
+    (Erstnutzer-Test, Befund 17). Ohne laufende Anwendung (Arbeitsprozess) gibt es nichts zu übersetzen."""
+    from PySide6.QtCore import QCoreApplication, QLibraryInfo, QTranslator
+    app = QCoreApplication.instance()
+    if app is None or (_qt_uebersetzer and _qt_uebersetzer[0][1] == code):
+        return
+    while _qt_uebersetzer:
+        app.removeTranslator(_qt_uebersetzer.pop()[0])
+    if code != STANDARD:                                   # Englisch ist Qts Quellsprache
+        uebersetzer = QTranslator(app)
+        if uebersetzer.load(f"qtbase_{code}", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(uebersetzer)
+            _qt_uebersetzer.append((uebersetzer, code))
 
 
 def qlocale():
@@ -120,13 +141,33 @@ def _nachschlagen(text):
     return _woerterbuch(_sprache).get(text) or text
 
 
+class _Fueller(string.Formatter):
+    """``str.format`` mit Dezimalkomma auf Deutsch: ``{km:.2f}`` gibt „5,00“ statt „5.00“ (Erstnutzer-Test, Befund 25)."""
+
+    def format_field(self, value, format_spec):
+        text = super().format_field(value, format_spec)
+        if _sprache == "de" and isinstance(value, float) and format_spec.endswith(("f", "%")):
+            return text.translate(_TAUSCH)
+        return text
+
+
+_TAUSCH = str.maketrans(".,", ",.")
+_fueller = _Fueller()
+
+
+def datum(wert, zeit=True):
+    """Datum (``datetime``/``date``) in der Schreibweise der Sprache: deutsch 30.12.2026, sonst 2026-12-30; mit Uhrzeit."""
+    text = wert.strftime("%d.%m.%Y" if _sprache == "de" else "%Y-%m-%d")
+    return text + wert.strftime(" %H:%M") if zeit else text
+
+
 def tr(text, **werte):
-    """Oberflächentext in der aktiven Sprache; ``werte`` füllen benannte Platzhalter ``{name}``, ``error`` kommt meist
-    aus dem Werkzeugkasten und läuft durch ``meldung``."""
+    """Oberflächentext in der aktiven Sprache; ``werte`` füllen benannte Platzhalter ``{name}`` (Kommazahlen im Format der
+    Sprache), ``error`` kommt meist aus dem Werkzeugkasten und läuft durch ``meldung``."""
     uebersetzt = _nachschlagen(text)
     if "error" in werte:
         werte["error"] = meldung(werte["error"])
-    return uebersetzt.format(**werte) if werte else uebersetzt
+    return _fueller.vformat(uebersetzt, (), werte) if werte else uebersetzt
 
 
 def trn(n, einzahl, mehrzahl, **werte):
@@ -141,7 +182,7 @@ def trn(n, einzahl, mehrzahl, **werte):
         if eintrag and MEHRZAHL_TRENNER in eintrag:
             e1, e2 = eintrag.split(MEHRZAHL_TRENNER, 1)
             text = e1 if eins else e2
-    return text.format(**werte)
+    return _fueller.vformat(text, (), werte)
 
 
 REGELN = HIER / "regeln.csv"
@@ -169,6 +210,17 @@ MELDUNGEN = HIER / "meldungen.csv"
 MELDUNG_TIEFE = 3
 
 
+def _vorlagenmuster(teile):
+    """Regex einer Vorlage aus ihren festen Teilen. Ein Zusatz, der direkt am Wort hängt („… models{}{}“, „computer{}. …“),
+    und der letzte Platzhalter dürfen leer sein; sonst bliebe die Meldung ohne Zusatz unübersetzt."""
+    regex, zusatz = re.escape(teile[0]), False
+    for n, teil in enumerate(teile[1:], 1):
+        davor = teile[n - 1]
+        zusatz = davor[-1].isalpha() or davor[-1] == ")" if davor else zusatz
+        regex += ("(.*?)" if zusatz or n == len(teile) - 1 and not teil else "(.+?)") + re.escape(teil)
+    return regex
+
+
 def _meldungsmuster():
     """(exakte Texte, [(Regex, Vorlage)]): längster fester Text zuerst, damit allgemeine Vorlagen zuletzt greifen."""
     schluessel = "meldungen:" + _sprache
@@ -189,7 +241,7 @@ def _meldungsmuster():
                 exakt[quelle] = ziel
                 continue
             teile = quelle.split("{}")
-            muster.append((sum(map(len, teile)), re.compile("(.+?)".join(map(re.escape, teile)), re.DOTALL), ziel))
+            muster.append((sum(map(len, teile)), re.compile(_vorlagenmuster(teile), re.DOTALL), ziel))
         _cache[schluessel] = (exakt, [(regex, ziel) for _laenge, regex, ziel in sorted(muster, key=lambda m: -m[0])])
     return _cache[schluessel]
 
@@ -218,6 +270,27 @@ def meldung(text):
     laufen Meldungen durch die Vorlagen: eingesetzte deutsche Datenwörter („rechts“, „randstein“) werden übersetzt."""
     text = str(text)
     return _uebersetzen(text) if text else text
+
+
+_PROTOKOLLZEILE = re.compile(r"(\s*(?:\[\d\d:\d\d:\d\d\]\s+)?)(.*?)(\s*)", re.DOTALL)
+#: Zeile der Paketprüfung (``paket_tool.py pruefen``): Ergebnis, Name (40 Zeichen breit), Text
+_PRUEFZEILE = re.compile(r"(OK|ERROR)\s+(\S.*?)(?:\s{2,}(\S.*))?")
+
+
+def protokoll(text):
+    """Protokollzeilen des Werkzeugkastens (englisch, mit oder ohne Uhrzeit davor) in der aktiven Sprache; Unbekanntes
+    bleibt, wie es ist (Erstnutzer-Test, Befund 17: Das Bauprotokoll war in jeder Sprache deutsch)."""
+    aus = []
+    for zeile in str(text).split("\n"):
+        kopf, kern, ende = _PROTOKOLLZEILE.fullmatch(zeile).groups()
+        pruefung = _PRUEFZEILE.fullmatch(kern)
+        if pruefung:
+            ergebnis, name, details = pruefung.groups()
+            kern = f"{tr('ERROR') if ergebnis == 'ERROR' else ergebnis:<6} {meldung(name):<40} {meldung(details or '')}".rstrip()
+        elif kern:
+            kern = meldung(kern)
+        aus.append(kopf + kern + ende)
+    return "\n".join(aus)
 
 
 def html(name):

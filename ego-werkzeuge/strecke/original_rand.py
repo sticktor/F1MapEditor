@@ -260,6 +260,7 @@ def bestimmen(vergleich, pv, pt, pc, versatz, log=print) -> Tuple[dict, Dict[Tup
         d.setdefault("seitenraum", {})
         d["seitenraum"] = dict(d["seitenraum"], abschnitte=list(d["seitenraum"].get("abschnitte") or []) + stoesse)
     if raender:
-        log("Rand der geänderten Abschnitte: auf %.0f m bleiben Auslauf und Barrieren des Originals, %d Stöße an seine Barrieren" % (
+        log("Edge of the changed sections: run-off and barriers of the original stay over %.0f m, %d joints with its "
+            "barriers" % (
             offen_m, len(stoesse)))
     return d, raender

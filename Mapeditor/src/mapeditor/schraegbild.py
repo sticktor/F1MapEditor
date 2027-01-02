@@ -64,6 +64,26 @@ def _loecher_fuellen(bild, mindestens=5):
     return out
 
 
+#: Mittlere Helligkeit (0…255), auf die dunkle Modelle angehoben werden, und die höchste Verstärkung
+MINDESTHELLIGKEIT = 80.0
+MAX_VERSTAERKUNG = 4.5
+
+
+def _aufhellen(bild):
+    """Dunkle Modelle für die Vorschau heller zeichnen: Baumtexturen des Spiels sind sehr dunkel (Mittel 16…40), auf dem dunklen
+    Grund des Editors war fast nichts zu sehen (Erstnutzer-Test, Befund 38). Helle Modelle bleiben, wie sie sind."""
+    da = bild[..., 3] > 0
+    if not da.any():
+        return bild
+    mittel = float((bild[da][:, :3] @ np.array([0.299, 0.587, 0.114])).mean())
+    if mittel >= MINDESTHELLIGKEIT:
+        return bild
+    faktor = min(MAX_VERSTAERKUNG, MINDESTHELLIGKEIT / max(mittel, 1.0))
+    out = bild.copy()
+    out[..., :3] = np.clip(bild[..., :3] * faktor, 0, 255).astype(np.uint8)
+    return out
+
+
 def rendern(teile, pfad, groesse=160, rand=6, masken=True):
     """Schreibt ein RGBA-PNG ``groesse``×``groesse`` mit transparentem Hintergrund; Rückgabe Pfad oder None (leer).
 
@@ -145,7 +165,7 @@ def rendern(teile, pfad, groesse=160, rand=6, masken=True):
     bild = np.zeros((gross * gross, 4), np.uint8)
     bild[pix[erst], :3] = np.clip(farbe[erst], 0, 255).astype(np.uint8)
     bild[pix[erst], 3] = 255
-    bild = _loecher_fuellen(bild.reshape(gross, gross, 4))
+    bild = _aufhellen(_loecher_fuellen(bild.reshape(gross, gross, 4)))
     im = Image.fromarray(bild, "RGBA").resize((groesse, groesse), Image.LANCZOS)
     im.save(pfad)
     return pfad

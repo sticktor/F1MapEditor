@@ -58,7 +58,7 @@ def test_eigene_werte_in_der_feinabstimmung_werden_genannt(beispiel):
     w = beispiel
     w.document.edit("Mauer", lambda raw, meta: raw.setdefault("boxengasse", {}).update(mauer_hoehe=1.5))
     kategorie(w, "boxengasse")
-    assert w.fine_toggle.text().endswith("· 1 mit eigenem Wert")
+    assert w.fine_toggle.text().endswith("· 1 eigener Wert")
 
 
 def test_meldung_bo08_oeffnet_die_feinabstimmung(beispiel):

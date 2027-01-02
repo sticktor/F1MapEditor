@@ -199,6 +199,51 @@ class Szene:
             erg_d[a:a + 512] = np.sqrt(d2[np.arange(len(teil)), i])
         return erg_h, erg_d
 
+    def raender(self, stationen) -> tuple:
+        """(links, rechts) je Station (n,3): Fahrbahnränder aus dem Schnitt der Querlinie mit Asphalt, Startplätzen und Linien. Zählt nur das Stück, auf
+        dem die Ideallinie liegt, ein benachbarter Streckenteil also nicht. Ohne Treffer 5,5 m neben der Linie."""
+        namen = [i for i, n in enumerate(self.namen) if n in ("asphalt", "startbox", "linie")]
+        drei = self.vertices[self.dreiecke[np.isin(self.oberflaeche, namen)]].astype(float)
+        mitte = drei.mean(axis=1)[:, [0, 2]] if len(drei) else np.zeros((0, 2))
+        links, rechts = [], []
+        for s in stationen:
+            p = np.array(self.punkt(s), float)
+            d = self.richtung_bei(p)
+            quer = np.array([-d[2], 0.0, d[0]])
+            quer /= max(float(np.linalg.norm(quer)), 1e-9)
+            lo, hi, y_lo, y_hi = -5.5, 5.5, p[1], p[1]
+            nah = drei[np.abs(mitte - p[[0, 2]]).max(axis=1) < 40.0] if len(drei) else drei
+            rel = nah - p
+            laengs, seitlich = rel @ np.array([quer[2], 0.0, -quer[0]]), rel @ quer
+            stuecke = []
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                kreuzt = (laengs[:, a] > 0) != (laengs[:, b] > 0)
+                t = np.where(kreuzt, laengs[:, a] / np.where(kreuzt, laengs[:, a] - laengs[:, b], 1.0), np.nan)
+                stuecke.append((seitlich[:, a] + t * (seitlich[:, b] - seitlich[:, a]), nah[:, a, 1] + t * (nah[:, b, 1] - nah[:, a, 1])))
+            if len(nah):
+                q = np.stack([x[0] for x in stuecke], 1)
+                y = np.stack([x[1] for x in stuecke], 1)
+                ok = np.isfinite(q).sum(axis=1) == 2
+                q, y = q[ok], y[ok]
+                if len(q):
+                    von, bis = np.nanmin(q, axis=1), np.nanmax(q, axis=1)
+                    start = (von <= 0.3) & (bis >= -0.3)
+                    if start.any():
+                        lo, hi = float(von[start].min()), float(bis[start].max())
+                        for _ in range(len(q)):                   # angrenzende Stücke dazunehmen, bis nichts mehr anschließt
+                            dran = (von <= hi + 0.3) & (bis >= lo - 0.3)
+                            neu = float(von[dran].min()), float(bis[dran].max())
+                            if neu == (lo, hi):
+                                break
+                            lo, hi = neu
+                        y_lo = float(y.flat[int(np.nanargmin(np.abs(q - lo)))])
+                        y_hi = float(y.flat[int(np.nanargmin(np.abs(q - hi)))])
+            a, b = p + quer * lo, p + quer * hi
+            a[1], b[1] = y_lo, y_hi
+            links.append(a)
+            rechts.append(b)
+        return np.array(links).reshape(-1, 3), np.array(rechts).reshape(-1, 3)
+
     # ------------------------------------------------------------------ Kamera
     def station_index(self, s: float) -> int:
         if not len(self.s):
@@ -866,7 +911,7 @@ def einblendungen(szene: Szene) -> dict:
         erg["ideallinie"] = band(np.vstack([szene.linie, szene.linie[:1]]), 0.6,
                                  tempo_farben(np.r_[szene.tempo, szene.tempo[:1]]), hoeher=0.06)
     lg = szene.logik
-    zonen = []
+    zonen, raender = [], []
     for z in lg.get("drs") or []:
         a = z.get("aktivierung_s_m", z.get("aktivierung_m"))
         e = z.get("ende_s_m", z.get("ende_m"))
@@ -876,7 +921,13 @@ def einblendungen(szene: Szene) -> dict:
         laenge = (e - a) % max(szene.laenge, 1e-6)
         s = a + np.arange(0, laenge + 1e-6, 4.0)
         zonen.append(band([szene.punkt(x) for x in s], 11.0, (0.2, 0.9, 0.3, 0.35), hoeher=0.05))
+        # aus dem Auto gesehen nur zwei schmale Linien an den Rändern: Die ganze Fahrbahn grün wirkte wie ein Fehler (Befund 31)
+        links, rechts = szene.raender(a + np.arange(0, laenge + 1e-6, 8.0))
+        nach_innen = (rechts - links) / np.maximum(np.linalg.norm(rechts - links, axis=1), 1e-6)[:, None] * 0.35
+        raender += [band(links + nach_innen, 0.3, (0.2, 0.95, 0.35, 0.95), hoeher=0.06),
+                    band(rechts - nach_innen, 0.3, (0.2, 0.95, 0.35, 0.95), hoeher=0.06)]
     erg["drs"] = zusammenfuegen(zonen)
+    erg["drs_rand"] = zusammenfuegen(raender)
     qp, qn, qi = _einheitsquader()
     tafeln, plaetze, sektoren, schilder = [], [], [], {}
     grau = (0.55, 0.56, 0.58, 1.0)
@@ -1062,6 +1113,7 @@ class Kamerafuehrung:
     Fliegen bewegt die Kamera mit WASD/QE; das Flugtempo wächst mit der Höhe über dem Boden.
     """
     NICK_GRENZE = 89.0
+    SICHTFELD = 62.0                     # senkrechter Bildwinkel in Grad, wie ``PerspectiveCamera`` in ``szene_qml``
     ABSTAND_MIN, ABSTAND_MAX = 1.5, 30000.0
 
     def __init__(self):
@@ -1120,14 +1172,38 @@ class Kamerafuehrung:
         self.drehpunkt = self.pos + self.vorn * abstand
         self._flug = None
 
-    def alles_zeigen(self, lo, hi, nick=-50.0):
-        """Ganze Strecke ins Bild: Drehpunkt in der Mitte, Abstand nach der Ausdehnung, Gieren bleibt."""
-        lo, hi = np.asarray(lo, float), np.asarray(hi, float)
-        mitte = (lo + hi) / 2
-        weite = float(max(hi[0] - lo[0], hi[2] - lo[2], 50.0))
+    def alles_zeigen(self, punkte, verhaeltnis=16 / 9, nick=-50.0, rand=0.07):
+        """Alle ``punkte`` (n × 3) ins Bild, so nah wie möglich; Gieren bleibt. ``verhaeltnis``: Breite zu Höhe der Ansicht, ``rand``: freier
+        Streifen je Seite. Bis 1.1.2027 galt ein fester Abstand ohne Bildwinkel und Perspektive, vorn fehlte ein Stück der Strecke
+        (zweiter Erstnutzer-Test, Befund 16).
+
+        In Kameraachsen liegt ein Punkt im Bild, wenn |x| ≤ a·z und |y| ≤ b·z (a, b: Tangens des halben Bildwinkels). Je Achse geben die
+        äußersten Punkte den nötigen Abstand; der größere gilt. In der anderen Achse bleibt Spielraum, dort kommt die Strecke in die Bildmitte."""
+        punkte = np.asarray(punkte, float).reshape(-1, 3)
+        mitte = (punkte.min(0) + punkte.max(0)) / 2
+        ecken = np.array([[x, 0.0, z] for x in (-25.0, 25.0) for z in (-25.0, 25.0)]) + mitte      # nie näher als 50 m Breite
+        punkte = np.vstack([punkte, ecken])
         self.nick = nick
-        self.drehpunkt = mitte
-        self.pos = mitte - self.vorn * weite * 0.85
+        vorn, rechts = self.vorn, self.rechts
+        x, y, z = punkte @ rechts, punkte @ np.cross(rechts, vorn), punkte @ vorn
+        b = math.tan(math.radians(self.SICHTFELD) / 2) * (1.0 - 2.0 * rand)
+        a = b * max(float(verhaeltnis), 0.1)
+        links_, rechts_ = float((-x - a * z).max()), float((x - a * z).max())
+        unten_, oben_ = float((-y - b * z).max()), float((y - b * z).max())
+        cz = min(-(links_ + rechts_) / (2 * a), -(unten_ + oben_) / (2 * b))
+
+        def mittig(werte, lo, hi):
+            """Lage der Kamera zwischen ``lo`` und ``hi``, bei der links und rechts (oben und unten) gleich viel Rand bleibt."""
+            for _ in range(24):
+                c = (lo + hi) / 2
+                bild = (werte - c) / (z - cz)
+                lo, hi = (c, hi) if bild.max() + bild.min() > 0 else (lo, c)
+            return (lo + hi) / 2
+        cx = mittig(x, rechts_ + a * cz, -links_ - a * cz)
+        cy = mittig(y, oben_ + b * cz, -unten_ - b * cz)
+        self.pos = rechts * cx + np.cross(rechts, vorn) * cy + vorn * cz
+        weite = (mitte[1] - self.pos[1]) / vorn[1] if abs(vorn[1]) > 1e-6 else float(np.dot(mitte - self.pos, vorn))
+        self.drehpunkt = self.pos + vorn * max(float(weite), self.ABSTAND_MIN)        # Bildmitte auf Streckenhöhe
         self._flug = None
 
     # Mausbewegungen

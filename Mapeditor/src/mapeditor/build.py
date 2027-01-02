@@ -4,6 +4,7 @@ import copy
 import html
 from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -13,34 +14,36 @@ import uuid
 import zipfile
 
 from PySide6.QtCore import QElapsedTimer, QEvent, Qt, QTimer, QUrl
-from PySide6.QtGui import QBrush, QColor, QDesktopServices, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QScrollArea, QSizePolicy, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QTableWidget,
-    QSplitter, QTableWidgetItem, QVBoxLayout, QWidget,
-)
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QImage, QPainter, QPixmap, QTextCursor
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QFrame, QGridLayout, QScrollArea,
+                               QSizePolicy, QFileDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
+                               QPushButton, QTableWidget, QSplitter, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from .eingaben import QComboBox, QSpinBox
 from .adapter import (BUILD_PVS, TRACK_CODES, BuildJob, ProcessJob, build_command, swofty_auswerten,
                       swofty_ids_aus_liste, swofty_installieren, swofty_liste_befehl, swofty_programm, swofty_traeger_ids, swofty_traeger_plan, swofty_starten, check_key, default_carrier,
                       game_status_command, generator_raw, injector_command, parse_game_status, tool_command, toolkit_path,
                       worker_command)
-from .i18n import N_, meldung, tr, trn
+from .i18n import N_, meldung, protokoll, tr, trn
 from .paths import writable_path
-from . import traeger
+from . import i18n, traeger
 from .traeger_ui import KEEP_LABEL, KEEP_TIP, BaseChoice
 from .aussehen_ui import flag_path, look_summary, look_values, template_key
-from .ux import PRIMARY_BUTTON_STYLE, help_key, zahl
+from .ux import PRIMARY_BUTTON_STYLE, SWOFTY_URL, ElidedLabel, help_key, zahl
 
 #: Werte im Spieltest-Protokoll (gespeichert deutsch, angezeigt übersetzt)
 PLAYTEST_STATES = [N_("offen"), N_("ok"), N_("Absturz"), N_("Problem")]
-BUILD_STATES = [N_("läuft"), N_("abgebrochen"), N_("fehlgeschlagen"), N_("mit_traegerabweichung")]
+BUILD_STATES = [N_("läuft"), N_("abgebrochen"), N_("fehlgeschlagen")]
+#: Baustatus, dessen gespeicherter Wert kein lesbares Wort ist
+BUILD_STATE_LABELS = {"mit_traegerabweichung": N_("ok")}
 
 #: Bau erfolgreich (Paket geprüft)
 GOOD_BUILDS = {"ok", "mit_traegerabweichung"}
 
 #: Alte gespeicherte Skid-Schlüssel → Katalogschlüssel (fahrbahn.json).
 #: Zustände der Statuskarte: Kennung → (Text, Farbe, Symbol)
-BUILD_STATES_UI = {"ready": (N_("Ready"), "#5BD08A", "●"), "checking": (N_("Checking"), "#D6A94A", "◐"),
+BUILD_STATES_UI = {"ready": (N_("Ready"), "#5BD08A", "●"), "blocked": (N_("Not ready"), "#D6A94A", "○"), "checking": (N_("Checking"), "#D6A94A", "◐"),
                    "preparing": (N_("Preparing"), "#5AA9E6", "◐"),
                    "building": (N_("Building"), "#5AA9E6", "◐"), "working": (N_("Working"), "#5AA9E6", "◐"),
                    "done": (N_("Done"), "#5BD08A", "✔"), "error": (N_("Failed"), "#F07878", "✖"),
@@ -90,6 +93,19 @@ def nearest_existing(path):
             raise ValueError(tr("Drive or folder not reachable: {path}", path=path))
         path = path.parent
     return path
+
+
+#: Paketgröße in GB: Grundpaket aus dem Spiel, geteiltes und eigenes Portimão-Grundpaket, dazu je verschiedenem Modell der Umgebung (die
+#: Texturen von Objekten anderer Spielstrecken kommen mit). Gemessen an 30 Paketen: ohne Umgebung 0,45–0,6 GB, Eifelring mit 17 Modellen 0,75
+SIZE_GAME, SIZE_SHARED, SIZE_PORTIMAO, SIZE_TRACK_MODEL, SIZE_OTHER_MODEL = 0.55, 0.45, 2.9, 0.014, 0.005
+
+
+def package_estimate(project, game_base, shared):
+    """Geschätzte Paketgröße in GB (zweiter Erstnutzer-Test, Befund 36: „etwa 0,6 GB“, heraus kamen 0,75)."""
+    models = {str(o.get("modell", "")) for o in ((project.umgebung or {}).get("objekte") or [])}
+    track = sum("/tracks/" in m for m in models)
+    return ((SIZE_GAME if game_base else SIZE_SHARED if shared else SIZE_PORTIMAO)
+            + track * SIZE_TRACK_MODEL + (len(models) - track) * SIZE_OTHER_MODEL)
 
 
 def space_needs(work, packages):
@@ -182,32 +198,38 @@ def dir_size(path):
     return total
 
 
-class ElidedLabel(QLabel):
-    """Einzeiler, der in der Mitte kürzt, statt das Layout zu verbreitern (voller Text als Tooltip)."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.full = ""
-
-    def set_full(self, text):
-        self.full = text
-        self.setToolTip(text)
-        self.update()
-
-    def minimumSizeHint(self):
-        return super().minimumSizeHint().boundedTo(self.fontMetrics().boundingRect("x").size() * 4)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setPen(self.palette().placeholderText().color())
-        painter.drawText(self.rect(), Qt.AlignVCenter | Qt.AlignLeft,
-                         self.fontMetrics().elidedText(self.full, Qt.ElideMiddle, self.width()))
-
-
 # Sichtbar im Baudialog (Hinweisbalken, Tooltip) und als Warnung im Bauprotokoll; Wortlaut im Test geprüft.
 EGO_DEPRECATED = N_("Building for the EGO GameDatabases Editor / Track Installer is deprecated and will be removed in "
                     "a future version. Use the Swofty Launcher instead.")
+
+
+class LogView(QPlainTextEdit):
+    """Bauprotokoll in der Oberflächensprache: Ausgaben der Werkzeuge kommen englisch und in Stücken, übersetzt wird
+    zeilenweise (``i18n.protokoll``)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._rest = ""
+
+    def output(self, text):
+        """Stück einer Werkzeugausgabe; eine angefangene Zeile wartet auf ihr Ende."""
+        *zeilen, self._rest = (self._rest + text).split("\n")
+        if zeilen:
+            self.moveCursor(QTextCursor.End)
+            self.insertPlainText(protokoll("\n".join(zeilen)) + "\n")
+
+    def flush(self):
+        rest, self._rest = self._rest, ""
+        if rest.strip():
+            super().appendPlainText(protokoll(rest))
+
+    def appendPlainText(self, text):
+        self.flush()
+        super().appendPlainText(text)
+
+    def clear(self):
+        self._rest = ""
+        super().clear()
 
 
 class BuildDialog(QDialog):
@@ -254,6 +276,7 @@ class BuildDialog(QDialog):
         banner_text = QLabel(tr("The base package is missing. Builds need one: a track from your own F1 25 (no download) or the Portimão mod."))
         banner_text.setStyleSheet("border: none;")
         banner_text.setWordWrap(True)
+        self.carrier_banner_text = banner_text
         banner.addWidget(banner_text, 1)
         banner_button = QPushButton(tr("Set up base package …"))
         banner_button.setToolTip(tr('Sets up a base package for all projects: a track built from your own game or the Portimão mod download.'))
@@ -282,8 +305,8 @@ class BuildDialog(QDialog):
                                 "e.g. “_tafeln50”."))
         form.addRow(tr("Build name"), self.name)
         self.note = QLineEdit()
-        self.note.setToolTip(tr('Short note on what is new in this build – it appears in the playtest log.'))
-        self.note.setPlaceholderText(tr("What's new? (e.g. “Turn 11 apex, 50 m boards”) – appears in the playtest log"))
+        self.note.setToolTip(tr('Short note on what is new in this build – it appears in the test notes.'))
+        self.note.setPlaceholderText(tr("What's new? (e.g. “Turn 11 apex, 50 m boards”) – appears in the test notes"))
         form.addRow(tr("What's new?"), self.note)
         # Aussehen (Name, Flagge, Oberfläche, Reifenspuren, Landschaft) steht seit 2.12.2026 im Projekt, Kategorie
         # „Look and identity“ (UX A7); hier nur noch eine Zeile mit Link dorthin
@@ -403,13 +426,13 @@ class BuildDialog(QDialog):
         self.grid_size.currentIndexChanged.connect(self._grid_changed)
         self.grid_size.setToolTip(tr("Adds grid slots, garages and pit boxes for 26 cars. For 26 cars to actually "
                                      "race, the game also needs an addon such as Custom Grid Size."))
-        options_grid.addWidget(QLabel(tr("Grid")), 0, 2)
+        options_grid.addWidget(QLabel(tr("Field size")), 0, 2)
         options_grid.addWidget(self.grid_size, 0, 3)
         # Streckencode: alle Codes, die die Spieldatenbank kennt; Zustand im Spiel darunter
         self.code = QComboBox()
         self.code.setMaxVisibleItems(len(TRACK_CODES))
         self.code.setToolTip(tr("Game code the track is installed under. Each code is a separate slot in the game: "
-                                "several custom tracks side by side need different codes (docs/streckencode.md)."))
+                                "several custom tracks side by side need different codes."))
         self.game_state = None
         self.status_read = False
         self.status_job = None
@@ -420,7 +443,9 @@ class BuildDialog(QDialog):
         options_grid.addWidget(self.code, 1, 1)
         self.code_info = QLabel()
         self.code_info.setWordWrap(True)
-        self.code_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.code_info.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        self.code_info.setOpenExternalLinks(True)
+        self.options_grid = options_grid
         options_grid.addWidget(self.code_info, 1, 2, 1, 2)
         self.code.currentIndexChanged.connect(self._update_code_info)
         self.target.currentIndexChanged.connect(self._update_code_info)
@@ -435,9 +460,10 @@ class BuildDialog(QDialog):
         advanced = self.advanced_form = QFormLayout(self.advanced)
         advanced.setContentsMargins(0, 0, 0, 0)
         self.pvs = QComboBox()
-        self.pvs.setToolTip(tr("Visibility data (PVS): cells along the track (recommended) or the base package's cells."))
+        self.pvs.setToolTip(tr("Visibility data tell the game which objects it has to draw from which place: "
+                               "cells along your track (recommended), or everything is always drawn."))
         self.pvs.addItem(tr("along the track (recommended)"), "strecke")
-        self.pvs.addItem(tr("Original cells see everything"), "alles")
+        self.pvs.addItem(tr("everything always visible"), "alles")
         self.pvs.setCurrentIndex(max(0, self.pvs.findData(settings.get("pvs_variante", "strecke"))))
         self.pvs_corridor = QSpinBox()
         self.pvs_corridor.setRange(0, 120)
@@ -445,23 +471,17 @@ class BuildDialog(QDialog):
         self.pvs_corridor.setSuffix(" m")
         self.pvs_corridor.setSpecialValueText(tr("Automatic"))
         self.pvs_corridor.setValue(int(settings.get("pvs_korridor") or 0))
-        self.pvs_corridor.setToolTip(tr("Width of the visibility corridor on each side of the track (only base packages with "
-                                        "visibility data). Automatic: 60 m, narrower in 5 m steps down to 30 m if the "
-                                        "track would get more cells than any original track (otherwise the game can "
-                                        "crash while loading)."))
+        self.pvs_corridor.setToolTip(tr("How far beside the track the visibility data reach, in metres on each side (only base "
+                                        "packages with visibility data). Automatic: 60 m, on very long tracks as little "
+                                        "as 30 m, so the game copes with the amount of data."))
         self.pvs.currentIndexChanged.connect(lambda _i: self.pvs_corridor.setEnabled(self.pvs.currentData() == "strecke"))
         self.pvs_corridor.setEnabled(self.pvs.currentData() == "strecke")
-        advanced.addRow(tr("Visibility (PVS)"), self.pvs)
-        advanced.addRow(tr("Visibility corridor"), self.pvs_corridor)
+        advanced.addRow(tr("Visibility"), self.pvs)
+        advanced.addRow(tr("Visibility beside the track"), self.pvs_corridor)
         advanced.addRow("", self.shared_carrier)
         advanced.addRow("", self.ki_profil)
         advanced.addRow("", self.race_data)
         advanced.setLabelAlignment(Qt.AlignRight | Qt.AlignTop)
-        fixed = QLabel(tr(("Fixed in the profile: pit lane correction, activation template portimao, main variant "
-                           "only.")))
-        fixed.setWordWrap(True)
-        fixed.setEnabled(False)
-        advanced.addRow("", fixed)
         self.advanced.setVisible(False)
         self.advanced_toggle.toggled.connect(self._toggle_advanced)
         fields_layout.addWidget(self.advanced_toggle)
@@ -491,7 +511,7 @@ class BuildDialog(QDialog):
         top = QHBoxLayout()
         self.state_badge = QLabel()
         top.addWidget(self.state_badge)
-        self.phase = QLabel(tr("Press “Check and build” to start."))       # UX B17: nicht „Ready Ready to build.“
+        self.phase = QLabel(tr("Press “Check and build” to start. The project is saved first."))       # UX B17: nicht „Ready Ready to build.“
         self.phase.setWordWrap(True)
         top.addWidget(self.phase, 1)
         self.elapsed_label = QLabel()
@@ -499,7 +519,8 @@ class BuildDialog(QDialog):
         card.addLayout(top)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
-        self.progress.setFormat(tr("%p % · phase progress"))
+        self.progress.setFormat(tr("%p % of the build"))         # Anteil am ganzen Bau („phase progress“ war falsch, Befund 35)
+        self._phase_spanne = None                                # (Beginn, Ende in ‰, ms seit Start) der laufenden Phase
         card.addWidget(self.progress)
         self.steps = QLabel()
         self.steps.setTextFormat(Qt.RichText)
@@ -515,10 +536,24 @@ class BuildDialog(QDialog):
         self.result_text = QPlainTextEdit()
         self.result_text.setReadOnly(True)
         self.result_text.setMaximumHeight(110)
-        self.result_text.setPlaceholderText(tr("After the build: package path, size, SHA-256 and check report."))
+        self.result_text.setPlaceholderText(tr("After the build: where the package is and what comes next."))
         self.result_text.hide()                          # erst sichtbar, wenn es ein Ergebnis gibt
         self.result_text.textChanged.connect(lambda: self.result_text.setVisible(bool(self.result_text.toPlainText())))
         card.addWidget(self.result_text)
+        # Prüfsumme, Berichtspfade und Exitcode nur auf Wunsch (zweiter Erstnutzer-Test, Befund 35)
+        self.tech_button = QPushButton()
+        self.tech_button.setFlat(True)
+        self.tech_button.setCheckable(True)
+        self.tech_button.setStyleSheet("text-align: left; padding: 2px 0;")
+        self.tech_button.setToolTip(tr("Checksum, report files and exit code – for comparing builds and for bug reports"))
+        self.tech_button.toggled.connect(self._show_tech)
+        self.tech_button.hide()
+        card.addWidget(self.tech_button, 0, Qt.AlignLeft)
+        self.tech_text = QLabel()
+        self.tech_text.setWordWrap(True)
+        self.tech_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.tech_text.hide()
+        card.addWidget(self.tech_text)
         self.copy_button = QPushButton(tr("Copy SHA-256"))
         self.copy_button.setToolTip(tr('Copy the checksum of the package to the clipboard (to compare two builds).'))
         self.copy_button.hide()
@@ -542,8 +577,9 @@ class BuildDialog(QDialog):
         issue_layout.addLayout(issue_head)
         self.issue_list = QListWidget()
         # UX M3/M7 (2.12.2026): eine Zeile je Meldung, daneben Was / Folge / Was tun und Knöpfe des Hauptfensters
-        self.issue_list.setWordWrap(False)
-        self.issue_list.setTextElideMode(Qt.ElideRight)
+        self.issue_list.setWordWrap(True)                # lange Titel auf zwei Zeilen statt „überlappt den f…“ (Befund 30)
+        self.issue_list.setTextElideMode(Qt.ElideNone)
+        self.issue_list.setResizeMode(QListWidget.Adjust)
         self.issue_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.issue_list.itemClicked.connect(self.jump_message)
         from .meldungen_ui import MeldungsDetails
@@ -574,7 +610,7 @@ class BuildDialog(QDialog):
         self.log_toggle.setCheckable(True)
         self.log_toggle.setFlat(True)
         top.addWidget(self.log_toggle)                   # neben dem Zustand statt in einer eigenen Zeile
-        self.log = QPlainTextEdit()
+        self.log = LogView()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(3000)
         self.log.setMaximumHeight(150)
@@ -614,7 +650,8 @@ class BuildDialog(QDialog):
         self.install_button.setEnabled(False)
         self.install_button.clicked.connect(lambda: self.launcher_start(False))
         self.play_button = QPushButton(tr("Install and start"))
-        self.play_button.setToolTip(tr('Install the add-on, start F1 25 through Swofty Launcher and read the session afterwards.'))
+        self.play_button.setToolTip(tr("Installs the track in Swofty Launcher and starts F1 25 with it. When you quit the game, Swofty puts the "
+                                          "original game files back, and this dialog shows how the session went."))
         self.play_button.setEnabled(False)
         self.play_button.clicked.connect(lambda: self.launcher_start(True))
         self.diagnosis_button = QPushButton(tr("Read last session"))
@@ -627,7 +664,7 @@ class BuildDialog(QDialog):
         # Ein Hauptknopf je Zustand (vor dem Bau „Check and build“, danach „Install and start“), Nebenaktionen im
         # Menü „More“ (UX B3, 2.12.2026: vorher fünf Knöpfe nebeneinander). Die Knöpfe bleiben als Objekte (unsichtbar)
         # bestehen, das Menü löst sie aus.
-        self.more_button = QPushButton(tr("More ▾"))
+        self.more_button = QPushButton(tr("More"))
         self.more_button.setToolTip(tr("Further actions: show the package, open the check report, read the last "
                                        "session, install without starting, rebuild."))
         self.more_menu = QMenu(self.more_button)
@@ -713,7 +750,7 @@ class BuildDialog(QDialog):
     # ------------------------------------------------------------------ Zustand, Phasen, Ergebnis
     def set_state(self, state):
         self.state = state
-        self.progress.setVisible(state != "ready")          # im Leerlauf kein leerer Balken
+        self.progress.setVisible(state not in ("ready", "blocked"))          # im Leerlauf kein leerer Balken
         text, color, symbol = BUILD_STATES_UI[state]
         self.state_badge.setText(f"{symbol} {tr(text)}")
         self.state_badge.setStyleSheet(f"color: {color}; font-weight: 700; font-size: 14px;")
@@ -723,6 +760,17 @@ class BuildDialog(QDialog):
         if self.clock.isValid():
             seconds = self.clock.elapsed() // 1000
             self.elapsed_label.setText(f"{seconds // 60}:{seconds % 60:02d}")
+            self._phase_weiter()
+
+    def _phase_weiter(self):
+        """Balken innerhalb einer Phase langsam weiterschieben, nie über ihr Ende: Der Bau meldet nur ihren Beginn, in den langen
+        Phasen (Paket schreiben, Sichtbarkeit) stand er sonst eine halbe Minute still."""
+        if self._phase_spanne is None or self.state != "building" or not self.tick.isActive():
+            return
+        von, bis, beginn = self._phase_spanne
+        dauer = max(2000.0, (bis - von) * 120.0)                 # grob: Anteil an einem Bau von zwei Minuten
+        anteil = 1.0 - math.exp(-1.5 * max(0, self.clock.elapsed() - beginn) / dauer)
+        self.progress.setValue(max(self.progress.value(), int(von + (bis - von) * min(anteil, 0.95))))
 
     def _puls(self, an):
         """Laufender Balken ohne bekannte Dauer (Extraktion): ein Abschnitt wandert, statt eines vollen Balkens."""
@@ -739,7 +787,7 @@ class BuildDialog(QDialog):
             self.puls_takt.stop()
             self.progress.setRange(0, 1000)
             self.progress.setValue(0)
-            self.progress.setFormat(tr("%p % · phase progress"))
+            self.progress.setFormat(tr("%p % of the build"))
 
     def _einstellungen_einklappen(self):
         """Nach dem Start (UX B18): Formular einklappen, Platz für Fortschritt und Meldungen; ein Klick klappt es auf."""
@@ -757,11 +805,12 @@ class BuildDialog(QDialog):
     def _begin_run(self):
         self._einstellungen_einklappen()
         self.steps_log = []
+        self._phase_spanne = None
         self.clock.start()
         self.tick.start()
         self.steps.show()
         self.result_title.hide()
-        self.copy_button.hide()
+        self._set_tech([])
         self._step("vorab", tr("Pre-check"))
         self._show_elapsed()
 
@@ -797,10 +846,14 @@ class BuildDialog(QDialog):
                 parts.append(f"<b style='color:#5AA9E6'>▶ {escape(title)}</b>")
         self.steps.setText("  ›  ".join(parts))
 
-    def copy_hash(self):
+    def package_hash(self):
+        """Prüfsumme des zuletzt gebauten Pakets oder ``""``."""
         packages = (self.result or {}).get("pakete") or []
-        if packages and packages[0].get("sha256"):
-            QApplication.clipboard().setText(packages[0]["sha256"])
+        return str(packages[0].get("sha256") or "") if packages else ""
+
+    def copy_hash(self):
+        if self.package_hash():
+            QApplication.clipboard().setText(self.package_hash())
             self.copy_button.setText(tr("Copied"))
             QTimer.singleShot(1500, lambda: self.copy_button.setText(tr("Copy SHA-256")))
 
@@ -846,6 +899,9 @@ class BuildDialog(QDialog):
         if self._self_only_problem:
             problems[self.base] = self._self_only_problem
         self.carrier_banner.setVisible(self.carrier in problems)
+        self.carrier_banner_text.setText(
+            tr("The base package is missing. Builds need one: a track from your own F1 25 (no download) or the Portimão mod.")
+            + ("\n" + tr("Not found: {path}", path=carrier) if carrier and Path(carrier) != traeger.carrier_target() else ""))
         for field in (self.name, self.output, self.packages, self.carrier):
             field.setStyleSheet("border: 1px solid #F07878;" if field in problems else "")
             if field in problems:
@@ -853,9 +909,19 @@ class BuildDialog(QDialog):
         self.name.setToolTip(problems.get(self.name) or tr("Suggested consecutively (last build + 1); append a "
                                                            "description with an underscore, e.g. “_tafeln50”."))
         self.valid = not problems
+        self.problem_text = next(iter(problems.values()), "")
         self.path_problem = any(f in problems for f in (self.output, self.packages, self.carrier))
-        self.field_error.setText("\n".join(problems.values()))
-        self.field_error.setVisible(bool(problems))
+        # Fehlt das Grundpaket, sagt es der Hinweis oben samt Knopf; dieselbe Meldung nicht noch einmal in Rot
+        texte = [text for field, text in problems.items() if field is not self.carrier]
+        self.field_error.setText("\n".join(texte))
+        self.field_error.setVisible(bool(texte))
+        if self.state in ("ready", "blocked"):              # Befund 5: „Ready“ stand neben „Base package missing“
+            vorher = self.state
+            self.set_state("blocked" if problems else "ready")
+            if problems or vorher == "blocked":
+                self.phase.setText(tr("Set up a base package first, see above.") if self.carrier in problems else
+                                   tr("Correct the marked entries first.") if problems else
+                                   tr("Press “Check and build” to start. The project is saved first."))
         self.start_button.setToolTip(next(iter(problems.values()), "") or tr(
             'Run all checks and build the package – during the build the window can be hidden.'))
         self._update_buttons()
@@ -875,6 +941,13 @@ class BuildDialog(QDialog):
     def swofty(self):
         return self.target.currentData() == "swofty"
 
+    def _swofty_da(self):
+        """Swofty Launcher auf diesem Rechner gefunden? (Tests und Skripte suchen nicht.)"""
+        if not getattr(self.main, "interactive", False):
+            return True
+        from .ansicht import settings
+        return swofty_programm(settings().value("swofty/programm") or None) is not None
+
     def _update_code_info(self, *args):
         if hasattr(self, "deprecation_banner"):
             self.deprecation_banner.setVisible(not self.swofty())
@@ -884,13 +957,20 @@ class BuildDialog(QDialog):
         self._update_buttons()
         self.code.setVisible(not self.swofty())
         self.code_label.setVisible(not self.swofty())
+        # Swofty: unter „Build for“ (dort steht sonst das Codefeld), nicht unter „Field size“
+        self.options_grid.addWidget(self.code_info, 1, 1 if self.swofty() else 2, 1, 3 if self.swofty() else 2)
         installed = (self.status_read and self.game_state is not None and
                      self.code.currentData() in (self.game_state.get("installiert") or {}))
         self.install_hint.setVisible(not self.swofty() and not installed)    # nur der Track Installer, nur beim ersten Mal
         if self.swofty():
-            self.code_info.setText(tr("Creates an add-on for Swofty Launcher. After the build, “Install and start” "
-                                      "installs it and starts the game; or drag the ZIP onto Swofty's Addons page. The "
-                                      "code comes from the track name, and the menus show that name."))
+            # Was Swofty ist, stand nur in der Hilfe; Neulinge trauten sich „Install and start“ nicht (Erstnutzer-Test 28.12.2026)
+            text = html.escape(tr("Swofty Launcher starts F1 25 with your tracks, offline and without EA AntiCheat. When you quit the "
+                                  "game, it puts the original game files back.")) + "<br>"
+            if not self._swofty_da():
+                text += '<a href="%s" style="color:#8FB8E0">%s</a><br>' % (SWOFTY_URL, html.escape(tr("Get Swofty Launcher …")))
+            self.code_info.setText(text + html.escape(tr(
+                "After the build, “Install and start” installs the track there and starts the game; or drag the ZIP onto Swofty's Addons "
+                "page. The track appears in the game menus under its name.")))
             self._update_profile_hint()
             return
         code = self.code.currentData()
@@ -1043,7 +1123,7 @@ class BuildDialog(QDialog):
         wert = self.grid_size.currentData() or 0
         if ((self.project.manifest.get("bauen") or {}).get("raster") or 0) == wert:
             return
-        self.main.document.edit(tr("Grid size"), lambda raw, meta: meta.setdefault("bauen", {}).__setitem__("raster", wert))
+        self.main.document.edit(tr("Field size"), lambda raw, meta: meta.setdefault("bauen", {}).__setitem__("raster", wert))
 
     def _game_base(self):
         """Grundpaket aus dem eigenen Spiel? (Texturen bleiben im Spielordner, es gibt nichts zu teilen.)"""
@@ -1053,7 +1133,7 @@ class BuildDialog(QDialog):
         game = self._game_base()
         self.shared_carrier.setEnabled(not game)
         self.shared_carrier.setToolTip(tr("Not needed with a base package from your game: its textures stay in the game "
-                                          "folder, every track add-on is about 0.6 GB anyway.") if game
+                                          "folder, every track add-on is about 0.5 to 0.9 GB anyway.") if game
                                        else self.shared_carrier_tip)
 
     def _update_profile_hint(self, *args):
@@ -1062,8 +1142,8 @@ class BuildDialog(QDialog):
             return
         o = self.options()
         shared = self.swofty() and o["traeger_teilen"]
-        groesse = (tr("package about 0.6 GB") if self._game_base() else       # Paket; Platzbedarf beim Bau: self.space
-                   tr("package about 0.45 GB") if shared else tr("package about 3 GB"))
+        # Paket; Platzbedarf beim Bau: self.space
+        groesse = tr("package about {groesse}", groesse=zahl(package_estimate(self.project, self._game_base(), shared), 1, "GB"))
         self.profile_hint.setText(
             tr("{ziel} · code {streckencode} · {raster} · name “{name}” · {groesse}",
                ziel=self.target.currentText(),
@@ -1093,6 +1173,8 @@ class BuildDialog(QDialog):
             field.setText(value)
 
     def busy(self, active):
+        if not active:
+            self.log.flush()                         # letzte Zeile ohne Zeilenende
         self.fields.setEnabled(not active)
         self.cancel_button.setEnabled(active and getattr(self, "inject_job", None) is None)
         self.close_button.setText(tr("Hide") if active else tr("Close"))
@@ -1167,7 +1249,7 @@ class BuildDialog(QDialog):
                 if self.path_problem:
                     self.paths_toggle.setChecked(True)   # fehlerhafte Ordner/Träger sichtbar machen
                     self.paths_box.setFocus()
-                raise ValueError(self.field_error.text().splitlines()[0])
+                raise ValueError(self.problem_text)
             if not all(f.text().strip() for f in (self.name, self.output, self.packages, self.carrier)):
                 raise ValueError(tr("Please enter build name, both output folders and base package."))
             root = toolkit_path(self.project.manifest.get("werkzeugkasten"))
@@ -1185,6 +1267,7 @@ class BuildDialog(QDialog):
             self.main.document.edit(tr("Change build settings"), lambda raw, meta: meta.update(bauen=settings))
             if not self.main.save_project():
                 return
+            gespeichert = tr("Project saved: {ordner}", ordner=self.project.folder)
             self.command = build_command(root, self.project.folder, output, packages, self.name.text(), carrier=carrier,
                                          ki_profil=self.ki_profil.isChecked(), options=self.options(),
                                          umgebung=self.umgebung_datei(), swofty=self._swofty_path())
@@ -1199,6 +1282,7 @@ class BuildDialog(QDialog):
                 self.add_message({"id": "EGO_VERALTET", "kurz": "DEP-01", "schwere": "warnung", "text": tr(EGO_DEPRECATED)})
             self._update_issue_summary()
             self.log.clear()
+            self.log.appendPlainText(gespeichert)               # „Build“ speichert, ohne zu fragen: wenigstens sagen (Befund 39)
             self.result_text.clear()
             self._begin_run()
             self.set_state("checking")
@@ -1326,7 +1410,7 @@ class BuildDialog(QDialog):
             self.phase.setText(tr("Extraction cancelled · no build started"))
             self.set_state("cancelled")
         else:
-            last = " · ".join(line for line in (text or "").strip().splitlines()[-3:])
+            last = " · ".join(protokoll(line) for line in (text or "").strip().splitlines()[-3:])
             self.phase.setText(tr("The base package could not be built from your game: {error}", error=last or code))
             self.set_state("error")
         self._update_buttons()
@@ -1399,7 +1483,7 @@ class BuildDialog(QDialog):
         env.insert("MAPEDITOR_WERKZEUGKASTEN", str(toolkit_path(self.project.manifest.get("werkzeugkasten"))))
         self.job.process.setProcessEnvironment(env)
         self.job.event.connect(self.on_event)
-        self.job.output.connect(self.log.insertPlainText)
+        self.job.output.connect(self.log.output)
         self.job.done.connect(self.build_finished)
         self.busy(True)
         self.set_state("building")
@@ -1478,23 +1562,41 @@ class BuildDialog(QDialog):
         elif typ == "phase":
             title = meldung(event.get("titel", event.get("phase", tr("Build run"))))
             self.phase.setText(title)
-            self.progress.setValue(round(float(event.get("fortschritt", 0)) * 1000))
+            beginn = round(float(event.get("fortschritt", 0)) * 1000)
+            self.progress.setValue(beginn)
+            ende = event.get("fortschritt_ende")
+            self._phase_spanne = (beginn, round(float(ende) * 1000), self.clock.elapsed()) if ende and self.clock.isValid() else None
             self._step(event.get("phase") or title, title)
-            if not self.isVisible():                   # ausgeblendet: Fortschritt in der Statusleiste des Hauptfensters
-                label = getattr(self.main, "status_label", None)
-                if label is not None:
-                    label.setText(tr("Build: {phase} ({prozent} %)", phase=title, prozent=self.progress.value() // 10))
+            # Fortschritt auch in der Statusleiste des Hauptfensters, ob das Baufenster offen ist oder nicht: Nur ausgeblendet gemeldet, blieb
+            # nach dem Wiederöffnen „Build: Light (23 %)“ bis zum Schluss stehen (zweiter Erstnutzer-Test, Befund 17)
+            label = getattr(self.main, "status_label", None)
+            if label is not None:
+                label.setText(tr("Build: {phase} ({prozent} %)", phase=title, prozent=self.progress.value() // 10))
         elif typ == "meldung":
             self.add_message(event["meldung"])
         elif typ == "log":
-            self.log.appendPlainText(event.get("text", ""))
+            self.log.appendPlainText(protokoll(event.get("text", "")))
         elif typ == "pruefung":
-            self.log.appendPlainText(tr("Check {stufe}: {zusammenfassung}", stufe=tr(str(event.get('stufe'))), zusammenfassung=event.get('zusammenfassung')))
+            self.log.appendPlainText(tr("Check {stufe}: {zusammenfassung}", stufe=tr(str(event.get('stufe'))), zusammenfassung=check_summary(event.get("zusammenfassung"))))
         elif typ == "ergebnis":
             self.result = event
         elif typ in ("fehler", "abbruch"):
             self.phase.setText(meldung(event.get("text", typ)))
-            self.log.appendPlainText(json.dumps(event, ensure_ascii=False))
+            self.log.appendPlainText(meldung(event.get("text", typ)))
+            if event.get("traceback"):                          # Programmfehler: für Fehlerberichte vollständig
+                self.log.appendPlainText(event["traceback"])
+
+    def _set_tech(self, lines):
+        """Technische Angaben zum Ergebnis, zugeklappt; leer blendet die Zeile aus."""
+        self.tech_text.setText("\n".join(lines))
+        self.tech_button.setVisible(bool(lines))
+        self.tech_button.setChecked(False)
+        self._show_tech(False)
+
+    def _show_tech(self, on):
+        self.tech_button.setText(("▾ " if on else "▸ ") + tr("Technical details"))
+        self.tech_text.setVisible(on and bool(self.tech_text.text()))
+        self.copy_button.setVisible(on and bool(self.package_hash()))
 
     def build_finished(self, code, text):
         job, self.job = self.job, None
@@ -1506,7 +1608,7 @@ class BuildDialog(QDialog):
         if success:
             self.result = terminal
             label = tr("Package checked") if terminal["status"] == "ok" else tr("Checked with a deviation from the base package")
-            self.phase.setText(label + tr(" · playtest open"))
+            self.phase.setText(label + tr(" · not driven in the game yet"))
             self.progress.setValue(1000)
             self.set_state("done")
             packages = terminal["pakete"]
@@ -1518,12 +1620,16 @@ class BuildDialog(QDialog):
                                       f"{zahl(packages[0].get('groesse', 0) / 1e9, 2, 'GB')} · "
                                       f"{self.elapsed_label.text()}")
             self.result_title.show()
-            self.copy_button.setVisible(bool(packages[0].get("sha256")))
+            if hasattr(self.main, "_update_next_steps"):
+                self.main._update_next_steps()                # Häkchen am Schritt „Build“
+            tech = []
             for package in packages:
-                lines += [package["pfad"], tr("{groesse:.3f} GB · SHA-256: {sha256}", groesse=package.get('groesse', 0) / 1e9,
-                                                    sha256=package.get('sha256', tr("not available")))]
-            lines += [tr("Check report: ") + str(terminal.get("pruefbericht", "")), tr("Report: ") + str(terminal.get("bericht_md", ""))]
+                lines.append(package["pfad"])
+                tech.append(tr("{groesse:.3f} GB · SHA-256: {sha256}", groesse=package.get('groesse', 0) / 1e9,
+                               sha256=package.get('sha256', tr("not available"))))
+            tech += [tr("Check report: ") + str(terminal.get("pruefbericht", "")), tr("Report: ") + str(terminal.get("bericht_md", ""))]
             self.result_text.setPlainText("\n".join(lines))
+            self._set_tech(tech)
             self.explorer_button.setEnabled(True)
             self.report_button.setEnabled(bool(terminal.get("pruefbericht")))
             self._update_buttons()
@@ -1547,7 +1653,8 @@ class BuildDialog(QDialog):
                              "The check found {n} errors – the build stopped. Fix them (list below) and build again.")
             self.phase.setText(reason)
             self.set_state("cancelled" if code in (3, -2) else "error")
-            self.result_text.setPlainText(tr("{status} · exit code {code}\n{reason}", status=tr(status).capitalize(), code=code, reason=reason))
+            self.result_text.setPlainText(tr(status).capitalize() + "\n" + reason)
+            self._set_tech([tr("Exit code {code}", code=code)])
             self.record.update(bau_status=status, bau_fehler=reason)
         self.record["exitcode"] = code
         try:
@@ -1556,11 +1663,11 @@ class BuildDialog(QDialog):
             self.phase.setText(self.phase.text() + tr(" · log not saved: {error}", error=error))
         self.busy(False)
         job.deleteLater()
+        label = getattr(self.main, "status_label", None)
+        if label is not None:
+            label.setText(tr("Build finished: {name} · open Build / package to see the result.", name=self.name.text())
+                          if success else tr("Build failed or cancelled · open Build / package for details."))
         if not self.isVisible():                       # im Hintergrund fertig: Hauptfenster melden
-            label = getattr(self.main, "status_label", None)
-            if label is not None:
-                label.setText(tr("Build finished: {name} · open Build / package to see the result.", name=self.name.text())
-                              if success else tr("Build failed or cancelled · open Build / package for details."))
             QApplication.alert(self.main)
         if success:
             try:
@@ -1674,7 +1781,7 @@ class BuildDialog(QDialog):
         self.launcher_output = []
         self.log.appendPlainText("$ swofty " + " ".join(step[1:]))
         self.launcher_job = ProcessJob(self)
-        self.launcher_job.output.connect(self.log.insertPlainText)
+        self.launcher_job.output.connect(self.log.output)
         self.launcher_job.output.connect(self.launcher_output.append)
         self.launcher_job.done.connect(lambda code, text, step=step: self._launcher_done(step, code))
         self.launcher_job.start(step)
@@ -1736,7 +1843,7 @@ class BuildDialog(QDialog):
             return
         self.log.appendPlainText("$ " + " ".join(map(str, command)))
         self.inject_job = ProcessJob(self)
-        self.inject_job.output.connect(self.log.insertPlainText)
+        self.inject_job.output.connect(self.log.output)
         self.inject_job.done.connect(finished)
         self.busy(True)
         self.inject_job.start(command)
@@ -1758,7 +1865,7 @@ class BuildDialog(QDialog):
         if code != 0:
             self.phase.setText(tr("Quick swap not possible: ") + _tool_error(text, code))
             return
-        if "Nichts zu tun" in text:
+        if "Nothing to do" in text or "Nichts zu tun" in text:        # zweites: älterer, von Hand gewählter Werkzeugkasten
             self.phase.setText(tr("This package is already in the game · nothing transferred."))
             return
         if not self.confirm_injection(text):
@@ -1773,11 +1880,11 @@ class BuildDialog(QDialog):
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle(tr("Transfer to game?"))
         box.setText(tr("Write <b>{name}</b> to F1 25 now?", name=Path(self.inject_record['paket']).name))
-        box.setInformativeText(tr("The quick swap replaces track ERP, mipmaps, ERS and minimap values of the already "
+        box.setInformativeText(tr("The quick swap replaces track file, textures, ERS and minimap values of the already "
                                   "installed track code and, if the mod is deactivated, activates the game database "
                                   "from the remembered activation. The affected game files are backed up first; the "
                                   "game must be closed. Details: “Show Details”."))
-        box.setDetailedText(plan_text)
+        box.setDetailedText(protokoll(plan_text))
         write = box.addButton(tr("Write to game"), QMessageBox.AcceptRole)
         box.addButton(tr("Cancel"), QMessageBox.RejectRole)
         box.setDefaultButton(QMessageBox.Cancel)
@@ -1795,7 +1902,7 @@ class BuildDialog(QDialog):
             self.project.save_playtests()
         except (ValueError, OSError) as error:
             self.log.appendPlainText(tr("Log not saved: {error}", error=error))
-        self.phase.setText(tr("{name} is in the game · record the playtest", name=Path(record['paket']).name))
+        self.phase.setText(tr("{name} is in the game · note how it drives under “Test notes”", name=Path(record['paket']).name))
         self.refresh_game_status()
         self.open_playtest(record)
 
@@ -1849,10 +1956,24 @@ class BuildDialog(QDialog):
             event.accept()
 
 
+def build_state_text(state):
+    """Baustatus eines Protokolleintrags in der Oberflächensprache."""
+    return tr(BUILD_STATE_LABELS.get(state, state))
+
+
+def check_summary(z):
+    """„0 errors · 1 warning · 2 hints“ aus der Zusammenfassung einer Prüfstufe des Werkzeugkastens."""
+    z = z if isinstance(z, dict) else {}
+    return " · ".join((trn(z.get("fehler", 0), "{n} error", "{n} errors"),
+                       trn(z.get("warnung", 0), "{n} warning", "{n} warnings"),
+                       trn(z.get("hinweis", 0), "{n} hint", "{n} hints")))
+
+
 def _tool_error(text, code):
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
-    error = next((line for line in reversed(lines) if line.startswith("FEHLER")), None)
-    return error or (lines[-1] if lines else tr("Exit code {code}", code=code))
+    error = next((line for line in reversed(lines) if line.startswith(("ERROR", "FEHLER"))), None)
+    zeile = error or (lines[-1] if lines else None)
+    return meldung(zeile) if zeile else tr("Exit code {code}", code=code)
 
 
 class SwoftyAddonsDialog(QDialog):
@@ -1975,7 +2096,7 @@ class CleanupDialog(QDialog):
         layout.addWidget(info)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([tr("Delete"), tr("Build run"), tr("Project"), tr("Date"), tr("Size"),
-                                              tr("Build status"), tr("Playtest")])
+                                              tr("Build status"), tr("Test result")])
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
@@ -2057,8 +2178,8 @@ class CleanupDialog(QDialog):
             self.table.setItem(r, 0, check)
             status = tr(record.get("status", "–")) + (tr(" · in game") if record.get("injiziert") else "")
             for c, value in enumerate((e["name"], owners[self.owner(e)],
-                                       datetime.fromtimestamp(e["datum"]).strftime("%d.%m.%Y %H:%M"),
-                                       groesse_text(e["groesse"]), tr(record.get("bau_status", "–")), status), 1):
+                                       i18n.datum(datetime.fromtimestamp(e["datum"])),
+                                       groesse_text(e["groesse"]), build_state_text(record.get("bau_status", "–")), status), 1):
                 self.table.setItem(r, c, QTableWidgetItem(value))
         self.table.blockSignals(False)
         self._update_total()
@@ -2106,7 +2227,7 @@ class CleanupDialog(QDialog):
             if any(r.get("geloescht") == stamp for r in self.project.playtests):
                 self.project.save_playtests()
         except (ValueError, OSError) as error:
-            errors.append(tr("Playtest log: {error}", error=error))
+            errors.append(tr("Test notes: {error}", error=error))
         self.reload()
         if errors:
             QMessageBox.warning(self, tr("Not everything deleted"), "\n".join(errors[:12]))
@@ -2117,7 +2238,7 @@ class PlaytestDialog(QDialog):
         super().__init__(parent)
         help_key(self, "care")                # F1: Hilfe an dieser Stelle (UX H5, Paket 8)
         self.project = project
-        self.setWindowTitle(tr("Playtest log"))
+        self.setWindowTitle(tr("Test notes"))
         self.resize(850, 550)
         layout = QVBoxLayout(self)
         # UX B5 (Paket 8): der Dialog sagt, wozu er da ist, jedes Feld hat eine Beschriftung, Schließen unten rechts
@@ -2142,12 +2263,12 @@ class PlaytestDialog(QDialog):
                                   "Problem = runs, but something is wrong (describe it below)"))
         form.addRow(tr("Result in the game:"), self.status)
         self.text = QPlainTextEdit()
-        self.text.setPlaceholderText(tr("Playtest result: track, slot, observation …"))
+        self.text.setPlaceholderText(tr("What you noticed in the game: track, AI, objects …"))
         form.addRow(tr("Notes:"), self.text)
         layout.addLayout(form, 1)
         self.message = QLabel()
         layout.addWidget(self.message)
-        self.save_button = QPushButton(tr("Save playtest"))
+        self.save_button = QPushButton(tr("Save note"))
         self.save_button.setEnabled(bool(project.playtests) and not project.readonly)
         self.save_button.clicked.connect(self.save)
         self.close_button = QPushButton(tr("Close"))
@@ -2168,13 +2289,13 @@ class PlaytestDialog(QDialog):
         note = f" · „{entry['beschreibung']}“" if entry.get("beschreibung") else ""
         game = tr(" · in game") if entry.get("injiziert") else ""
         try:                                           # UX T13: „03.12.2026 11:57“ statt ISO-Zeitstempel
-            datum = datetime.fromisoformat(str(entry["datum"])).strftime("%d.%m.%Y %H:%M")
+            datum = i18n.datum(datetime.fromisoformat(str(entry["datum"])))
         except (KeyError, ValueError):
             datum = str(entry.get("datum", ""))
         # ein fehlgeschlagener oder abgebrochener Bau hat nichts zu spielen
         spieltest = "—" if entry.get("bau_status") in ("fehlgeschlagen", "abgebrochen") else tr(entry.get("status", "offen"))
-        return tr("{datum} · {name}{note} · build: {bau}{game} · playtest: {spieltest}", datum=datum,
-                  name=entry.get('name', ''), note=note, bau=tr(str(entry.get('bau_status'))), game=game,
+        return tr("{datum} · {name}{note} · build: {bau}{game} · in the game: {spieltest}", datum=datum,
+                  name=entry.get('name', ''), note=note, bau=build_state_text(str(entry.get('bau_status'))), game=game,
                   spieltest=spieltest)
 
     def select(self, index):
@@ -2199,7 +2320,7 @@ class PlaytestDialog(QDialog):
                      spieltest_datum=datetime.now().astimezone().isoformat(timespec="seconds"))
         try:
             self.project.save_playtests()
-            self.message.setText(tr("Playtest saved."))
+            self.message.setText(tr("Test note saved."))
             self.entries.item(index).setText(self._title(entry))
         except (OSError, ValueError) as error:
             entry.clear()

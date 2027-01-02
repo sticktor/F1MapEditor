@@ -86,20 +86,23 @@ class StreckencodeFehler(ValueError):
 def code_bewerten(code: str, ziel: str = "ego") -> Tuple[bool, str]:
     """(zulässig, Hinweis). Unzulässig: Formatfehler, Spielstrecke, Installer-Vorlage."""
     if not CODE_MUSTER.match(code or ""):
-        return False, "Code darf nur Kleinbuchstaben, Ziffern und Unterstrich enthalten (Installer-Regel)"
+        return False, "only lower-case letters, digits and underscores are allowed"
     if len(code) > 40:
-        return False, "Code zu lang (höchstens 40 Zeichen)"
+        return False, "too long (at most 40 characters)"
     if code in SPIELSTRECKEN:
-        return False, "Code einer Strecke des Spiels – würde die Original-Strecke laden"
+        return False, "belongs to a track of the game and would load the original"
     if code in VERBOTEN:
-        return False, "Code ist reserviert (Ladevorlage bzw. gemeinsame Dateien des Spiels)"
+        return False, "reserved for shared files of the game"
     if ziel == ZIEL_SWOFTY:
-        return True, "eigener Code, der Swofty Launcher legt die Strecke in der Datenbank an"
+        return True, "own code, Swofty Launcher adds the track to the game database"
     if code in DB_ALTSTRECKEN:
-        return True, "in der Spieldatenbank vorhanden (%s)" % DB_ALTSTRECKEN[code]
-    return True, ("WARNUNG: Code ist in der Spieldatenbank nicht vorhanden. Der Track Installer kopiert "
-                  "die Dateien, überspringt die Strecke aber bei der Datenbank-Aktivierung "
-                  "(„Track not found in database“) – im Spiel nicht auswählbar.")
+        return True, "already in the game database (%s)" % DB_ALTSTRECKEN[code]
+    return True, NICHT_IN_DB
+
+
+#: Hinweis von ``code_bewerten`` für zulässige Codes, die das Spiel nicht kennt (Prüfregel CO-02)
+NICHT_IN_DB = ("not in the game database. The Track Installer copies the files but skips the track when it activates "
+               "the database (“Track not found in database”), so it cannot be selected in the game.")
 
 
 # =============================================================================== Swofty Launcher
@@ -179,7 +182,7 @@ def swofty_traeger_addon(quelle: str, ziel: str, protokoll=print) -> dict:
                  "description": "Textures of the Portimão mod shared by Mapeditor tracks. Built from your own copy of the mod.",
                  "operations": {"files": [{"source": "mipmaps/" + i.filename.rsplit("/", 1)[1],
                                            "target": ordner + i.filename.rsplit("/", 1)[1]} for i in eintraege]}}
-        protokoll("Träger-Addon %s: %d Dateien …" % (addon["id"], len(eintraege)))
+        protokoll("Add-on of the base package %s: %d files …" % (addon["id"], len(eintraege)))
         with zipfile.ZipFile(ziel, "w", zipfile.ZIP_STORED, allowZip64=True) as a:
             a.writestr("swofty.json", json.dumps(addon, ensure_ascii=False, indent=2))
             for i in eintraege:
@@ -240,7 +243,7 @@ def swofty_addon_bauen(quelle: str, ziel: str, name: Optional[str] = None, proto
         if traeger:
             addon["requires"] = [{"id": traeger_id(traeger)}]
         spur = {"schema_version": 1, "ops": [{"op": "track.add", "source": "track"}] + ops}
-        protokoll("Swofty-Addon %s …" % addon["id"])
+        protokoll("Swofty add-on %s …" % addon["id"])
         with zipfile.ZipFile(ziel, "w", zipfile.ZIP_STORED, allowZip64=True) as a:
             a.writestr("swofty.json", json.dumps(addon, ensure_ascii=False, indent=2))
             a.writestr("assets/track.json", json.dumps(spur, ensure_ascii=False, indent=2))
@@ -766,14 +769,14 @@ def erp_umbenennen(quelle: str, ziel: str, regeln: Umbenennung, pruefen: bool = 
         raise StreckencodeFehler("Target must not be the source")
     with erp.open_erp(quelle) as a:
         md5_falsch_vorher = erp.md5_falsch(a)
-        protokoll("Umbenennen %s -> %s …" % (regeln.alt, regeln.neu))
+        protokoll("Renaming %s -> %s …" % (regeln.alt, regeln.neu))
         bericht = archiv_umbenennen(a, regeln)
-        protokoll("  %d Kennungen, %d Ressourcen mit geänderten Daten (%.0f s)" % (
+        protokoll("%d names, %d resources with changed data (%.0f s)" % (
             bericht["kennungen_summe"], bericht["daten_summe"], bericht["sekunden"]))
         a.write(ziel, overwrite=True)
     bericht["md5_falsch_quelle"] = md5_falsch_vorher
     if pruefen:
-        protokoll("Prüfen …")
+        protokoll("Checking …")
         bericht["pruefung"] = erp_pruefen(quelle, ziel, regeln, mip_namen)
     return bericht
 
@@ -786,20 +789,20 @@ def erp_pruefen(quelle: str, ziel: str, regeln: Umbenennung, mip_namen: Optional
         erg.append((name, bool(ok), text))
 
     with erp.open_erp(quelle) as a, erp.open_erp(ziel) as b:
-        melde("Ressourcenzahl gleich", len(a) == len(b), "%d / %d" % (len(a), len(b)))
-        melde("ERP lückenlos", b.layout_contiguous and b.declared_fragment_count == b.fragment_count)
+        melde("Same number of resources", len(a) == len(b), "%d / %d" % (len(a), len(b)))
+        melde("Track file without gaps", b.layout_contiguous and b.declared_fragment_count == b.fragment_count)
         falsch = erp.md5_falsch(b)
-        melde("MD5 aller Ressourcen", not falsch, "alle korrekt" if not falsch else "%d falsch: %s" % (
+        melde("Checksums (MD5) of all resources", not falsch, "all correct" if not falsch else "%d wrong: %s" % (
             len(falsch), "; ".join(falsch[:3])))
         abb = [(ra.identifier, rb.identifier, ra.resource_type == rb.resource_type) for ra, rb in zip(a, b)]
-        melde("Reihenfolge/Typen erhalten, Kennungen = Regel",
-              all(t and regeln.kennung(x) == y for x, y, t in abb), "%d geprüft" % len(abb))
+        melde("Order and types kept, names as expected",
+              all(t and regeln.kennung(x) == y for x, y, t in abb), "%d checked" % len(abb))
         ids = [r.identifier for r in b]
-        melde("Kennungen eindeutig", len(ids) == len(set(ids)))
+        melde("Names are unique", len(ids) == len(set(ids)))
         alt_reste = [k for k in ids if any(m.decode() in k for m in regeln.reste)]
-        melde("keine alten Streckenkennungen", not alt_reste, ", ".join(alt_reste[:3]) or "0")
+        melde("No names of the old track left", not alt_reste, ", ".join(alt_reste[:3]) or "0")
         welt = "eaid://environment_package/tracks/%s/wep/%s_common.wep" % (regeln.neu, regeln.neu)
-        melde("Welt %s_common.wep vorhanden" % regeln.neu, any(k == welt for k in ids))
+        melde("World %s_common.wep present" % regeln.neu, any(k == welt for k in ids))
         reste = Counter()
         for r in b:
             if r.resource_type == "GfxBufferRes":
@@ -811,12 +814,12 @@ def erp_pruefen(quelle: str, ziel: str, regeln: Umbenennung, mip_namen: Optional
                 for m in regeln.reste:
                     if m in d:
                         reste[(r.resource_type, m.decode())] += 1
-        melde("keine alten Verweise in den Daten", not reste,
+        melde("No old references in the data", not reste,
               "0" if not reste else "; ".join("%s %s: %d" % (k[0], k[1], n) for k, n in reste.items()))
     va, vb = verweise_sammeln_mehrere([quelle, ziel])
     offen_erwartet = Counter({regeln.kennung(k): n for k, n in va["offen"].items()})
-    melde("Verweise auflösbar wie vorher", va["verweise"] == vb["verweise"] and vb["offen"] == offen_erwartet,
-          "%d Verweise, %d aufgelöst, %d extern (Spiel/core_assets, wie vorher)" % (
+    melde("References resolve as before", va["verweise"] == vb["verweise"] and vb["offen"] == offen_erwartet,
+          "%d references, %d resolved, %d in the game files (as before)" % (
               vb["verweise"], vb["verweise"] - sum(vb["offen"].values()), sum(vb["offen"].values())))
     mip_alt = Counter({regeln.kennung(k): n for k, n in va["mips"].items()})
     ordner = "asset_groups/environment_package/tracks/%s/mipmaps/" % regeln.neu
@@ -828,7 +831,7 @@ def erp_pruefen(quelle: str, ziel: str, regeln: Umbenennung, mip_namen: Optional
         fehlen = sorted(k.rsplit("/", 1)[1] for k in eigene if k.rsplit("/", 1)[1] not in mip_namen)
         ok &= not fehlen
         text += ", all files in the package" if not fehlen else ", missing in the package: %s" % ", ".join(fehlen[:3])
-    melde("Mip-Pfade = Kopierziel", ok, text)
+    melde("Texture paths match the copy target", ok, text)
     return erg
 
 
@@ -974,7 +977,7 @@ def paket_bauen_umbenannt(ziel: str, manifest, images, minimap, erp_pfad: str, m
     m = manifest_umbenennen(_json(manifest), regeln, name, aktivierung_vorlage, zusatz, aktivierung_behalten)
     img, mm = regeln.json(_json(images)), regeln.json(_json(minimap))
     bericht["manifest"] = m
-    protokoll("Paket %s …" % ziel)
+    protokoll("Package %s …" % ziel)
     bericht["groesse"] = paket.paket_bauen(ziel, m, img, mm, neu_erp, mip, ueberschreiben=ueberschreiben)
     bericht["neu_erp"] = neu_erp
     return bericht
@@ -991,7 +994,7 @@ def paket_umbenennen(quelle: str, ziel: str, code: str, name: Optional[str] = No
     t0 = time.time()
     with paket.ModPaket(quelle) as p:
         regeln = Umbenennung(p.track_code, code)
-        protokoll("Quelle %s: Code %s, ERP entpacken …" % (os.path.basename(quelle), p.track_code))
+        protokoll("Source %s: code %s, unpacking the track file …" % (os.path.basename(quelle), p.track_code))
         alt_erp = p.erp_entpacken(os.path.join(arbeit, "quelle_" + os.path.basename(p.erp_name)))
         mip = [(i.filename, (p.zip, i)) for i in p.mipmap_eintraege()]
         bericht = paket_bauen_umbenannt(ziel, p.manifest_roh, p.images_roh, p.minimap_roh, alt_erp, mip, regeln,

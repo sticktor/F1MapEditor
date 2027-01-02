@@ -111,7 +111,8 @@ def test_build_journey_progress_result_snapshot_and_playtest(builder, tmp_path):
     w.document.edit("Name", lambda raw, meta: raw.update(name="Gespeicherter Bau"))
     w.cancel_preview()
     QTest.mouseClick(d.start_button, Qt.LeftButton)
-    wait_until(lambda: isinstance(d.job, BuildJob) and d.progress.value() == 250)
+    # Phase und Meldung schickt der Bau in zwei Zeilen: auf beide warten (30.12.2026, unter Last kam die Meldung erst danach an)
+    wait_until(lambda: isinstance(d.job, BuildJob) and d.progress.value() == 250 and d.issue_list.count())
     assert not d.fields.isEnabled() and d.close_button.text() == __import__("mapeditor.i18n", fromlist=["tr"]).tr("Hide") and d.state == "building"
     assert "Generator läuft" in d.phase.text()
     assert "KO-01" in d.issue_list.item(0).text()
@@ -125,7 +126,10 @@ def test_build_journey_progress_result_snapshot_and_playtest(builder, tmp_path):
     wait_until(lambda: d.job is None)
     assert "Paket geprüft" in d.phase.text() and d.progress.value() == 1000
     assert d.explorer_button.isEnabled() and d.report_button.isEnabled()
-    assert "SHA-256: 123" in d.result_text.toPlainText()
+    # Technische Angaben erst nach einem Klick (zweiter Erstnutzer-Test, Befund 35)
+    assert "SHA-256" not in d.result_text.toPlainText() and not d.tech_button.isHidden() and d.tech_text.isHidden() and d.copy_button.isHidden()
+    QTest.mouseClick(d.tech_button, Qt.LeftButton)
+    assert "SHA-256: 123" in d.tech_text.text() and not d.tech_text.isHidden() and not d.copy_button.isHidden()
     assert "Nur Diagnose auf stderr" in d.log.toPlainText()
     assert (Path(d.record["ausgabe"]) / "eingabe" / "definition.json").is_file()
     assert read_json(Path(d.record["ausgabe"]) / "eingabe" / "definition.json")["name"] == "Gespeicherter Bau"
@@ -324,7 +328,7 @@ def test_source_package_cli_utf8_and_isolated_workspace(tmp_path):
                             capture_output=True, cwd=tmp_path,
                             env=dict(os.environ, MAPEDITOR_WERKZEUG_ARBEIT=str(tmp_path)), timeout=20)
     assert result.returncode == 1
-    assert "Prüfungen" in result.stdout.decode("utf-8") and "vollständig" in result.stdout.decode("utf-8")
+    assert "checks, " in result.stdout.decode("utf-8") and "complete" in result.stdout.decode("utf-8")
     assert (tmp_path / "werkzeug-pruefung" / "testausgabe" / "pakete" / "_pruefen").is_dir()
 
 

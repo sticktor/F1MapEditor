@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import zipfile
 
-from .i18n import meldung, tr
+from .i18n import N_, meldung, tr
 
 #: Download-Seite des Mods (öffnet im Standardbrowser des Nutzers)
 CARRIER_URL = "https://www.overtake.gg/downloads/algarve-international-circuit-portimao-for-f1-25.87333/"
@@ -42,11 +42,11 @@ def carrier_target(version=RECOMMENDED):
 #: Garage geladen haben und deren Welt dabei stimmig aussah; Reihenfolge wie im Kalender.
 #: Im Spiel getestete Grundpakete (Basistest 1./2.12.2026: alle Kalenderstrecken außer Monaco laden, Welt geprüft)
 GAME_CARRIERS = {"melbourne": "Melbourne", "shanghai": "Shanghai", "suzuka": "Suzuka", "bahrain": "Bahrain",
-                 "jeddah": "Jeddah", "miami": "Miami", "imola": "Imola", "catalunya": "Barcelona-Catalunya",
-                 "montreal": "Montréal", "austria": "Spielberg", "silverstone": "Silverstone",
+                 "jeddah": N_("Jeddah"), "miami": "Miami", "imola": "Imola", "catalunya": "Barcelona",
+                 "montreal": "Montreal", "austria": "Spielberg", "silverstone": "Silverstone",
                  "spa_francorchamps": "Spa-Francorchamps", "hungaroring": "Hungaroring", "zandvoort": "Zandvoort",
-                 "monza": "Monza", "madrid": "Madrid", "baku": "Baku", "singapore": "Singapore", "texas": "Austin",
-                 "mexico": "Mexico City", "brazil": "Interlagos", "las_vegas": "Las Vegas", "losail": "Losail",
+                 "monza": "Monza", "madrid": "Madrid", "baku": "Baku", "singapore": N_("Singapore"), "texas": "Austin",
+                 "mexico": N_("Mexico City"), "brazil": "Interlagos", "las_vegas": "Las Vegas", "losail": "Lusail",
                  "abu_dhabi": "Abu Dhabi", "austria_reverse": "Spielberg (reverse)",
                  "silverstone_reverse": "Silverstone (reverse)", "zandvoort_reverse": "Zandvoort (reverse)"}
 
@@ -105,7 +105,7 @@ def inspect_carrier(path):
     spiel = str((manifest.get("mapeditor") or {}).get("spieltraeger") or "")
     if spiel:                                         # Trägerpaket aus dem eigenen Spiel (game_carrier_target)
         result["spiel"] = spiel
-        result["version"] = GAME_CARRIERS.get(spiel) or UNSUITABLE_GAME_CARRIERS.get(spiel, spiel)
+        result["version"] = track_name(spiel)
         if spiel not in GAME_CARRIERS and spiel not in UNSUITABLE_GAME_CARRIERS:
             result["problem"] = tr("The base package was made from the game track “{code}”, which is not supported.", code=spiel)
         elif not erp or erp not in names:
@@ -222,7 +222,7 @@ DEFAULT_GAME_CARRIER = "silverstone"
 #: Kalenderstrecken, die der Werkzeugkasten als Träger extrahieren kann, die aber noch nicht im Spiel getestet sind:
 #: in der Auswahl sichtbar, nicht wählbar
 PLANNED_GAME_CARRIERS = {}
-#: Nur für die Strecke selbst (Monaco: keine freie Fläche): Steht nur zur Auswahl, wenn das Projekt genau diese Strecke importiert
+#: Nur für die Strecke selbst (Monaco: keine freie Fläche): Ist nur wählbar, wenn das Projekt genau diese Strecke importiert
 #: hat und der Bau das Original behält (Nutzer 25.12.2026). Für jede andere Strecke ungeeignet (4.12.2026); ihr Verlauf lässt sich
 #: auch in ein anderes Grundpaket bauen (``ERSATZ_GRUNDPAKET``)
 UNSUITABLE_GAME_CARRIERS = {"monaco": "Monaco"}
@@ -309,10 +309,13 @@ def original_summary(status):
 
 
 def track_name(track):
-    """Name einer Spielstrecke in der Sprache der Oberfläche; Rückwärtsstrecken mit Zusatz (25.12.2026)."""
-    if str(track or "").endswith(REVERSE):
+    """Name einer Spielstrecke in der Sprache der Oberfläche, überall derselbe (zweiter Erstnutzer-Test, Befund 23: „Singapore“ neben
+    „Singapur“); Rückwärtsstrecken mit Zusatz (25.12.2026). Unbekannte Codes lesbar geschrieben."""
+    track = str(track or "")
+    if track.endswith(REVERSE):
         return tr("{track} (reverse)", track=track_name(track[:-len(REVERSE)]))
-    return GAME_CARRIERS.get(track) or PLANNED_GAME_CARRIERS.get(track) or UNSUITABLE_GAME_CARRIERS.get(track) or track
+    name = GAME_CARRIERS.get(track) or PLANNED_GAME_CARRIERS.get(track) or UNSUITABLE_GAME_CARRIERS.get(track)
+    return tr(name) if name else track.replace("_", " ").title()
 
 
 def base_label(key):
@@ -346,6 +349,26 @@ def base_tip(key):
     return tr("A base package ZIP chosen by hand (Folders → Base package).")
 
 
+#: Grundpakete mit Wüste oder Sandboden ringsum (Basistest 1.12.2026, docs/welt_texturen.md); Las Vegas und Abu Dhabi sind Stadt und Küste
+DESERT_BASES = ("bahrain", "losail", "jeddah")
+
+
+def landscape_note(key, biome):
+    """Hinweis, wenn die gewählte Landschaft nicht zum Umland des Grundpakets passt, sonst ``""`` (Nutzer 2.1.2027, zweiter
+    Erstnutzer-Test, Befund 32: Wüste als Platte in grünen Feldern). Außerhalb des Baufelds liegt auch im Spiel das Land des Grundpakets."""
+    track = game_track(key)
+    if not key or key == FILE_KEY or biome not in ("standard", "wueste") or (biome == "wueste") == (track in DESERT_BASES):
+        return ""
+    name = track_name(track) if track else "Portimão"
+    if biome == "wueste":
+        return tr("Only your own 2 × 2 km area turns into desert. The land around it comes from the base package and stays as in {track}, in "
+                  "the game too. For desert all around, choose {other} as the base package (Build → Build settings).",
+                  track=name, other=track_name("bahrain"))
+    return tr("Only your own 2 × 2 km area is green. The land around it comes from the base package and stays desert as in {track}, in the "
+              "game too. For green all around, choose {other} as the base package (Build → Build settings).",
+              track=name, other=track_name("silverstone"))
+
+
 def base_differences(key):
     """Was bei einem Grundpaket aus dem Spiel anders ist als beim Portimão-Mod, als Punkte für die Infozeile (UX E9,
     2.12.2026); bisher stand es nur im Tooltip des Baudialogs. Leer für Portimão und eigene Dateien."""
@@ -355,17 +378,20 @@ def base_differences(key):
     return "\n".join([tr("Unlike the Portimão mod:"),
                       "• " + tr("kerbs and distance boards come from {track} (kerb colour may not apply)",
                                 track=track_name(track)),
-                      "• " + tr("no shared base package: every track add-on is about 0.6 GB")])
+                      "• " + tr("no shared base package: every track add-on is about 0.5 to 0.9 GB")])
 
 
 def base_choices(toolkit, own_track=None):
     """Auswahl für Projekt und Baudialog: ``[{key, label, enabled, tip}]`` (geplante Spielstrecken nicht wählbar). ``own_track``:
-    importierte Spielstrecke, deren Grundpaket nur für sie selbst taugt (Monaco); nur dann steht es mit in der Liste."""
+    importierte Spielstrecke, deren Grundpaket nur für sie selbst taugt (Monaco); nur dann ist es wählbar, sonst steht es mit dem
+    Grund ausgegraut da (zweiter Erstnutzer-Test, Befund 24: Es fehlte ohne ein Wort)."""
     game = game_carriers_available(toolkit)
     out = [{"key": PORTIMAO_KEY, "label": base_label(PORTIMAO_KEY), "enabled": True, "tip": base_tip(PORTIMAO_KEY)}]
-    for track in list(GAME_CARRIERS) + ([own_track] if own_track in UNSUITABLE_GAME_CARRIERS else []):
+    for track in list(GAME_CARRIERS) + list(UNSUITABLE_GAME_CARRIERS):
         key = game_key(track)
-        out.append({"key": key, "label": base_label(key), "enabled": game,
+        only = track in UNSUITABLE_GAME_CARRIERS and track != own_track
+        out.append({"key": key, "label": base_label(key) + (" · " + tr("only if you import {track} itself", track=track_name(track)) if only else ""),
+                    "enabled": game and not only,
                     "tip": base_tip(key) if game else tr("This program version cannot extract base packages from the game.")})
     for track in PLANNED_GAME_CARRIERS:
         key = game_key(track)
@@ -400,12 +426,24 @@ def needs_extraction(key, path):
     return bool(game_track(key)) and not (path and Path(path).is_file() and inspect_carrier(path)["ok"])
 
 
+def is_ready(key, settings=None, toolkit=None):
+    """Liegt das Grundpaket schon bereit (weder Download noch Extrahieren nötig)?"""
+    track = game_track(key)
+    if track:
+        return not needs_extraction(key, game_carrier_target(track))
+    return key == PORTIMAO_KEY and portimao_carrier(settings, toolkit) is not None
+
+
 def default_base(settings=None, toolkit=None):
-    """Vorschlag für neue Projekte: zuletzt gewählt, sonst der eingerichtete Träger, sonst aus dem Spiel (ohne Download)."""
+    """Vorschlag für neue Projekte: zuletzt gewählt, wenn es bereitliegt, sonst ein anderes fertiges Grundpaket, sonst das zuletzt gewählte,
+    sonst aus dem Spiel (ohne Download). Zweiter Erstnutzer-Test, Befund 34: Vorgewählt war Monza, das erst extrahiert werden musste, obwohl
+    Silverstone fertig dalag."""
+    choices = [c["key"] for c in base_choices(toolkit) if c["enabled"]]
+    last = str(settings.value(BASE_SETTING, "") or "") if settings is not None else ""
+    last = last if last in choices else ""
+    if last and is_ready(last, settings, toolkit):
+        return last
     if settings is not None:
-        last = str(settings.value(BASE_SETTING, "") or "")
-        if last and any(c["key"] == last and c["enabled"] for c in base_choices(toolkit)):
-            return last
         saved = saved_carrier(settings)
         if saved:
             key = key_for_carrier(saved)
@@ -413,6 +451,11 @@ def default_base(settings=None, toolkit=None):
                 return key
     if portimao_carrier(settings, toolkit):
         return PORTIMAO_KEY
+    ready = [key for key in choices if game_track(key) and is_ready(key)]
+    if ready:
+        return game_key(DEFAULT_GAME_CARRIER) if game_key(DEFAULT_GAME_CARRIER) in ready else ready[0]
+    if last:
+        return last
     if game_carriers_available(toolkit):
         return game_key(DEFAULT_GAME_CARRIER)
     return PORTIMAO_KEY

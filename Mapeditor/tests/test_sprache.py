@@ -77,15 +77,26 @@ MELDUNGEN = [
      "keine Kurvenlinien für Bremslinien (Grundpaket Portimão: 15 Haupt-Bremslinien)"),
     ("Racing line does not converge: KKT residual 0.0012", "Ideallinie konvergiert nicht: KKT-Rest 0.0012"),
     ("Geometry and driving physics", "Geometrie und Fahrphysik"),
-    ("Track edge outside X/Z ±1024 m at 12 stations (including offset (0, 0, 0))",
-     "Fahrbahnrand an 12 Stationen außerhalb X/Z ±1024 m (inkl. Versatz (0, 0, 0))"),
+    ("Track edge outside the play area (±1024 m) at 12 places (including the game world offset (0, 0, 0))",
+     "Fahrbahnrand an 12 Stellen außerhalb des Spielbereichs (±1024 m, samt Spielweltversatz (0, 0, 0))"),
     ("rechts: less than 2.5 m of space to the next part of the track at 3 stations (barrier set to minimum distance)",
      "rechts: an 3 Stationen weniger als 2.5 m Platz bis zum nächsten Streckenteil (Barriere auf Mindestabstand gesetzt)"),
     ("Object b1 stands on asphalt/randstein", "Objekt b1 steht auf asphalt/randstein"),
-    ("Track extends beyond the hole of the outer terrain: the build will stop. Under Tools, set the game world offset to "
-     "[69, 0, -18]",
-     "Strecke ragt über das Loch des Außenterrains hinaus: Der Bau bricht ab. Unter Werkzeuge den Spielweltversatz auf "
-     "[69, 0, -18] stellen"),
+    ("On the map the track sticks out of the free area of the base package by 263 m on the left and by 551 m at the top: "
+     "the build will stop until it is moved",
+     "Die Strecke ragt auf der Karte links um 263 m und oben um 551 m über das freie Feld des Grundpakets hinaus: Der Bau "
+     "bricht ab, bis sie verschoben ist"),
+    ("On the map the track sticks out of the free area of the base package by 12 m at the bottom: the build will stop until it is moved",
+     "Die Strecke ragt auf der Karte unten um 12 m über das freie Feld des Grundpakets hinaus: Der Bau bricht ab, bis sie verschoben ist"),
+    # angehängter Zusatz: vorhanden, leer
+    ("Collision: 2 boxes (24 triangles) for own models in the driving physics, without ground: haus",
+     "Kollision: 2 Quader (24 Dreiecke) für eigene Modelle in der Fahrphysik, ohne Boden: haus"),
+    ("Objects of the original removed in the changed area: none; 0 triangles from 0 combined models",
+     "Objekte des Originals im geänderten Bereich entfernt: keine; 0 Dreiecke aus 0 zusammengefassten Modellen"),
+    ("bahn.rar cannot be unpacked on this computer. Unpack it yourself and choose the track folder.",
+     "bahn.rar lässt sich auf diesem Rechner nicht entpacken. Bitte selbst entpacken und den Streckenordner wählen."),
+    ("Collision: 2 boxes (24 triangles) for own models in the driving physics",
+     "Kollision: 2 Quader (24 Dreiecke) für eigene Modelle in der Fahrphysik"),
 ]
 
 
@@ -171,7 +182,7 @@ def test_englisches_fenster(app, point_project, englisch):
         menus = [a.text() for a in w.menuBar().actions()]
         assert menus == ["&Project", "&Edit", "&View", "&Map", "&Tools", "&Help"]
         tools = {a.text() for a in w.toolbar.actions()}
-        assert {"Select", "Points", "Check", "Build", "Playtest"} <= tools
+        assert {"Select", "Points", "Check", "Build", "Test notes"} <= tools
         tabs = [w.results.tabText(i) for i in range(w.results.count())]
         assert tabs[:4] == ["Height profile", "Banking", "Cross-section", "Speed"]
         assert "Analysis" in tabs

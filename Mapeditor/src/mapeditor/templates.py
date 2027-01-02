@@ -7,11 +7,10 @@ import random
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout,
-)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout)
 
+from .eingaben import QComboBox, QDoubleSpinBox, QSpinBox
 from .i18n import N_, tr
 from .ux import zahl
 from . import traeger
@@ -498,12 +497,12 @@ class SuggestionDialog(QDialog):
         self.seed = QSpinBox()
         self.seed.setRange(0, 999999)
         self.seed.setValue(random.randint(1, 999999) if seed is None else seed)
-        self.seed.setAccessibleName(tr("Seed"))
+        self.seed.setAccessibleName(tr("Random seed"))
         self.dice = QPushButton(tr("Roll dice"))
         self.dice.clicked.connect(lambda: self.seed.setValue(random.randint(1, 999999)))
         row.addWidget(self.seed, 1)
         row.addWidget(self.dice)
-        form.addRow(tr("Seed"), row)
+        form.addRow(tr("Random seed"), row)
         self.length = QDoubleSpinBox()
         self.length.setRange(4000, 6000)
         self.length.setSingleStep(100)
@@ -511,14 +510,14 @@ class SuggestionDialog(QDialog):
         self.length.setValue(5000)
         self.length.setSuffix(" m")
         self.length.setAccessibleName(tr("Track length"))
-        form.addRow(tr("Length"), self.length)
+        form.addRow(tr("Length"), self._mit_bereich(self.length, " m"))
         self.curves = QSpinBox()
         self.curves.setRange(6, 30)
         self.curves.setValue(14)
         self.curves.setAccessibleName(tr("Number of corners"))
         self.curves.setToolTip(tr(("Guide value; the actually counted number of corners appears in the status bar "
                                    "after generating.")))
-        form.addRow(tr("Number of corners (guide value)"), self.curves)
+        form.addRow(tr("Number of corners (guide value)"), self._mit_bereich(self.curves))
         self.radius = QDoubleSpinBox()
         self.radius.setRange(10, 100)
         self.radius.setDecimals(0)
@@ -526,7 +525,7 @@ class SuggestionDialog(QDialog):
         self.radius.setSuffix(" m")
         self.radius.setAccessibleName(tr("Minimum radius"))
         self.radius.setToolTip(tr("Smallest corner radius of the centreline; original tracks from 7.5 m (Bahrain)."))
-        form.addRow(tr("Minimum radius"), self.radius)
+        form.addRow(tr("Minimum radius"), self._mit_bereich(self.radius, " m"))
         self.base = BaseChoice(toolkit, base)
         _fit_to_text(self)
         form.addRow(tr(BASE_LABEL), self.base)
@@ -537,6 +536,17 @@ class SuggestionDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
+
+    @staticmethod
+    def _mit_bereich(feld, einheit=""):
+        """Feld mit dem erlaubten Bereich daneben: Zahlen außerhalb setzt Qt stumm auf die Grenze (Erstnutzer-Test, Befund 11)."""
+        zeile = QHBoxLayout()
+        zeile.addWidget(feld, 1)
+        bereich = QLabel(tr("{von} to {bis}", von=zahl(feld.minimum(), 0), bis=zahl(feld.maximum(), 0)) + einheit)
+        bereich.setObjectName("bereich")
+        bereich.setStyleSheet("color: #9BA9B6;")
+        zeile.addWidget(bereich)
+        return zeile
 
     def values(self):
         return {"seed": self.seed.value(), "length_m": self.length.value(), "curves": self.curves.value(),

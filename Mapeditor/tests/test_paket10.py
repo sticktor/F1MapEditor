@@ -158,7 +158,7 @@ def test_3d_hinweis_so_breit_wie_sein_text(app):
     assert zeilen <= 2
     from pathlib import Path
     quelle = (Path(__file__).resolve().parents[1] / "src" / "mapeditor" / "ansicht3d_ui.py").read_text(encoding="utf-8")
-    assert "horizontalAdvance(self.hinweis.text())" in quelle
+    assert 'horizontalAdvance(z) for z in self.hinweis.text().split("\\n"))' in quelle       # breiteste Zeile
 
 
 def test_gesperrter_build_knopf_ist_grau(strecke):

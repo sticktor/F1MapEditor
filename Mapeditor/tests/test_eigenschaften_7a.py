@@ -65,12 +65,17 @@ def test_klappliste_in_denselben_gruppen_mit_punkten(beispiel):
 
 
 def test_eigene_werte_je_kategorie():
-    raw = {"boxengasse": {"aktiv": True}, "drs": {"zonen": [{"erkennung_m": 1}]}, "fahrbahn": {"abschnitte": [{"von_s": 0}]},
+    raw = {"boxengasse": {"aktiv": True, "breite": 14}, "drs": {"zonen": [{"erkennung_m": 1}]}, "fahrbahn": {"abschnitte": [{"von_s": 0}]},
            "kurven": {"einzeln": []}, "mittellinie": {"art": "segmente", "glaettung_m": 5}, "x_mode": {"zonen": []},
            "kameras": {"mitfuehren": False}}
     eigene = uebersicht_ui.eigene_werte(raw, {"bauen": {"streckenname": "X"}})
     assert eigene == {"boxengasse", "drs_zonen", "sections", "mittellinie", "kameras", "aussehen"}
     assert uebersicht_ui.eigene_werte({}, {}) == set()
+    neu = Project()                                                       # was der Editor jeder Strecke mitgibt, ist kein eigener Wert
+    assert uebersicht_ui.eigene_werte(neu.raw, neu.manifest) == set()
+    neu.raw["ideallinie"]["randstein_nutzen"] = 0.0
+    neu.raw["boxengasse"]["aktiv"] = False
+    assert uebersicht_ui.eigene_werte(neu.raw, neu.manifest) == {"ideallinie", "boxengasse"}
 
 
 def test_uebersicht_ohne_segmentstart_bei_kontrollpunkten(app, point_project):
@@ -131,7 +136,7 @@ def test_raster_im_baudialog_sofort_im_projekt(beispiel):
     try:
         d.grid_size.setCurrentIndex(d.grid_size.findData(26))
         assert w.document.project.manifest["bauen"]["raster"] == 26
-        assert w.document.undo.undoText() == "Rastergröße"                     # ein Schritt, Strg+Z nimmt ihn zurück
+        assert w.document.undo.undoText() == "Starterfeld"                     # ein Schritt, Strg+Z nimmt ihn zurück
         w.document.undo.undo()
         assert not (w.document.project.manifest.get("bauen") or {}).get("raster")
     finally:

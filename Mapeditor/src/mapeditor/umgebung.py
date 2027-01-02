@@ -16,7 +16,7 @@ import re
 
 import numpy as np
 
-from .i18n import N_
+from .i18n import N_, tr
 
 SCHEMA = 1
 DATEI = "umgebung.json"
@@ -82,11 +82,11 @@ BERG_ENTFERNUNG_MAX = 12000.0
 #: Berge: Lochrand bleibt fest (10 m), Übergang 150 m (Regel UMG_BERG_RAND)
 BERG_RAND_M = 160.0
 
-KATEGORIEN = ("baum", "busch", "palme", "gebaeude", "zelt", "moebel", "flagge", "licht", "sonstiges")
-KATEGORIE_NAMEN = {"baum": N_("Trees"), "busch": N_("Bushes"), "palme": N_("Palms"), "gebaeude": N_("Buildings"),
+KATEGORIEN = ("tribuene", "baum", "busch", "palme", "gebaeude", "zelt", "moebel", "flagge", "licht", "sonstiges")
+KATEGORIE_NAMEN = {"tribuene": N_("Grandstands"), "baum": N_("Trees"), "busch": N_("Bushes"), "palme": N_("Palms"), "gebaeude": N_("Buildings"),
                    "zelt": N_("Tents"), "moebel": N_("Furniture"), "flagge": N_("Flags"), "licht": N_("Lights"),
                    "sonstiges": N_("Other")}
-KATEGORIE_FARBEN = {"baum": "#4CAF50", "busch": "#9CCC65", "palme": "#26C6A0", "gebaeude": "#C8B08A", "zelt": "#EF6F6C",
+KATEGORIE_FARBEN = {"tribuene": "#67D9F5", "baum": "#4CAF50", "busch": "#9CCC65", "palme": "#26C6A0", "gebaeude": "#C8B08A", "zelt": "#EF6F6C",
                     "moebel": "#BA68C8", "flagge": "#FFB74D", "licht": "#FFE45C", "sonstiges": "#90A4AE"}
 UNBEKANNT_FARBE = "#8D9BA9"
 UNBEKANNT_RADIUS_M = 3.0
@@ -102,19 +102,19 @@ def _zahl(wert, name, standard=None):
     if wert is None and standard is not None:
         return float(standard)
     if isinstance(wert, bool) or not isinstance(wert, (int, float)) or not math.isfinite(wert):
-        raise ValueError(f"{name}: Zahl erwartet")
+        raise ValueError(tr("{name}: a number is expected", name=name))
     return float(wert)
 
 
 def normalisiere_objekt(objekt):
     """Ein Objekt mit Standardwerten; unbekannte Schlüssel bleiben erhalten (``ValueError`` bei ungültigen Werten)."""
     if not isinstance(objekt, dict):
-        raise ValueError("Objekt: Eintrag erwartet")
+        raise ValueError(tr("Object: an entry is expected"))
     ergebnis = dict(objekt)
     if not isinstance(objekt.get("id"), str) or not objekt["id"]:
-        raise ValueError("Objekt: id (Text) fehlt")
+        raise ValueError(tr("Object: id (text) is missing"))
     if not isinstance(objekt.get("modell"), str) or not objekt["modell"]:
-        raise ValueError(f"Objekt {objekt['id']}: modell fehlt")
+        raise ValueError(tr("Object {id}: modell is missing", id=objekt["id"]))
     ergebnis["x"] = _zahl(objekt.get("x"), "x")
     ergebnis["z"] = _zahl(objekt.get("z"), "z")
     ergebnis["hoehe_m"] = _zahl(objekt.get("hoehe_m"), "hoehe_m", 0.0)
@@ -123,10 +123,10 @@ def normalisiere_objekt(objekt):
     gruppe = objekt.get("gruppe", "")
     ergebnis["gruppe"] = "" if gruppe is None else str(gruppe)
     if "boden" in objekt and objekt["boden"] not in BODEN_MODI:
-        raise ValueError(f"Objekt {objekt['id']}: boden muss {', '.join(BODEN_MODI)} sein")
+        raise ValueError(tr("Object {id}: boden must be one of {werte}", id=objekt["id"], werte=", ".join(BODEN_MODI)))
     if "ueber_fahrbahn" in objekt:     # Tor/Brücke über der Bahn, gewollt (20.11.2026)
         if not isinstance(objekt["ueber_fahrbahn"], bool):
-            raise ValueError(f"Objekt {objekt['id']}: ueber_fahrbahn muss true/false sein")
+            raise ValueError(tr("Object {id}: ueber_fahrbahn must be true or false", id=objekt["id"]))
         if not objekt["ueber_fahrbahn"]:
             ergebnis.pop("ueber_fahrbahn")
     return ergebnis
@@ -135,35 +135,35 @@ def normalisiere_objekt(objekt):
 def normalisieren(daten):
     """Standardwerte setzen, Typen prüfen; unbekannte Schlüssel bleiben (``ValueError`` bei ungültigen Daten)."""
     if not isinstance(daten, dict):
-        raise ValueError("umgebung.json: Objekt erwartet")
+        raise ValueError(tr("umgebung.json: a JSON object is expected"))
     if daten.get("schema", SCHEMA) != SCHEMA:
-        raise ValueError(f"umgebung.json: unbekannte Fassung {daten.get('schema')!r}")
+        raise ValueError(tr("umgebung.json: unknown version {fassung}", fassung=daten.get("schema")))
     ergebnis = dict(daten)
     ergebnis["schema"] = SCHEMA
     ergebnis["bodenbewuchs"] = bool(daten.get("bodenbewuchs", True))
     objekte = daten.get("objekte", [])
     if not isinstance(objekte, list):
-        raise ValueError("objekte: Liste erwartet")
+        raise ValueError(tr("{name}: a list is expected", name="objekte"))
     ergebnis["objekte"] = [normalisiere_objekt(o) for o in objekte]
     ids = [o["id"] for o in ergebnis["objekte"]]
     if "gelaende" in daten:
         gelaende = daten["gelaende"]
         if not isinstance(gelaende, dict):
-            raise ValueError("gelaende: Eintrag erwartet")
+            raise ValueError(tr("{name}: an entry is expected", name="gelaende"))
         gelaende = dict(gelaende)
         for art in FORM_ARTEN:
             liste = gelaende.get(art, [])
             if not isinstance(liste, list):
-                raise ValueError(f"gelaende.{art}: Liste erwartet")
+                raise ValueError(tr("{name}: a list is expected", name="gelaende." + art))
             gelaende[art] = [normalisiere_form(art, f) for f in liste]
             ids += [f["id"] for f in gelaende[art]]
         ergebnis["gelaende"] = gelaende
     if len(set(ids)) != len(ids):
-        raise ValueError("objekte: ids müssen eindeutig sein")
+        raise ValueError(tr("objekte: every id may occur only once"))
     if "vorderseiten" in daten:
         vs = daten["vorderseiten"]
         if not isinstance(vs, dict):
-            raise ValueError("vorderseiten: Eintrag erwartet")
+            raise ValueError(tr("{name}: an entry is expected", name="vorderseiten"))
         ergebnis["vorderseiten"] = {str(m): _zahl(w, f"vorderseiten {m}") % 360.0 for m, w in vs.items()}
     return ergebnis
 
@@ -171,13 +171,14 @@ def normalisieren(daten):
 def normalisiere_form(art, form):
     """Hügel oder Berg mit geprüften Werten (``ValueError`` bei Fehlern); unbekannte Schlüssel bleiben."""
     if not isinstance(form, dict) or not isinstance(form.get("id"), str) or not form["id"]:
-        raise ValueError(f"gelaende.{art}: Eintrag mit id erwartet")
+        raise ValueError(tr("{name}: an entry with an id is expected", name="gelaende." + art))
     ergebnis = dict(form)
     for feld in ("x", "z", "hoehe_m", "radius_m"):
         ergebnis[feld] = _zahl(form.get(feld), feld)
     for feld, (unten, oben) in FORM_GRENZEN[art].items():
         if not unten <= ergebnis[feld] <= oben:
-            raise ValueError(f"{form['id']}: {feld} {ergebnis[feld]:g} außerhalb {unten:g}…{oben:g}")
+            raise ValueError(tr("{id}: {feld} {wert} is outside {unten}…{oben}", id=form["id"], feld=feld,
+                                wert="%g" % ergebnis[feld], unten="%g" % unten, oben="%g" % oben))
     return ergebnis
 
 
@@ -209,7 +210,7 @@ def lade_text(text):
     try:
         return normalisieren(json.loads(text.lstrip("﻿")))
     except json.JSONDecodeError as fehler:
-        raise ValueError(f"umgebung.json: kein gültiges JSON ({fehler})") from fehler
+        raise ValueError(tr("umgebung.json: not valid JSON ({fehler})", fehler=fehler)) from fehler
 
 
 # ------------------------------------------------------------------ Objekte
@@ -366,6 +367,115 @@ def grundriss(objekt, index):
             for lx, lz in ((lo[0], lo[2]), (hi[0], lo[2]), (hi[0], hi[2]), (lo[0], hi[2]))]
 
 
+#: Kategorien, die als Pflanzen gelten: Sie dürfen dicht stehen und ersetzen höchstens eine andere Pflanze an derselben Stelle
+PFLANZEN = ("baum", "busch", "palme")
+#: Pflanzen verschwinden, wenn ihr Stamm unter dem neuen Modell oder so nah daneben steht (m)
+STAMM_ABSTAND_M = 1.0
+#: andere Objekte, wenn das neue Modell mindestens diesen Anteil ihres Grundrisses bedeckt
+ERSETZT_AB = 0.5
+
+
+#: Gruppennamen, die der Werkzeugkasten vergibt (``strecke/assistent_kulisse.py``): gespeichert bleiben sie englisch, gezeigt übersetzt
+GRUPPEN_NAMEN = {"Assistant: Grandstands": N_("Assistant: Grandstands"), "Assistant: Tree belt": N_("Assistant: Tree belt"),
+                 "Assistant: Street circuit": N_("Assistant: Street circuit"), "Assistant: Parkland": N_("Assistant: Parkland"),
+                 "Assistant: Desert": N_("Assistant: Desert"), "Assistant: Coast": N_("Assistant: Coast")}
+
+
+def gruppe_anzeige(gruppe) -> str:
+    """Name einer Objektgruppe in der Sprache der Oberfläche (zweiter Erstnutzer-Test, Befund 26: „Assistant: Parkland“)."""
+    return tr(GRUPPEN_NAMEN[gruppe]) if gruppe in GRUPPEN_NAMEN else str(gruppe or "")
+
+
+def gruppe_gespeichert(text) -> str:
+    """Umkehrung für Eingabefelder: der übersetzte Name wird wieder der gespeicherte."""
+    return next((g for g in GRUPPEN_NAMEN if gruppe_anzeige(g) == text), text)
+
+
+def kategorie_von(objekt, index):
+    """Katalogkategorie eines gesetzten Objekts (None, wenn das Modell unbekannt ist)."""
+    return ((index or {}).get(objekt.get("modell")) or {}).get("kategorie")
+
+
+def _umlauf(ecken):
+    """Doppelte Fläche eines Vielecks mit Vorzeichen (positiv gegen den Uhrzeigersinn in x/z)."""
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ecken, ecken[1:] + ecken[:1]))
+
+
+def ueberdeckung(a, b):
+    """Gemeinsame Fläche zweier konvexer Grundrisse in m² (Sutherland–Hodgman)."""
+    rest, rand = list(a), list(b) if _umlauf(b) >= 0 else list(b)[::-1]
+    for (ax, az), (bx, bz) in zip(rand, rand[1:] + rand[:1]):
+        seite = [(bx - ax) * (z - az) - (bz - az) * (x - ax) for x, z in rest]
+        neu = []
+        for i, (p, sp) in enumerate(zip(rest, seite)):
+            q, sq = rest[(i + 1) % len(rest)], seite[(i + 1) % len(rest)]
+            if sp >= 0:
+                neu.append(p)
+            if (sp >= 0) != (sq >= 0):
+                t = sp / (sp - sq)
+                neu.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+        rest = neu
+        if len(rest) < 3:
+            return 0.0
+    return abs(_umlauf(rest)) / 2.0
+
+
+def im_grundriss(ecken, x, z, rand=0.0):
+    """Liegt (x, z) im konvexen Grundriss oder höchstens ``rand`` Meter neben einer Kante?"""
+    ecken = list(ecken) if _umlauf(ecken) >= 0 else list(ecken)[::-1]
+    for (ax, az), (bx, bz) in zip(ecken, ecken[1:] + ecken[:1]):
+        lang = math.hypot(bx - ax, bz - az)
+        if lang > 1e-9 and ((bx - ax) * (z - az) - (bz - az) * (x - ax)) / lang < -rand:
+            return False
+    return True
+
+
+def verdeckt(neue, vorhanden, index) -> set:
+    """Kennungen der Objekte, die ``neue`` ersetzen (Nutzer 2.1.2027; zweiter Erstnutzer-Test, Befund 11): Pflanzen, deren Stamm unter dem
+    neuen Modell steht, und andere Objekte, die es mindestens zur Hälfte bedeckt. Eine Bank im Zelt oder zwei Tribünen dicht nebeneinander
+    bleiben also stehen. Eine neue Pflanze ersetzt nur eine andere an derselben Stelle (zweiter Klick auf denselben Baum), ein Tor über der
+    Fahrbahn wird nie ersetzt."""
+    alte = [o for o in vorhanden if not o.get("ueber_fahrbahn")]
+    weg = set()
+    if not alte:
+        return weg
+    index = index or {}
+    lage = np.array([(float(o["x"]), float(o["z"])) for o in alte])
+    weite = np.array([_reichweite(o, index) for o in alte])
+    for o in neue:
+        if kategorie_von(o, index) in PFLANZEN:
+            nah = np.hypot(lage[:, 0] - float(o["x"]), lage[:, 1] - float(o["z"])) <= STAMM_ABSTAND_M
+            weg.update(alte[i]["id"] for i in np.flatnonzero(nah) if kategorie_von(alte[i], index) in PFLANZEN)
+            continue
+        ecken = grundriss(o, index)
+        if not ecken:
+            continue                                 # unbekannte Größe: nichts ersetzen
+        reichweite = _reichweite(o, index)
+        nah = np.hypot(lage[:, 0] - float(o["x"]), lage[:, 1] - float(o["z"])) <= reichweite + weite + STAMM_ABSTAND_M
+        for i in np.flatnonzero(nah):
+            alt = alte[i]
+            if alt["id"] in weg:
+                continue
+            if kategorie_von(alt, index) in PFLANZEN:
+                treffer = im_grundriss(ecken, float(alt["x"]), float(alt["z"]), STAMM_ABSTAND_M)
+            else:
+                andere = grundriss(alt, index)
+                flaeche = abs(_umlauf(andere)) / 2.0 if andere else 0.0
+                treffer = flaeche > 0 and ueberdeckung(andere, ecken) >= ERSETZT_AB * flaeche
+            if treffer:
+                weg.add(alt["id"])
+    return weg
+
+
+def _reichweite(objekt, index):
+    """Abstand des fernsten Grundrisspunkts vom Aufstellpunkt in Metern (ohne AABB der Kreis der Karte)."""
+    eintrag = index.get(objekt.get("modell")) or {}
+    lo, hi = eintrag.get("aabb_min"), eintrag.get("aabb_max")
+    if not lo or not hi:
+        return objekt_radius(objekt, index)
+    return math.hypot(max(abs(lo[0]), abs(hi[0])), max(abs(lo[2]), abs(hi[2]))) * float(objekt.get("skala", 1.0))
+
+
 def drehung_zur_strecke(objekt, index, punkt, korrekturen=None):
     """``drehung_grad``, mit der die Vorderseite des Objekts auf ``punkt`` (x, z) zeigt (gerundet auf 0,1°)."""
     ziel = winkel(punkt[0] - float(objekt["x"]), punkt[1] - float(objekt["z"]))
@@ -388,7 +498,16 @@ def naechster_punkt(punkte, x, z):
 
 def objekt_farbe(objekt, index):
     eintrag = index.get(objekt.get("modell"))
-    return KATEGORIE_FARBEN.get((eintrag or {}).get("kategorie"), UNBEKANNT_FARBE) if eintrag else UNBEKANNT_FARBE
+    return KATEGORIE_FARBEN.get(kategorie(eintrag), UNBEKANNT_FARBE) if eintrag else UNBEKANNT_FARBE
+
+
+def kategorie(eintrag):
+    """Kategorie, unter der der Editor ein Modell zeigt: die des Katalogs, Tribünen aber für sich (sie lagen unter
+    „Buildings“ zwischen 1.500 Gebäuden; Erstnutzer-Test, Befund 13). ``eintrag["kategorie"]`` bleibt, wie sie ist."""
+    art = (eintrag or {}).get("kategorie")
+    if art in ("gebaeude", "sonstiges") and "grandstand" in str(eintrag.get("name") or eintrag.get("modell") or "").lower():
+        return "tribuene"
+    return art
 
 
 def gruppen(objekte):
@@ -685,6 +804,16 @@ def _im_bereich(s, von, bis, laenge):
     s = np.asarray(s, float) % laenge
     von, bis = float(von) % laenge, float(bis) % laenge
     return (von <= s) & (s <= bis) if von <= bis else (s >= von) | (s <= bis)
+
+
+def reihen_breite(eintrag, vorne_grad=270.0, ausrichtung="strecke"):
+    """Ausdehnung eines Modells entlang der Strecke, wenn es in einer Reihe steht (``ausrichtung`` wie bei ``reihe``)."""
+    lo, hi = (eintrag or {}).get("aabb_min"), (eintrag or {}).get("aabb_max")
+    if not lo or not hi:
+        return 0.0
+    ex, ez = float(hi[0]) - float(lo[0]), float(hi[2]) - float(lo[2])
+    vx, vz = (abs(v) for v in richtung(vorne_grad))
+    return vz * ex + vx * ez if ausrichtung == "strecke" else vx * ex + vz * ez
 
 
 def reihe(linie, modell, von_s, bis_s, schritt_m, seite, abstand_m, *, hindernis=None, ausrichtung="strecke",

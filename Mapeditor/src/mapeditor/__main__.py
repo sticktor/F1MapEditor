@@ -17,10 +17,10 @@ def main(argv=None):
             cli_args.pop(0)
         root = toolkit_path(Path(cli_args[0]).parent if cli_args and Path(cli_args[0]).is_absolute() else None)
         if not cli_args or cli_args[0] not in allowed and Path(cli_args[0]).resolve().parent != root:
-            raise ValueError("Nur mitgelieferte Werkzeug-CLIs sind erlaubt.")
+            raise ValueError("Only the bundled toolkit CLIs are allowed.")
         script = root / Path(cli_args[0]).name
         if script.name not in allowed:
-            raise ValueError("Unbekannte Werkzeug-CLI.")
+            raise ValueError("Unknown toolkit CLI.")
         return run_tool_cli(root, script.name, cli_args[1:])
     if "--vorschau-arbeiter" in sys.argv:
         from .adapter import worker_main
@@ -37,7 +37,7 @@ def main(argv=None):
     parser.add_argument("projekt", nargs="?", help="project folder, manifest or definition JSON")
     parser.add_argument("--sprache", choices=["en", "de", "ko"],
                         help="interface language for this start (en/de/ko); otherwise the saved choice (View → Language), "
-                             "otherwise English")
+                             "on the very first start the language of Windows, otherwise English")
     args = parser.parse_args(argv)
     # Absturz- und Fehlerprotokoll (2.12.2026): in der EXE gibt es keine Konsole, Fehler gingen sonst spurlos verloren
     from . import __version__, fehlerprotokoll
@@ -55,7 +55,11 @@ def main(argv=None):
             pass
     from . import ansicht
     from .i18n import setze_sprache, tr
-    setze_sprache(args.sprache or ansicht.load_language())     # setzt auch QLocale (Zahlen, Eingabefelder)
+    allererster = ansicht.first_start()
+    erste_sprache = None if args.sprache else ansicht.first_language()     # nur beim allerersten Start
+    if allererster:
+        ansicht.prepare_first_start(__version__)
+    setze_sprache(args.sprache or erste_sprache or ansicht.load_language())     # setzt auch QLocale (Zahlen, Eingabefelder)
     from . import spielordner
     spielordner.anwenden()          # gemerkter Spielordner → EGO_SPIELORDNER für alle Arbeitsprozesse
     start = args.projekt
@@ -67,11 +71,19 @@ def main(argv=None):
     except (ValueError, OSError, TypeError, KeyError) as error:
         QMessageBox.critical(None, tr("Project could not be opened"), str(error))
         return 1
+    window.restore_window()
     window.show()
+    if erste_sprache not in (None, "en"):
+        window.show_first_language()
     # Release Notes nach einem Update, dann (einmal am Tag) nach einer neuen Version suchen (aktualisierung_ui)
+    # Davor: Arbeit anbieten, die ein Absturz oder Stromausfall liegen ließ (eine Frage nach der anderen)
     from PySide6.QtCore import QTimer
     from . import aktualisierung_ui
-    QTimer.singleShot(800, lambda: aktualisierung_ui.beim_start(window))
+
+    def nach_dem_start():
+        window.offer_lost_work()
+        QTimer.singleShot(800, lambda: aktualisierung_ui.beim_start(window))
+    QTimer.singleShot(0, nach_dem_start)
     return app.exec()
 
 

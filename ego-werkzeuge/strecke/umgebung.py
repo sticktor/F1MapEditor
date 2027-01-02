@@ -575,7 +575,7 @@ def katalog_dateien(tracks: str) -> List[str]:
     return erg
 
 
-def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protokoll=None) -> dict:
+def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protokoll=None, fortschritt=None) -> dict:
     """Kulissenmodelle aller Spielstrecken (Vertrag Abschnitt 2).
 
     Liest die Inhaltsverzeichnisse aller Strecken-ERPs unter ``<Spielordner>/2025_asset_groups/environment_package/
@@ -583,7 +583,8 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
     Träger-ERP oder -Paket für ``im_traeger`` und Modelle, die nur der Träger hat (Quelle ``traeger``);
     ``"standard"`` = Portimão-Träger des Werkzeugkastens, falls vorhanden; None = ohne.
     Zwischenspeicher: ``cache`` bzw. ``%LOCALAPPDATA%\\ego-werkzeuge\\umgebung_katalog.json``; er gilt, solange
-    Spielordner (Zahl, Größe, Zeit der ERPs) und Träger unverändert sind (``neu=True`` erzwingt den Neuaufbau)."""
+    Spielordner (Zahl, Größe, Zeit der ERPs) und Träger unverändert sind (``neu=True`` erzwingt den Neuaufbau).
+    ``fortschritt(anteil)``: 0 bis 1 während des Neuaufbaus (das Einlesen der Verzeichnisse macht 95 % der Zeit aus)."""
     from ego import parallel
     t0 = time.time()
     so = spielordner_finden(spielordner)
@@ -607,8 +608,9 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
         except (OSError, ValueError):
             pass
     log = protokoll or (lambda *_: None)
-    log("Katalog: %d Strecken-ERPs lesen …" % len(dateien))
-    toc = parallel.abbilden(_toc_lesen, dateien, aufwand=[os.path.getsize(f) for f in dateien])
+    log("Catalogue: reading %d track files …" % len(dateien))
+    toc = parallel.abbilden(_toc_lesen, dateien, aufwand=[os.path.getsize(f) for f in dateien],
+                            fortschritt=(lambda a: fortschritt(0.95 * a)) if fortschritt else None)
     quelle, bindung, kollision, strecken, orte = {}, set(), set(), {}, []
     for pfad, modelle, bind, koll, ort in toc:
         orte += ort
@@ -643,7 +645,7 @@ def katalog(spielordner=None, neu=False, traeger="standard", cache=None, protoko
     auftraege = {}
     for b in kandidaten:
         auftraege.setdefault(quelle[b][0] if b in quelle else traeger, []).append(b)
-    log("Katalog: Größen von %d Modellen lesen …" % len(kandidaten))
+    log("Catalogue: reading the sizes of %d models …" % len(kandidaten))
     groessen = {}
     for liste in parallel.abbilden(_aabb_lesen, sorted(auftraege.items())):
         for b, lo, hi, kugel in liste:
@@ -898,21 +900,172 @@ def _netz_aus(quelle):
     return None
 
 
+def _definition_aus(quelle):
+    """Streckendefinition aus Definition (Pfad, dict, Streckendefinition); sonst None."""
+    from . import definition as dfn
+    if isinstance(quelle, dfn.Streckendefinition):
+        return quelle
+    if isinstance(quelle, dict) and "netz" not in quelle:
+        return dfn.aus_dict(quelle)
+    if isinstance(quelle, (str, os.PathLike)) and str(quelle).lower().endswith(".json"):
+        return dfn.laden(os.fspath(quelle))
+    return None
+
+
 def _mittellinie_aus(quelle):
     """Mittellinie (Stationen) aus Definition (Pfad, dict, Streckendefinition); sonst None."""
-    from . import definition as dfn, mittellinie
+    from . import mittellinie
     try:
-        if isinstance(quelle, dfn.Streckendefinition):
-            d = quelle
-        elif isinstance(quelle, dict) and "netz" not in quelle:
-            d = dfn.aus_dict(quelle)
-        elif isinstance(quelle, (str, os.PathLike)) and str(quelle).lower().endswith(".json"):
-            d = dfn.laden(os.fspath(quelle))
-        else:
-            return None
-        return mittellinie.Mittellinie(d).ref
+        d = _definition_aus(quelle)
+        return mittellinie.Mittellinie(d).ref if d is not None else None
     except (ValueError, KeyError, TypeError, OSError):
         return None
+
+
+#: Regeln UM-14/UM-15 (Erstnutzer-Test, Befund 10): Kategorien mit festem Baukörper und Spielraum rundum. Die Modell-AABB ist
+#: größer als der Baukörper (Dachüberstand, Fahnen), deshalb zählt erst, was tiefer als der Spielraum hineinragt
+BAUKOERPER = ("gebaeude", "zelt")
+BAU_SPIELRAUM_M = 1.5
+#: UM-15: gemeinsame Fläche ab diesem Anteil des kleineren Grundrisses. Gebäude aus Teilen stehen im Spiel bündig oder überlappen
+#: ein wenig, ineinander gesteckte Tribünen weit mehr
+INEINANDER_ANTEIL = 0.3
+
+
+def _rechteck(ecken, spielraum=0.0):
+    """Gedrehtes Rechteck (4×2) als (Mitte, Achsen 2×2, halbe Längen), rundum um ``spielraum`` kleiner; None, wenn nichts bleibt."""
+    e = np.asarray(ecken, float)
+    u, v = e[1] - e[0], e[3] - e[0]
+    lu, lv = float(np.linalg.norm(u)), float(np.linalg.norm(v))
+    if lu < 1e-6 or lv < 1e-6:
+        return None
+    halb = np.array([lu / 2.0 - spielraum, lv / 2.0 - spielraum])
+    return None if (halb <= 0.05).any() else (e.mean(0), np.array([u / lu, v / lv]), halb)
+
+
+def _ueberlappung(a, b) -> float:
+    """Gemeinsame Fläche zweier Rechtecke aus ``_rechteck`` (Sutherland–Hodgman im Achsensystem von ``a``)."""
+    ma, aa, ha = a
+    mb, ab, hb = b
+    ecken = np.array([mb + sx * hb[0] * ab[0] + sz * hb[1] * ab[1] for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    poly = [tuple(p) for p in (ecken - ma) @ aa.T]
+    for achse in (0, 1):
+        for vz in (1.0, -1.0):
+            neu = []
+            for p, q in zip(poly, poly[1:] + poly[:1]):
+                dp, dq = ha[achse] - vz * p[achse], ha[achse] - vz * q[achse]
+                if dp >= 0:
+                    neu.append(p)
+                if dp * dq < 0:
+                    t = dp / (dp - dq)
+                    neu.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+            poly = neu
+            if not poly:
+                return 0.0
+    x, z = np.array(poly).T
+    return float(abs(np.dot(x, np.roll(z, -1)) - np.dot(z, np.roll(x, -1))) / 2.0)
+
+
+def baukoerper(objekte, index) -> list:
+    """[(Objekt, Rechteck ohne Spielraum, Rechteck mit ``BAU_SPIELRAUM_M`` Spielraum)] der Tribünen, Gebäude und Zelte aus dem Katalog.
+    Ausgenommen: gewollt über der Fahrbahn stehende, in fester Höhe gesetzte und angehobene Objekte."""
+    erg = []
+    for o in objekte:
+        e = index.get(o["modell"])
+        if (not e or e.get("kategorie") not in BAUKOERPER or e.get("quelle") == "projekt" or o.get("ueber_fahrbahn")
+                or o.get("boden") == "absolut" or float(o.get("hoehe_m") or 0.0) > 3.0):
+            continue
+        ecken = grundriss(o, e)
+        voll = _rechteck(ecken) if ecken is not None else None
+        eng = _rechteck(ecken, BAU_SPIELRAUM_M) if ecken is not None else None
+        if voll is not None and eng is not None:
+            erg.append((o, voll, eng))
+    return erg
+
+
+def ragt_in_strecke(eng, fl, namen, kanten) -> str:
+    """Woran der Baukörper stößt: ``wall`` (Barriere geht hindurch), Name der Oberfläche oder leer."""
+    m, achsen, halb = eng
+    if kanten is not None and len(kanten.a):
+        reich = float(np.linalg.norm(halb))
+        r0 = np.floor((m - reich) / kanten.zelle).astype(int)
+        r1 = np.floor((m + reich) / kanten.zelle).astype(int)
+        k = set()
+        for gx in range(r0[0], r1[0] + 1):
+            for gz in range(r0[1], r1[1] + 1):
+                k.update(kanten.raster.get((gx, gz), ()))
+        if k:
+            k = np.fromiter(k, np.int64)
+            a, b = (kanten.a[k] - m) @ achsen.T, (kanten.b[k] - m) @ achsen.T
+            mitte, weg = (a + b) / 2.0, (b - a) / 2.0            # Trennachsen: beide Rechteckachsen und die Normale der Kante
+            frei = (np.abs(mitte) > halb + np.abs(weg)).any(1)
+            quer = np.abs(mitte[:, 0] * weg[:, 1] - mitte[:, 1] * weg[:, 0])
+            frei |= quer > halb[0] * np.abs(weg[:, 1]) + halb[1] * np.abs(weg[:, 0])
+            if not frei.all():
+                return "wall"
+    if fl is None:
+        return ""
+    n = np.maximum(2, np.ceil(2.0 * halb / 3.0).astype(int) + 1)
+    for s in np.linspace(-halb[0], halb[0], n[0]):
+        for t in np.linspace(-halb[1], halb[1], n[1]):
+            p = m + s * achsen[0] + t * achsen[1]
+            for i, _h in fl.treffer(float(p[0]), float(p[1])):
+                if namen[int(fl.klasse[i])] in FAHRBAHN_KLASSEN:
+                    return namen[int(fl.klasse[i])]
+    return ""
+
+
+class Barrierenlinien:
+    """Barrieren beider Seiten aus der Definition (Querprofil), ohne das Netz zu rechnen: für die schnelle Prüfung im Editor."""
+
+    def __init__(self, defn):
+        from . import mittellinie, querprofil
+        ml = mittellinie.Mittellinie(defn)
+        pk = defn.param["kurven"]
+        kurven = mittellinie.kurven_finden(ml, pk["kruemmung_schwelle"], pk["mindestwinkel_grad"], pk["zusammenfassen_m"])
+        qp = querprofil.querprofil_berechnen(ml, defn.param, kurven)
+        st = ml.ref
+        self.pos, self.nl = np.asarray(st.pos, float)[:, [0, 2]], np.asarray(st.nl, float)
+        self.weite, a, b = {}, [], []
+        for seite, vz, w in (("links", 1.0, st.wl), ("rechts", -1.0, st.wr)):
+            self.weite[seite] = np.asarray(w, float) + np.asarray(qp.seiten[seite]["e"], float)[:, 5]
+            linie = self.pos + self.nl * (vz * self.weite[seite])[:, None]
+            a.append(linie)
+            b.append(np.roll(linie, -1, axis=0))
+        self.kanten = Kanten(np.concatenate(a), np.concatenate(b))
+        self.schritt = max(1, len(self.pos) // 4000)
+
+    def innen(self, x, z) -> bool:
+        """Liegt der Punkt zwischen den Barrieren der nächsten Streckenstelle?"""
+        q = np.array([x, z], float)
+        i = int(np.argmin(((self.pos[::self.schritt] - q) ** 2).sum(1))) * self.schritt
+        d = float((q - self.pos[i]) @ self.nl[i])
+        return -self.weite["rechts"][i] < d < self.weite["links"][i]
+
+
+def ineinander(koerper) -> list:
+    """[(Objekt a, Objekt b, Anteil am kleineren Grundriss)] der Baukörper, die deutlich ineinander stecken."""
+    paare, zelle, raster = [], 60.0, {}
+    for i, (_o, voll, _e) in enumerate(koerper):
+        reich = float(np.linalg.norm(voll[2]))
+        r0, r1 = np.floor((voll[0] - reich) / zelle).astype(int), np.floor((voll[0] + reich) / zelle).astype(int)
+        for gx in range(r0[0], r1[0] + 1):
+            for gz in range(r0[1], r1[1] + 1):
+                raster.setdefault((gx, gz), []).append(i)
+    gesehen = set()
+    for liste in raster.values():
+        for n, i in enumerate(liste):
+            for j in liste[n + 1:]:
+                if (i, j) in gesehen:
+                    continue
+                gesehen.add((i, j))
+                a, b = koerper[i][1], koerper[j][1]
+                if np.linalg.norm(a[0] - b[0]) > np.linalg.norm(a[2]) + np.linalg.norm(b[2]):
+                    continue
+                klein = 4.0 * min(float(a[2].prod()), float(b[2].prod()))
+                anteil = _ueberlappung(a, b) / max(klein, 1e-6)
+                if anteil >= INEINANDER_ANTEIL:
+                    paare.append((koerper[i][0], koerper[j][0], anteil))
+    return paare
 
 
 def flaechen_aus_netz(netz):
@@ -1006,7 +1159,7 @@ def eigene_einsetzen(archiv, namen, projekt, code="portimao", cache="standard", 
         gesehen: Dict[bytes, str] = {}                 # Bilder, die schon ein anderes Modell mitgebracht hat
         vorab = em.vorab_umsetzen(basis, [em.eintrag(tabelle, n) for n in namen], vorlage, code=code, cache=cache)
         if vorab:
-            log("Umgebung: %d eigene Modelle umgesetzt" % vorab)
+            log("Environment: %d own models converted" % vorab)
         for n in namen:
             um = em.umsetzen(basis, em.eintrag(tabelle, n), vorlage, code=code, cache=cache)
             um.ressourcen, gespart = modell_import.texturen_teilen(um.ressourcen, gesehen)
@@ -1030,8 +1183,8 @@ def eigene_einsetzen(archiv, namen, projekt, code="portimao", cache="standard", 
             bericht["bytes"] += int(b.get("bytes", 0))
             bericht["textur_bytes"] += int(b.get("textur_bytes", 0))
             bericht["aus_zwischenspeicher"] += int(treffer)
-            log("Umgebung: eigenes Modell %s%s: %d Ressourcen, %.0f kB%s" % (
-                em.PRAEFIX, n, len(um.ressourcen), b.get("bytes", 0) / 1e3, " (Zwischenspeicher)" if treffer else ""))
+            log("Environment: own model %s%s: %d resources, %.0f kB%s" % (
+                em.PRAEFIX, n, len(um.ressourcen), b.get("bytes", 0) / 1e3, " (cache)" if treffer else ""))
     except (em.ModellFehler, modell_import.ModellImportFehler) as e:
         raise UmgebungFehler("Own model could not be converted: %s" % e)
     return gut, kennungen, bericht
@@ -1098,6 +1251,15 @@ def pruefen_mit_geprueft(daten, definition_oder_generatorausgabe=None, versatz=N
             m.append(meldung("UMG_STRECKENOBJEKTE", "%d models of game tracks are copied with their textures into the "
                              "track (roughly %d MB more)" % (len(typen), round(len(typen) * STRECKEN_MB_JE_MODELL)),
                              ist=len(typen), soll=STRECKEN_HINWEIS_TYPEN - 1))
+    koerper = baukoerper(obj, katalog_index(kd)) if kd is not None else []
+    if kd is not None:
+        gp.add("UMG_INEINANDER")
+        for a, b, anteil in ineinander(koerper):
+            if str(a["id"]).startswith("spiel_") and str(b["id"]).startswith("spiel_"):
+                continue                                   # so aus der Spielstrecke übernommen (Häusergruppen, Industrie)
+            m.append(meldung("UMG_INEINANDER", "Objects %s and %s are stuck into each other (%.0f %% of the smaller one)"
+                             % (a["id"], b["id"], 100.0 * anteil), ort(None, None, welt(b), b["id"]), ist=round(anteil, 2),
+                             soll="< %.1f" % INEINANDER_ANTEIL))
     x0, z0, kante = LOCH
     for o in obj:
         w = welt(o)
@@ -1130,6 +1292,16 @@ def pruefen_mit_geprueft(daten, definition_oder_generatorausgabe=None, versatz=N
                              % (f["id"], aussen, f["radius_m"]), ort(None, None, w, f["id"]),
                              ist=round(aussen), soll="≥ %.0f m" % (f["radius_m"] * 0.5 + RAND_FEST + RAND_UEBERGANG)))
     netz = _netz_aus(definition_oder_generatorausgabe)
+    gemeldet = set()                                       # Objekte, die schon UM-04 nennt
+
+    def ragt_melden(treffer):
+        gp.add("UMG_RAGT_IN_STRECKE")
+        for o, _voll, eng in koerper:
+            grund = treffer(o, eng) if o["id"] not in gemeldet else ""
+            if grund:
+                text = "through the barrier" if grund == "wall" else "into the %s" % grund
+                m.append(meldung("UMG_RAGT_IN_STRECKE", "Object %s sticks %s: part of it stands on the run-off or the road"
+                                 % (o["id"], text), ort(None, None, welt(o), o["id"]), ist=grund, soll="hinter der Barriere"))
     if netz is not None:
         gp.add("UMG_AUF_FAHRBAHN")
         fl, kanten = flaechen_aus_netz(netz)
@@ -1140,10 +1312,12 @@ def pruefen_mit_geprueft(daten, definition_oder_generatorausgabe=None, versatz=N
             klassen = sorted({namen[int(fl.klasse[i])] for i, _ in fl.treffer(o["x"], o["z"])} & set(FAHRBAHN_KLASSEN))
             ab = kanten.abstand(o["x"], o["z"], MAUER_ABSTAND_M) if kanten is not None else math.inf
             if klassen or ab < MAUER_ABSTAND_M:
+                gemeldet.add(o["id"])
                 grund = ("on %s" % "/".join(klassen)) if klassen else "%.1f m beside a wall" % ab
                 m.append(meldung("UMG_AUF_FAHRBAHN", "Object %s stands %s" % (o["id"], grund),
                                  ort(None, None, welt(o), o["id"]), ist=klassen or round(ab, 2),
                                  soll="Gras/Gelände, ≥ %.0f m von Mauern" % MAUER_ABSTAND_M))
+        ragt_melden(lambda o, eng: ragt_in_strecke(eng, fl, namen, kanten))
         # M5b: Kollisionsquader eigener Modelle dürfen Fahrbahn und Boxengasse nicht berühren (UM-11)
         from . import kollision as kol
         gp.add("UMG_KOLLISION_FAHRBAHN")
@@ -1169,10 +1343,18 @@ def pruefen_mit_geprueft(daten, definition_oder_generatorausgabe=None, versatz=N
                 if ab < float(halb.max()):
                     i = int(np.argmin(np.linalg.norm(P - [o["x"], o["z"]], axis=1)))
                     if ab < halb[i]:
+                        gemeldet.add(o["id"])
                         m.append(meldung("UMG_AUF_FAHRBAHN", "Object %s stands on the road (%.1f m from the "
                                                              "centreline; approximation without generator mesh)" % (o["id"], ab),
                                          ort(None, None, welt(o), o["id"]), ist=round(ab, 2),
                                          soll="> %.1f m" % halb[i]))
+            if koerper:
+                try:
+                    linien = Barrierenlinien(_definition_aus(definition_oder_generatorausgabe))
+                except (ValueError, KeyError, TypeError, IndexError):      # Querprofil nicht rechenbar: andere Regeln nennen den Grund
+                    linien = None
+                if linien is not None:
+                    ragt_melden(lambda o, eng: "wall" if linien.innen(*eng[0]) else ragt_in_strecke(eng, None, None, linien.kanten))
     return m, gp
 
 
@@ -1350,7 +1532,7 @@ def _achse(werte, mindest=4, anteil=0.6):
     return (a, k / len(werte), len(werte)) if k / len(werte) >= anteil else None
 
 
-def vorderseiten_auswerten(spielordner=None, katalog_daten=None, nah_m=60.0, protokoll=None) -> dict:
+def vorderseiten_auswerten(spielordner=None, katalog_daten=None, nah_m=60.0, protokoll=None, fortschritt=None) -> dict:
     """Vorderseite der Katalogmodelle aus den Originalstrecken (nur lesend): Je Instanz ≤ ``nah_m`` von der Hauptlinie
     die Richtung zur Strecke im Modellraum; die überwiegende lokale Achse gilt als Vorderseite (Pflanzen nie).
     ``lesart_eindeutig`` vergleicht die Zeilen-Lesart der Matrix (Bau) mit der transponierten."""
@@ -1360,11 +1542,12 @@ def vorderseiten_auswerten(spielordner=None, katalog_daten=None, nah_m=60.0, pro
     kd = katalog_daten or katalog(spielordner)
     index = katalog_index(kd)
     strecken = [s for s in spielimport.strecken(kd.get("spielordner")) if not s["rueckwaerts"]]
-    log("Vorderseiten: %d Spielstrecken auswerten …" % len(strecken))
+    log("Front sides: evaluating %d game tracks …" % len(strecken))
     modelle = frozenset(index)
     zeilen, spalten, je_strecke = {}, {}, {}
     for code, z, sp, n, fehler in parallel.abbilden(_vorderseiten_strecke,
-                                                     [(s["datei"], s["code"], modelle, nah_m) for s in strecken]):
+                                                     [(s["datei"], s["code"], modelle, nah_m) for s in strecken],
+                                                     fortschritt=fortschritt):
         je_strecke[code] = n if n >= 0 else fehler
         for quelle, ziel in ((z, zeilen), (sp, spalten)):
             for b, w in quelle.items():
@@ -1384,7 +1567,7 @@ def vorderseiten_auswerten(spielordner=None, katalog_daten=None, nah_m=60.0, pro
             "stempel": kd.get("stempel"), "lesart_eindeutig": eindeutig, "je_strecke": je_strecke, "modelle": aus}
 
 
-def vorderseiten_sicherstellen(spielordner=None, katalog_daten=None, neu=False, protokoll=None) -> Optional[str]:
+def vorderseiten_sicherstellen(spielordner=None, katalog_daten=None, neu=False, protokoll=None, fortschritt=None) -> Optional[str]:
     """Zwischenspeicher der Vorderseiten anlegen, wenn er fehlt oder zu einem anderen Spielstand gehört (einmalig etwa
     eine Minute); Pfad oder None ohne Spielordner/Fehler."""
     global _VORDERSEITEN
@@ -1401,7 +1584,7 @@ def vorderseiten_sicherstellen(spielordner=None, katalog_daten=None, neu=False, 
         except (OSError, ValueError):
             pass
     try:
-        daten = vorderseiten_auswerten(katalog_daten=kd, protokoll=protokoll)
+        daten = vorderseiten_auswerten(katalog_daten=kd, protokoll=protokoll, fortschritt=fortschritt)
         os.makedirs(os.path.dirname(pfad), exist_ok=True)
         tmp = pfad + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
@@ -1648,7 +1831,7 @@ def einsetzen(archiv, daten, code="portimao", versatz=None, katalog_daten=None, 
         je_quelle.setdefault(quelle_pfad(index[m], kd), []).append(m)
     alle_neu, alle_mips = [], {}
     for qpfad, liste in sorted(je_quelle.items()):
-        log("Umgebung: %d Modell(e) aus %s kopieren …" % (len(liste), os.path.relpath(qpfad, kd["spielordner"])
+        log("Environment: copying %d model(s) from %s …" % (len(liste), os.path.relpath(qpfad, kd["spielordner"])
                                                            if qpfad.lower().endswith(".erp") else qpfad))
         idx = _ressourcen_index(qpfad)
         try:
@@ -2040,14 +2223,14 @@ def berge_einsetzen(archiv, daten, versatz=None, protokoll=None, profil=None) ->
         n, y = _berg_normalen(archiv, kennung, hier)
         geaendert, hoch = geaendert + n, max(hoch, y)
     if protokoll:
-        protokoll("Umland: %d Berge, %d Vertices mit neuen Normalen%s" % (
-            len(liste) - len(ohne), geaendert, ", höchster Punkt %.0f m" % hoch if teile else ""))
+        protokoll("Surrounding land: %d mountains, %d points with new shading%s" % (
+            len(liste) - len(ohne), geaendert, ", highest point %.0f m" % hoch if teile else ""))
         if ohne:
-            protokoll("Umland: kein Land im Grundpaket für %s" % ", ".join(ohne))
+            protokoll("Surrounding land: no land in the base package for %s" % ", ".join(ohne))
         for f in gekappt:
-            protokoll("Umland: Berg %s wird nur %.0f von %.0f m hoch (Wasser oder zu grobes Gelände)" % (f[0], anteil[f[0]] * f[4], f[4]))
+            protokoll("Surrounding land: mountain %s only gets %.0f of %.0f m high (water or too coarse terrain)" % (f[0], anteil[f[0]] * f[4], f[4]))
         if naht:
-            protokoll("Umland: %d Ecken an Nähten auf die Nachbarkante gelegt" % sum(naht.values()))
+            protokoll("Surrounding land: %d corners at seams aligned with the neighbouring edge" % sum(naht.values()))
     return {"berge": len(liste) - len(ohne), "ohne_vertices": ohne, "terrain": next(iter(teile), None), "gelaende": sorted(teile),
             "knoten_erweitert": knoten, "vertices_normalen_neu": geaendert, "hoechster_punkt_m": round(hoch, 1) if teile else None,
             "ohne_welt": [[f[0], round(f[1], 1), round(f[2], 1)] for f in liste if f[0] in ohne],

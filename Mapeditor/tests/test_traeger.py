@@ -227,13 +227,17 @@ def test_base_choices_explain_every_entry_and_grey_out_planned_tracks(tmp_path):
     assert mit["spiel:silverstone"]["enabled"] and "620 MB" in mit["spiel:silverstone"]["tip"]
     for track in traeger.PLANNED_GAME_CARRIERS:
         assert not mit["spiel:" + track]["enabled"] and mit["spiel:" + track]["tip"]
-    # ungeeignete (Monaco) seit 4.12.2026 gar nicht in der Auswahl (nur der Verlauf als Vorlage)
-    assert not set("spiel:" + t for t in traeger.UNSUITABLE_GAME_CARRIERS) & (set(mit) | set(ohne))
+    # ungeeignete (Monaco) ausgegraut mit dem Grund (zweiter Erstnutzer-Test, Befund 24); wählbar nur für den eigenen Import
+    for track in traeger.UNSUITABLE_GAME_CARRIERS:
+        eintrag = mit["spiel:" + track]
+        assert not eintrag["enabled"] and eintrag["label"] == "Monaco · nur beim Import von Monaco selbst" and "Monaco" in eintrag["tip"]
+        eigen = {c["key"]: c for c in traeger.base_choices(toolkit, track)}["spiel:" + track]
+        assert eigen["enabled"] and eigen["label"] == "Monaco"
     assert mit["spiel:bahrain"]["enabled"]
     # Basistest 2.12.2026: alle Kalenderstrecken außer Monaco wählbar, seit 25.12.2026 auch die drei Rückwärtsstrecken
     assert mit["spiel:abu_dhabi"]["enabled"] and mit["spiel:austria"]["enabled"] and len(traeger.GAME_CARRIERS) == 27
     assert mit["spiel:zandvoort_reverse"]["enabled"] and mit["spiel:zandvoort_reverse"]["label"] == tr("{track} (reverse)", track="Zandvoort")
-    assert traeger.track_name("austria_reverse") == tr("{track} (reverse)", track="Spielberg") and traeger.track_name("unbekannt") == "unbekannt"
+    assert traeger.track_name("austria_reverse") == tr("{track} (reverse)", track="Spielberg") and traeger.track_name("neue_strecke") == "Neue Strecke"
     assert not set(traeger.GAME_CARRIERS) & (set(traeger.PLANNED_GAME_CARRIERS) | set(traeger.UNSUITABLE_GAME_CARRIERS))
     assert all(c["tip"].strip() and c["label"].strip() for c in mit.values())
     assert traeger.game_track("spiel:silverstone") == "silverstone" and traeger.game_track("portimao") is None
@@ -259,10 +263,18 @@ def test_default_base_prefers_last_choice_then_set_up_carrier(tmp_path):
     traeger.carrier_folder().mkdir(parents=True, exist_ok=True)
     make_zip(traeger.carrier_target("1.0.2"))
     assert traeger.default_base(settings, toolkit) == "portimao"
-    traeger.remember_base(settings, "spiel:silverstone")
+    # zuletzt gewählt, aber noch nicht extrahiert: lieber das fertige (zweiter Erstnutzer-Test, Befund 34: Monza statt Silverstone)
+    traeger.remember_base(settings, "spiel:monza")
+    assert traeger.default_base(settings, toolkit) == "portimao"
+    traeger.carrier_target("1.0.2").unlink()
+    assert traeger.default_base(settings, toolkit) == "spiel:monza"            # nichts ist fertig: die letzte Wahl
+    make_game_zip(traeger.game_carrier_target("silverstone"))
     assert traeger.default_base(settings, toolkit) == "spiel:silverstone"
+    make_game_zip(traeger.game_carrier_target("monza"), "monza")
+    assert traeger.default_base(settings, toolkit) == "spiel:monza"            # extrahiert: wieder die letzte Wahl
+    make_zip(traeger.carrier_target("1.0.2"))
     traeger.remember_base(settings, "spiel:monaco")                            # nur für Monaco selbst: wird nicht gemerkt
-    assert traeger.default_base(settings, toolkit) == "spiel:silverstone"
+    assert traeger.default_base(settings, toolkit) == "spiel:monza"
     settings.setValue(traeger.BASE_SETTING, "spiel:monaco")                    # auch ein alter Eintrag ist kein Vorschlag
     assert traeger.default_base(settings, toolkit) == "portimao"
 
@@ -424,7 +436,7 @@ def test_base_list_groups_own_game_first_and_marks_ready_tracks(app, tmp_path):
     assert kopf[0] == 0 and w.combo.findData("spiel:melbourne") == 1
     assert w.combo.findData("portimao") > kopf[1] > w.combo.findData("spiel:abu_dhabi")
     assert texte[w.combo.findData("spiel:silverstone")] == "Silverstone · bereit" and texte[w.combo.findData("spiel:monza")] == "Monza"
-    assert "Anders als beim Portimão-Mod" in w.info.text() and "0,6 GB" in w.info.text()
+    assert "Anders als beim Portimão-Mod" in w.info.text() and "0,5 bis 0,9 GB" in w.info.text()
     w.set_key("portimao")
     assert "Anders als" not in w.info.text()
     w.set_key(None)

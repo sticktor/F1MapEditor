@@ -42,7 +42,7 @@ def bereich_fuer_werkzeug(modus: str):
 NAMEN = {b[0]: b[1] for b in BEREICHE}
 BESCHREIBUNG = {b[0]: b[2] for b in BEREICHE}
 #: Schalter, die je Arbeitsbereich gelten (Gruppen „Areas“ und „Tabs“ der Ansicht)
-SCHALTER = [key for key, group, *_ in FEATURES if group in ("Areas", "Tabs")]
+SCHALTER = [key for key, group, *_ in FEATURES if group in ("Areas", "Tabs") and key != "erweitert"]      # „Advanced settings“ gilt überall
 
 _ALLE_REITER = [k for k in SCHALTER if k.startswith("reiter_")]
 

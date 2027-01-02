@@ -10,12 +10,13 @@ Metern ab Ziel gearbeitet und mit ``s_start`` der Vorschau umgerechnet.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
-    QWidget,
-)
+import math
 
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (QCheckBox, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+                               QVBoxLayout, QWidget)
+
+from .eingaben import QComboBox, QDoubleSpinBox
 from .i18n import N_, tr
 from .ux import zahl
 
@@ -53,6 +54,32 @@ def to_input_s(station, s_start, length):
 
 def to_station(input_s, s_start, length):
     return (float(input_s) - float(s_start)) % float(length)
+
+
+def section_from_finish(section, s_start, length):
+    """(von, bis) eines Abschnitts in Metern ab Ziel. Die ganze Runde ist 0 bis Rundenlänge, ein Ende genau am Ziel die Rundenlänge."""
+    von, bis = float(section.get("von_s") or 0.0), float(length if section.get("bis_s") is None else section["bis_s"])
+    runde = round(float(length), 1)
+    if bis - von >= length - 0.05:
+        return 0.0, runde
+    a, b = (round(to_station(s, s_start, length), 1) for s in (von, bis))
+    return 0.0 if a >= runde else a, b or runde
+
+
+def section_to_input(section, changes, s_start, length):
+    """Eingaben in Metern ab Ziel (``von_s``/``bis_s``, None = Ziellinie) als Felder des Abschnitts ab dem ersten Punkt. Eine nicht geänderte
+    Grenze behält ihren gespeicherten Wert; über die Ziellinie hinweg ist erlaubt (5.000 bis 300)."""
+    alt = section_from_finish(section, s_start, length)
+    neu = []
+    for key, vorher, leer in zip(("von_s", "bis_s"), alt, (0.0, length)):
+        wert = vorher if key not in changes else leer if changes[key] is None else float(changes[key])
+        if not 0.0 <= wert <= length + 0.05:
+            raise ValueError(tr("{wert} is not possible here. Allowed: {von} to {bis}.", wert=zahl(wert, 0), von="0", bis=zahl(length, 0, "m")))
+        neu.append(wert)
+    if neu[1] - neu[0] >= length - 0.05:
+        return {"von_s": 0.0, "bis_s": math.ceil(length * 10.0) / 10.0}        # ganze Runde: nie kürzer als die Runde
+    war_ganz = alt == (0.0, round(float(length), 1))
+    return {key: to_input_s(wert, s_start, length) for key, wert in zip(("von_s", "bis_s"), neu) if key in changes or war_ganz}
 
 
 def side_sections(raw):

@@ -49,7 +49,8 @@ def test_eine_zeile_je_meldung_und_detailbereich(fenster):
     text = w.issues.item(0).text()
     assert text == "▲  Startaufstellung länger als die Gerade: Startplätze liegen in einer Kurve oder auf Querneigung" \
                    "  ·  Mittellinie 250 m  ·  SA-01"
-    assert not w.issues.wordWrap() and w.issues.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
+    # passt der Satz nicht in die Liste, bricht er um, statt mit „…“ zu enden (zweiter Erstnutzer-Test, Befund 30)
+    assert w.issues.wordWrap() and w.issues.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
     # ohne Auswahl: kurzer Hinweis, keine Knöpfe
     assert "Meldung anklicken" in w.issue_details.text.text() and w.issue_details.knoepfe == []
     w.issues.setCurrentRow(0)

@@ -70,7 +70,7 @@ def ressourcen_uebernehmen(archiv, code, spielordner=None, protokoll=None):
     log = protokoll or (lambda *_: None)
     so = umgebung.spielordner_finden(spielordner)
     quelle = quelle_finden(so)
-    log("Poller: Ressourcen aus %s übernehmen …" % os.path.relpath(quelle, so))
+    log("Bollards: taking resources from %s …" % os.path.relpath(quelle, so))
     idx = umgebung._ressourcen_index(quelle)
     try:
         m = POLLER_MODELL

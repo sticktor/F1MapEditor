@@ -23,7 +23,7 @@ import datetime
 import hashlib
 import json
 
-from . import umgebung
+from . import i18n, traeger, umgebung
 from .i18n import N_, tr, trn
 
 
@@ -452,8 +452,12 @@ def zusammenfassung(aid, ergebnis) -> str:
     return ""
 
 
-def hinweise(aid, ergebnis) -> list:
-    """Hinweise des Editors zum Vorschlag, zusätzlich zu den Meldungen des Werkzeugkastens."""
+def hinweise(aid, ergebnis, grundpaket=None) -> list:
+    """Hinweise des Editors zum Vorschlag, zusätzlich zu den Meldungen des Werkzeugkastens. ``grundpaket``: Schlüssel, wenn das Land ringsum
+    daraus kommt; Wüste mitten in grünen Feldern soll niemanden überraschen (zweiter Erstnutzer-Test, Befund 32)."""
+    biom = next((w["biom"] for w in (e.get("werte") or {} for e in ergebnis.get("eintraege") or []) if w.get("biom")), None)
+    if aid == "kulisse" and biom and (text := traeger.landscape_note(grundpaket, biom)):
+        return [text]
     n = (ergebnis.get("kennwerte") or {}).get("eigen") or 0
     if aid in ("auslauf", "randstein") and n:
         return [trn(n, "{n} corner already has your own values: tick it to replace them.",
@@ -467,7 +471,7 @@ def stand_text(raw, manifest, env, aid) -> str:
         return ""
     datum = z.get("zeit") or ""
     try:
-        datum = datetime.date.fromisoformat(datum).strftime("%d.%m.%Y")
+        datum = i18n.datum(datetime.date.fromisoformat(datum), zeit=False)
     except ValueError:
         pass
     alt = veraltet(raw, manifest, env, aid)

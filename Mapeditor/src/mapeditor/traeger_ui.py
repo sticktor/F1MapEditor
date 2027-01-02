@@ -4,9 +4,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QProgressBar,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton,
+                               QVBoxLayout, QWidget)
 
+from .eingaben import QComboBox
 from . import traeger
 from .i18n import N_, tr
 from . import ux
@@ -84,7 +85,7 @@ class BaseChoice(QWidget):
             self.combo.model().item(index).setEnabled(False)
 
     def set_own_track(self, track):
-        """Importierte Spielstrecke: Ein Grundpaket, das nur für sie selbst taugt (Monaco), steht nur dann in der Liste."""
+        """Importierte Spielstrecke: Ein Grundpaket, das nur für sie selbst taugt (Monaco), ist nur dann wählbar."""
         chosen = self.combo.currentData()
         self.combo.blockSignals(True)
         for index in reversed(range(self.combo.count())):

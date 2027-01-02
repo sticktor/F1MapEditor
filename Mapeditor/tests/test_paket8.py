@@ -199,7 +199,7 @@ def test_f1_springt_zum_kontext(fenster):
 
 def test_tastentabelle_aus_den_echten_kuerzeln(fenster):
     tasten = dict(menu_shortcuts(fenster))
-    for taste in ("U", "B", "K", "Ctrl+1", "Ctrl+5", "Ctrl+M", "Ctrl+Shift+A", "Ctrl+,", "F1"):
+    for taste in ("U", "B", "K", "Strg+1", "Strg+5", "Strg+M", "Strg+Umschalt+A", "Strg+,", "F1"):
         assert taste in tasten, taste
     hilfe = fenster.show_help(anchor="keys")
     text = hilfe.browser.toPlainText()

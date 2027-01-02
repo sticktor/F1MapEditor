@@ -161,6 +161,8 @@ def test_recent_projects_and_autosave_recovery(app, tmp_path, example_preview):
     w.hide()                                 # „Absturz“: Fenster nicht regulär geschlossen
     again = MainWindow(Project.open(tmp_path / "Projekt"), auto_preview=False)
     asked = []
+    assert not again.offer_recovery(ask=asked.append) and not asked and w.recovery_path().exists()   # der erste Editor läuft noch
+    w.sitzung.beenden()                      # so gibt Windows die Sperre frei, wenn der Prozess endet
     assert again.offer_recovery(ask=lambda text: asked.append(text) or True)
     assert again.document.project.raw["name"] == "Ungesichert" and asked
     again.document.undo.undo()

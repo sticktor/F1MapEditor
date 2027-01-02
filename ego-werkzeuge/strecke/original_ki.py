@@ -210,7 +210,7 @@ def anpassen(archiv, *, verbunden: dict, n1: dict, bereiche: List, linie_l: floa
             geaendert += 1
             for i, (x, gepackt) in enumerate(neu):
                 r.set_fragment_data(i, x, gepackt=gepackt)
-    log("KI-Fahrdaten umgelegt: %d von %d Ressourcen, Rundenzeit × %.4f, neues Stück %s s im Modell" % (
+    log("AI driving data transferred: %d of %d files, lap time × %.4f, new section %s s in the model" % (
         geaendert, len(ziele), gemeinsam["zeitfaktor"], ", ".join("%.1f" % v for v in dauer.values())))
     return {"ressourcen": len(ziele), "geaendert": geaendert, "zeitfaktor": round(gemeinsam["zeitfaktor"], 5),
             "modell_s": {str(k): round(v, 2) for k, v in dauer.items()}, "kurvenfaktoren": faktoren}
@@ -295,7 +295,7 @@ def ursprung_verschieben(archiv, f0: float, nummern: Dict[int, int], log=print) 
     """KI-Fahrdaten aller Autos ab dem Fortschritt ``f0`` neu zählen; ``nummern``: umbenannte Bremslinien. Tempo und Verbrauch an jeder
     Stelle der Strecke bleiben gleich."""
     alle, geaendert = _im_archiv(archiv, _ursprung, {"f0": float(f0), "nummern": dict(nummern)})
-    log("KI-Fahrdaten auf die neue Ziellinie umgerechnet: %d von %d Ressourcen" % (geaendert, alle))
+    log("AI driving data converted to the new finish line: %d of %d files" % (geaendert, alle))
     return {"ressourcen": alle, "geaendert": geaendert}
 
 
@@ -319,5 +319,5 @@ def bremslinien_angleichen(archiv, log=print) -> dict:
     from . import spiel_ki
     gates, linien = spiel_ki._ai(archiv)
     alle, geaendert = _im_archiv(archiv, _bremsnummern, {"gates": gates, "linien": linien}, ("AIBrakeSettings",))
-    log("Bremseinstellungen angeglichen: %d von %d Ressourcen" % (geaendert, alle))
+    log("Braking settings adjusted: %d of %d files" % (geaendert, alle))
     return {"ressourcen": alle, "geaendert": geaendert}

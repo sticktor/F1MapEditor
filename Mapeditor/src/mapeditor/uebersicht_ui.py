@@ -17,7 +17,8 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QLabel
 
-from .i18n import N_, tr
+from .i18n import N_, tr, trn
+from .project import NEUE_STRECKE
 
 #: Gruppen der Eigenschaften: (Überschrift, [(Schlüssel, Titel, ein Satz)]). „Selected object“ steht davor.
 GRUPPEN = (
@@ -59,6 +60,12 @@ GRUPPEN = (
 #: Felder der Kategorie „Centreline“ (wie ``MainWindow._refresh_properties``)
 MITTELLINIE_FELDER = ("abtastung_m", "approximation_m", "glaettung_m", "hoehen_glaettung_m", "hoehe_monoton",
                       "schliessen", "max_schliessfehler_m", "uebergaenge")
+#: Kategorien, die erst mit „Advanced settings“ immer in der Liste stehen (Nutzer 30.12.2026): Die 23 Kategorien der rechten Spalte
+#: schreckten im Erstnutzer-Test ab. Ohne den Schalter erscheinen sie nur, wenn sie gebraucht werden (``sichtbare``)
+ERWEITERT = ("mittellinie", "start", "bruecke", "bruecken_einzeln", "gruenstreifen", "bremsmarker", "startaufstellung", "sektoren",
+             "drs", "xmode_zonen", "kameras", "kurven", "kurven_einzeln", "ideallinie")
+#: Link der Übersicht, der den Schalter einschaltet
+MEHR = "#erweitert"
 PUNKT = "#5BD08A"                 # Farbe des Punkts „eigene Werte“
 LINK = "#63BFCF"
 
@@ -67,9 +74,30 @@ def _gefuellt(wert):
     return wert not in (None, "", [], {})
 
 
+def titel(key) -> str:
+    """Titel einer Kategorie (englisch, für ``tr``)."""
+    return next((t for _u, eintraege in GRUPPEN for k, t, _s in eintraege if k == key), key)
+
+
+def sichtbare(erweitert, eigene=(), gebraucht=()) -> tuple:
+    """Schlüssel der Kategorien in der Klappliste: alle mit ``erweitert``, sonst die Grundkategorien, dazu jede mit eigenen Werten des
+    Projekts und jede in ``gebraucht`` (gerade offen, von einer Prüfmeldung genannt, Brücken bei einer Kreuzung …)."""
+    noetig = set(eigene) | set(gebraucht)
+    return tuple(k for _u, eintraege in GRUPPEN for k, _t, _s in eintraege if erweitert or k not in ERWEITERT or k in noetig)
+
+
+def _ohne_vorgaben(raw) -> dict:
+    """Definition ohne die Werte, die der Editor jeder neuen Strecke mitgibt."""
+    raw = dict(raw or {})
+    for key, vorgaben in NEUE_STRECKE.items():
+        if isinstance(raw.get(key), dict):
+            raw[key] = {k: v for k, v in raw[key].items() if k not in vorgaben or v != vorgaben[k]}
+    return raw
+
+
 def eigene_werte(raw, manifest=None) -> set:
     """Schlüssel der Kategorien, in denen das Projekt eigene Werte setzt (Punkt ●)."""
-    raw = raw or {}
+    raw = _ohne_vorgaben(raw)
     eigene = set()
     for key in ("start_ziel", "randstein", "gruenstreifen", "kiesbett", "barriere", "bremsmarker", "boxengasse",
                 "startaufstellung", "sektoren", "kameras", "ideallinie"):
@@ -110,8 +138,12 @@ def punkt_symbol(an: bool, groesse: int = 12) -> QIcon:
     return QIcon(pixmap)
 
 
-def uebersicht_html(eigene=(), ohne=()) -> str:
-    """Übersicht als HTML: Gruppen, je Kategorie Link, Punkt bei eigenen Werten und ein Satz."""
+def mehr_text(anzahl) -> str:
+    return trn(anzahl, "Show {n} more", "Show {n} more")
+
+
+def uebersicht_html(eigene=(), ohne=(), weitere=0) -> str:
+    """Übersicht als HTML: Gruppen, je Kategorie Link, Punkt bei eigenen Werten und ein Satz; ``weitere``: Zahl der ausgeblendeten."""
     teile = []
     for ueberschrift, eintraege in GRUPPEN:
         zeilen = []
@@ -126,6 +158,9 @@ def uebersicht_html(eigene=(), ohne=()) -> str:
             teile.append(f'<p style="margin:12px 0 3px 0; color:#8D9BA9; font-size:11px;">{html.escape(tr(ueberschrift))}'
                          f'</p><p style="margin:0;">' + '<br><span style="font-size:4px;">&nbsp;</span><br>'.join(zeilen)
                          + '</p>')
+    if weitere:
+        teile.append(f'<p style="margin:14px 0 0 0;"><a href="{MEHR}" style="color:{LINK}; text-decoration:none; font-weight:600;">▸ '
+                     f'{html.escape(mehr_text(weitere))}</a></p>')
     teile.append(f'<p style="margin:12px 0 0 0; color:#8D9BA9;"><span style="color:{PUNKT};">●</span> '
                  f'{html.escape(tr("own values in this project"))}</p>')
     return "".join(teile)
@@ -146,8 +181,8 @@ class Uebersicht(QLabel):
         self.setAccessibleName(tr("Overview of all settings"))
         self._stand = None
 
-    def zeigen(self, eigene=(), ohne=()):
-        stand = (tuple(sorted(eigene)), tuple(sorted(ohne)))
+    def zeigen(self, eigene=(), ohne=(), weitere=0):
+        stand = (tuple(sorted(eigene)), tuple(sorted(ohne)), weitere)
         if stand != self._stand:                 # nur neu setzen, wenn sich etwas ändert (Fokus bleibt)
             self._stand = stand
-            self.setText(uebersicht_html(eigene, ohne))
+            self.setText(uebersicht_html(eigene, ohne, weitere))

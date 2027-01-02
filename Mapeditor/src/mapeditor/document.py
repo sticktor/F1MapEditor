@@ -54,6 +54,7 @@ class Document(QObject):
     changed = Signal()
     selection_changed = Signal(int)
     env_selection_changed = Signal()
+    ground_cover_started = Signal()          # erste Umgebung angelegt, Bodenbewuchs damit an
 
     def __init__(self, project=None):
         super().__init__()
@@ -99,6 +100,48 @@ class Document(QObject):
         self.normalize_selection()
         self.selection_changed.emit(self.selected)
 
+    def dicht(self, index) -> bool:
+        """Liegen die Kontrollpunkte um ``index`` so dicht wie bei Spielstrecken und Importen (im Mittel bis ``DICHT_M``)?"""
+        n = len(self.points)
+        if not 0 <= index < n or n < 12:
+            return False
+        nah = [(index + k) % n if self.project.closed else index + k for k in range(-5, 6)]
+        lagen = [point_xyz(self.points[i]) for i in nah if 0 <= i < n]
+        weiten = [math.hypot(b[0] - a[0], b[2] - a[2]) for a, b in zip(lagen, lagen[1:])]
+        return bool(weiten) and sum(weiten) / len(weiten) <= self.DICHT_M
+
+    #: Punktabstand, bis zu dem ein gezogener Punkt seine Nachbarn mitnimmt
+    DICHT_M = 15.0
+
+    def weich(self, index, radius) -> dict:
+        """Anteile (0 … 1) je Punkt, wenn der Zug an ``index`` die Nachbarn bis ``radius`` Meter entlang der Linie weich mitnimmt.
+        Ein einzelner Punkt einer dichten Linie zöge sonst eine Zacke (Erstnutzer-Test, Befund 19)."""
+        n, anteile = len(self.points), {index: 1.0}
+        for richtung in (1, -1):
+            weg, i = 0.0, index
+            for _ in range(n - 1):
+                j = i + richtung
+                if self.project.closed:
+                    j %= n
+                elif not 0 <= j < n:
+                    break
+                a, b = point_xyz(self.points[i]), point_xyz(self.points[j])
+                weg += math.hypot(b[0] - a[0], b[2] - a[2])
+                if weg >= radius:
+                    break
+                anteile[j] = max(anteile.get(j, 0.0), 0.5 + 0.5 * math.cos(math.pi * weg / radius))
+                i = j
+        return anteile
+
+    def move_soft(self, anteile, dx, dz):
+        """Punkte anteilig verschieben (``weich``), ein Rückgängig-Schritt."""
+        def operation(raw, meta):
+            points = raw["mittellinie"]["punkte"]
+            for i, anteil in anteile.items():
+                x, _, z = point_xyz(points[i])
+                points[i] = set_point(points[i], x=round(x + dx * anteil, 3), z=round(z + dz * anteil, 3))
+        self.edit(tr("Move point"), operation)
+
     def move_selection(self, dx=0., dz=0., y=None):
         indices = sorted(self.selected_indices)
         if not self.points or not indices:
@@ -140,6 +183,7 @@ class Document(QObject):
         after = (raw, manifest, env)
         if before != after:
             self.undo.push(Change(self, text, before, after))
+            self._env_melden(before[2], env)
             return True
         return False
 
@@ -183,9 +227,15 @@ class Document(QObject):
     def env_object(self, kennung):
         return next((o for o in self.env_objects if o["id"] == kennung), None)
 
-    def edit_env(self, text, operation):
+    def _env_melden(self, vorher, env, leise=False):
+        """Mit der ersten Umgebung schaltet sich der Bodenbewuchs ein. Das Häkchen sprang dabei ohne ein Wort um (zweiter Erstnutzer-Test,
+        Befund 18)."""
+        if vorher is None and env is not None and env.get("bodenbewuchs") and not leise:
+            self.ground_cover_started.emit()
+
+    def edit_env(self, text, operation, leise=False):
         """Eine Änderung der Umgebung als ein Undo-Schritt: ``operation(umgebung_dict)``. Gibt es noch keine Datei,
-        entsteht sie dabei (Bodenbewuchs dann an)."""
+        entsteht sie dabei (Bodenbewuchs dann an, mit Hinweis außer bei ``leise``)."""
         if not self.env_editable:
             return False
         before = copy.deepcopy((self.project.raw, self.project.manifest, self.project.umgebung))
@@ -194,6 +244,7 @@ class Document(QObject):
         after = (copy.deepcopy(before[0]), copy.deepcopy(before[1]), env)
         if before != after:
             self.undo.push(Change(self, text, before, after))
+            self._env_melden(before[2], env, leise)
             return True
         return False
 
@@ -291,21 +342,27 @@ class Document(QObject):
                 gelaende["hoehenkarte"] = copy.deepcopy(eintrag)
         return self.edit_env(text or (tr("Remove height map") if eintrag is None else tr("Paint terrain")), operation)
 
-    def env_add(self, objekte, text=None, select=True):
-        """Neue Objekte (fertige Einträge) in einem Undo-Schritt anlegen und wählen."""
+    def env_add(self, objekte, text=None, select=True, ersetzt=()):
+        """Neue Objekte (fertige Einträge) in einem Undo-Schritt anlegen und wählen. ``ersetzt``: Kennungen, die im selben Schritt
+        verschwinden (``umgebung.verdeckt``)."""
         objekte = [umgebung.normalisiere_objekt(o) for o in objekte]
         if not objekte or not self.env_editable:
             return []
-        done = self.edit_env(text or (tr("Place environment object") if len(objekte) == 1 else tr("Plant environment")),
-                             lambda env: env["objekte"].extend(copy.deepcopy(objekte)))
+        ersetzt = set(ersetzt)
+
+        def operation(env):
+            env["objekte"] = [o for o in env["objekte"] if o["id"] not in ersetzt] + copy.deepcopy(objekte)
+        done = self.edit_env(text or (tr("Place environment object") if len(objekte) == 1 else tr("Plant environment")), operation)
         if done and select:
             self.env_select({o["id"] for o in objekte}, objekte[-1]["id"])
         return objekte if done else []
 
-    def env_place(self, modell, x, z, **werte):
-        """Ein Objekt am Punkt (x, z) platzieren; Kennung und Rundung vergibt das Dokument."""
+    def env_place(self, modell, x, z, ersetzen=None, **werte):
+        """Ein Objekt am Punkt (x, z) platzieren; Kennung und Rundung vergibt das Dokument. ``ersetzen``: Katalogindex, dann verschwindet im
+        selben Schritt, was das Modell verdeckt; None lässt alles stehen."""
         objekt = umgebung.neues_objekt(umgebung.alle_ids(self.env), modell, x, z, **werte)
-        self.env_add([objekt], tr("Place environment object"))
+        ersetzt = umgebung.verdeckt([objekt], self.env_objects, ersetzen) if ersetzen else set()
+        self.env_add([objekt], tr("Place environment object"), ersetzt=ersetzt)
         return objekt
 
     def env_move(self, kennungen, dx, dz):
@@ -381,7 +438,7 @@ class Document(QObject):
         return self.edit_env(tr("Change model front"), operation)
 
     def env_set_ground_cover(self, an):
-        self.edit_env(tr("Change ground cover"), lambda env: env.__setitem__("bodenbewuchs", bool(an)))
+        self.edit_env(tr("Change ground cover"), lambda env: env.__setitem__("bodenbewuchs", bool(an)), leise=True)
 
     def env_group(self, gruppe):
         """Kennungen aller Objekte einer Gruppe."""

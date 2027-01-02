@@ -34,7 +34,8 @@ VORSCHLAG = {
 }
 #: Kennwert (km/h) je Stufe: untere und obere Grenze (für die Breite innerhalb der Spanne)
 GRENZEN = {"niedrig": (60.0, 130.0), "mittel": (130.0, 190.0), "hoch": (190.0, 300.0)}
-FARBEN = {"niedrig": "#4CAF50", "mittel": "#E0B040", "hoch": "#E5484D"}
+#: Rot bleibt Fehlern vorbehalten (Erstnutzer-Test, Befund 33)
+FARBEN = {"niedrig": "#4FC3F7", "mittel": "#4CAF50", "hoch": "#FF9F43"}
 FELDER = ("auslauf", "barriere_abstand", "barriere_art", "vorbarriere_art", "tecpro_abstand", "barriere")
 VOR_M, NACH_M = 30.0, 60.0
 #: Abstand der Barriere zum Rand des Spielfelds (Mauerdicke, Kappen, Geländeanschluss)

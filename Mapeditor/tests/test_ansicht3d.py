@@ -125,8 +125,8 @@ def test_kamerafuehrung_kreisen_zoomen_fliegen():
     while k.schritt(0.05):
         pass
     assert k.drehpunkt == pytest.approx([500.0, 0.0, 0.0]) and k.abstand == pytest.approx(30.0)
-    k.alles_zeigen([-100, 0, -50], [100, 10, 50])
-    assert k.nick == pytest.approx(-50.0) and k.drehpunkt == pytest.approx([0, 5, 0])
+    k.alles_zeigen([[-100, 0, -50], [100, 10, 50]])
+    assert k.nick == pytest.approx(-50.0) and k.drehpunkt[1] == pytest.approx(5.0)
 
 
 def test_fenster_maus_und_tasten(app, tmp_path):

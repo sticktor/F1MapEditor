@@ -9,11 +9,13 @@ eigenen Akkordeon (Track: B1–B4, Environment: C1–C4, All: alle). Die Rechnun
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
-                               QListWidget, QListWidgetItem, QPushButton, QSlider, QStyle, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+                               QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
+from .eingaben import QComboBox, QDoubleSpinBox, QSlider
 from . import assistenten
 from .i18n import tr
+from .umgebung_ui import _kreis
 
 HINWEIS_FARBE = "#D6A94A"
 FEHLER_FARBE = "#F07878"
@@ -78,6 +80,12 @@ class AssistantCard(QFrame):
         self.status.setWordWrap(True)
         self.status.hide()
         layout.addWidget(self.status)
+        self.wait_bar = QProgressBar()                     # Wartezeit auf die Ideallinie (zweiter Erstnutzer-Test, Befund 12)
+        self.wait_bar.setRange(0, 100)
+        self.wait_bar.setTextVisible(False)
+        self.wait_bar.setFixedHeight(6)
+        self.wait_bar.hide()
+        layout.addWidget(self.wait_bar)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
         self.summary.hide()
@@ -155,10 +163,15 @@ class AssistantCard(QFrame):
         self.status.setText(text)
         self.status.setStyleSheet(f"color: {farbe};" if farbe else "")
         self.status.setVisible(bool(text))
+        self.wait_bar.hide()
 
-    def zeige_rechnen(self, text):
+    def zeige_rechnen(self, text, anteil=None):
+        """Läuft oder wartet; ``anteil`` (0 bis 1) zeigt zusätzlich den Balken."""
         self.preview_button.setEnabled(False)
         self._status(text)
+        self.wait_bar.setVisible(anteil is not None)
+        if anteil is not None:
+            self.wait_bar.setValue(int(round(100 * anteil)))
 
     def zeige_fehler(self, text):
         self.preview_button.setEnabled(True)
@@ -176,8 +189,11 @@ class AssistantCard(QFrame):
         self.einzeln = bool((ergebnis.get("kennwerte") or {}).get("einzeln"))
         self.liste.blockSignals(True)
         self.liste.clear()
+        farben = self._farben(ergebnis)
         for e in ergebnis.get("eintraege") or []:
             item = QListWidgetItem(assistenten.eintrag_text(self.aid, e))
+            if e["key"] in farben:                                 # dieselbe Farbe wie auf der Karte
+                item.setIcon(_kreis(farben[e["key"]]))
             item.setData(Qt.UserRole, e["key"])
             waehlbar = bool(e.get("daten"))
             item.setFlags((item.flags() | Qt.ItemIsUserCheckable) if waehlbar else
@@ -192,6 +208,17 @@ class AssistantCard(QFrame):
         self.summary.setVisible(True)
         self._status("  ".join(warnungen), HINWEIS_FARBE if warnungen else None)
         self._knopf()
+
+    @staticmethod
+    def _farben(ergebnis) -> dict:
+        """Farbe je Eintrag auf der Karte (Schlüssel → Farbe), nur wenn der Vorschlag mehrere Farben benutzt."""
+        vorschau = ergebnis.get("vorschau") or {}
+        farben = {}
+        for art in ("baender", "polygone", "linien", "marken"):
+            for teil in vorschau.get(art) or []:
+                if teil.get("key") is not None and teil.get("farbe"):
+                    farben.setdefault(teil["key"], teil["farbe"])
+        return farben if len(set(farben.values())) > 1 else {}
 
     def zeige_veraltet(self):
         if not self.liste.isHidden():
@@ -286,8 +313,8 @@ class AssistantsPanel(QWidget):
         for a in assistenten.ALLE:
             offen = a == aid and a in (self._bereich or ())
             self.cards[a].setVisible(offen)
-            self.koepfe[a].setText(tr(assistenten.KARTEN[a]["titel"]))
-            self.koepfe[a].setIcon(self.style().standardIcon(QStyle.SP_ArrowDown if offen else QStyle.SP_ArrowRight))
+            # Zeichen statt Standardsymbol: Das ist schwarz und auf dem dunklen Grund nicht zu sehen (zweiter Erstnutzer-Test, Befund 28)
+            self.koepfe[a].setText(("▾  " if offen else "▸  ") + tr(assistenten.KARTEN[a]["titel"]))
 
     def karte(self, aid) -> AssistantCard:
         return self.cards[aid]

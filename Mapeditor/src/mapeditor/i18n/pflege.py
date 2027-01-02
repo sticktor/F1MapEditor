@@ -27,7 +27,10 @@ from . import MEHRZAHL_TRENNER, MELDUNGEN, TABELLE, lade_tabelle, platzhalter, s
 QUELLEN = Path(__file__).resolve().parents[1]
 WERKZEUG = QUELLEN.parents[2] / "ego-werkzeuge" / "strecke"
 #: Module unter ``ego-werkzeuge/ego`` mit Meldungen an den Nutzer (eigene 3D-Modelle, 16.11.2026)
-ZUSATZ_EGO = ("kn5.py", "modell_import.py",)
+#: und Zeilen im Protokoll des Baudialogs (Paketprüfung, Schnellaustausch; 29.12.2026)
+ZUSATZ_EGO = ("datenbank_abbild.py", "injektion.py", "kn5.py", "modell_import.py", "paket.py")
+#: Funktionen, deren erster Text eine Zeile des Bauprotokolls ist
+PROTOKOLL = ("_log", "log", "protokoll", "melde")
 
 
 def _text(node):
@@ -145,8 +148,12 @@ def vorlagen_in_datei(pfad):
         ausdruck = None
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "meldung" and len(node.args) > 1:
             ausdruck = node.args[1]
+        elif isinstance(node, ast.Call) and node.args and (getattr(node.func, "id", None) or getattr(node.func, "attr", "")) in PROTOKOLL:
+            ausdruck = node.args[0]
+            if len(node.args) > 2:                          # Paketprüfung: melde(Name, ok, Text)
+                gefunden += [vorlage_normal(t) for t in _vorlagen(node.args[2])]
         elif isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node.exc.args:
-            if re.search(r"(Fehler|Error|SystemExit)$", getattr(node.exc.func, "id", "")):
+            if re.search(r"(Fehler|Error|SystemExit)$", getattr(node.exc.func, "id", None) or getattr(node.exc.func, "attr", "")):
                 ausdruck = node.exc.args[0]
         elif isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "append" and node.args:
             liste = node.func.value                 # hinweise.append(…), self.hinweise.append(…), meta["warnungen"].append(…)
@@ -183,6 +190,8 @@ def meldungsvorlagen(ordner=WERKZEUG):
             alle.setdefault(text, pfad.name)
     werkzeug = Path(ordner).parent / "neue_strecke_tool.py"
     if werkzeug.is_file():
+        for text in vorlagen_in_datei(werkzeug):
+            alle.setdefault(text, werkzeug.name)
         for text in phasentitel(werkzeug):
             alle.setdefault(text, werkzeug.name)
     return alle

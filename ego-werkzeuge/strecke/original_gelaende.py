@@ -1305,7 +1305,7 @@ def einsetzen(archiv, *, netz_npz: str, definition: dict, stand: dict, vergleich
     netz, P, s, d = er.band_begrenzen(netz, P, s, d)
     netz, P, s, d = er.innen_begrenzen(netz, P, s, d)
     if er.streifen_m():
-        log("Neue Boxengasse: auf %.0f m bleibt der Rand der Strecke davor stehen (Randstein, Farbflächen)" % er.streifen_m())
+        log("New pit lane: over %.0f m the track edge in front of it stays (kerb, painted areas)" % er.streifen_m())
     nimm, saum, dy = er.auswaehlen(s, d, netz["dreiecke"])
     k = {n: i for i, n in enumerate(netz["namen"])}
     saum &= np.isin(netz["oberflaeche"], [k[n] for n in SAUM_KLASSEN if n in k])
@@ -1331,7 +1331,7 @@ def einsetzen(archiv, *, netz_npz: str, definition: dict, stand: dict, vergleich
         z0, z1 = (fortschritt_original(netze0, c[i], vz * np.asarray(st.t[i], float), linie_alt.L) for i in (0, 1))
         weg = np.mod(x["alt_bis"] - x["alt_von"], linie_alt.L) / linie_alt.L
         if z0 is None or z1 is None or abs(np.mod(vz * (z1 - z0) - weg + 0.5, 1.0) - 0.5) * linie_alt.L > 60.0:
-            log("Gummispur: Rundenfortschritt der Originalfahrbahn bei %.0f m nicht erkannt, die Karte bleibt" % b.von)
+            log("Tyre marks: original road not recognised at %.0f m, the map stays" % b.von)
             continue
         r = rel(s, b.von, linie.L)
         m = (r > -4.9) & (r < b.laenge + 4.9)
@@ -1454,7 +1454,7 @@ def einsetzen(archiv, *, netz_npz: str, definition: dict, stand: dict, vergleich
                "hoehe_nahtstelle_m": er.naht_pruefen()}
     if kb is not None:
         bericht["physik"]["kollision"] = kb
-    log("Gelände: %d Bereiche ersetzt, %d von %d Dreiecken des Originals entfallen, %d neue; Fahrphysik %d → %d Dreiecke" % (
+    log("Terrain: %d areas replaced, %d of %d original triangles removed, %d new; driving physics %d → %d triangles" % (
         len(er.liste), weg_dreiecke, sum(len(n.dreiecke) for n in netze0), int(nimm_alle.sum()), len(pt), len(zt)))
     from .original_karten import bodenart
     return {"bericht": bericht, "ersetzer": er, "linie": linie, "linie_alt": linie_alt, "netz": teil, "positionen": P,

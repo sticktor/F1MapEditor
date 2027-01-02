@@ -504,8 +504,8 @@ def bodenkarten(archiv, *, ergebnis: dict, spielordner: Optional[str], log=print
             bericht["karten"].append({"kennung": kennung.rsplit("/", 1)[-1], "texel": texel, "bloecke": bloecke, "groesse": k.breite,
                                       "ohne_vorbild": ersatz})
             bericht["texel"] = max(bericht["texel"], texel)
-    log("Bodenkarten im geänderten Bereich nachgeführt: %s" % (", ".join(
-        "%s (%d Texel)" % (x["kennung"], x["texel"]) for x in bericht["karten"] if "texel" in x) or "keine"))
+    log("Ground maps updated in the changed area: %s" % (", ".join(
+        "%s (%d texels)" % (x["kennung"], x["texel"]) for x in bericht["karten"] if "texel" in x) or "none"))
     return bericht
 
 
@@ -535,7 +535,7 @@ def ao_aufhellen(archiv, gebiete, karte, uids: Sequence[str] = (), log=print) ->
             k.speichern()
     if uids:
         bericht["neue_objekte"] = lichtkarte_ergaenzen(archiv, uids)
-    log("Umgebungsverdeckung: %d Blöcke aufgehellt, %d neue Objekte eingetragen" % (
+    log("Ambient shading: %d blocks brightened, %d new objects added" % (
         bericht.get("bloecke", 0), bericht.get("neue_objekte", 0)))
     return bericht
 
@@ -615,7 +615,7 @@ def gummispur(archiv, *, stuecke: List[dict], profil, spielordner: Optional[str]
             k.aendern(s0, 0, np.ones(alt.shape[:2], bool), neu)
             spalten += bis - von
     k.speichern()
-    log("Gummispur: neue Ideallinie auf %d von %d Spalten der TrackInfo-Karte" % (spalten, k.breite))
+    log("Tyre marks: new racing line on %d of %d columns of the map" % (spalten, k.breite))
     return {"kennung": kennung.rsplit("/", 1)[-1], "spalten": spalten, "von": k.breite}
 
 

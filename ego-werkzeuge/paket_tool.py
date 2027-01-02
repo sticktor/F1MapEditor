@@ -86,9 +86,9 @@ def cmd_pruefen(args):
     with paket.ModPaket(args.paket) as p:
         ergebnis = p.pruefen(arbeit, tief=args.tief)
     for name, ok, text in ergebnis:
-        print("  %-6s %-40s %s" % ("OK" if ok else "FEHLER", name, text))
+        print("  %-6s %-40s %s" % ("OK" if ok else "ERROR", name, text))
     fehler = sum(1 for _, ok, _ in ergebnis if not ok)
-    print("%d Prüfungen, %d Fehler" % (len(ergebnis), fehler))
+    print("%d checks, %d errors" % (len(ergebnis), fehler))
     return 1 if fehler else 0
 
 
@@ -145,7 +145,7 @@ def cmd_umbauen(args):
     with paket.ModPaket(args.ziel) as q:
         bericht["pruefung"] = q.pruefen(os.path.join(arbeit, "_pruefen"), tief=True)
     for name, ok, text in bericht["pruefung"]:
-        print("  %-6s %-40s %s" % ("OK" if ok else "FEHLER", name, text))
+        print("  %-6s %-40s %s" % ("OK" if ok else "ERROR", name, text))
     os.remove(original)
     os.remove(neu)
     bericht["sekunden"] = round(time.time() - t0)
@@ -331,7 +331,7 @@ def cmd_umbenennen(args):
     for teil in ("erp", None):
         liste = b["erp"]["pruefung"] if teil else b["paket_pruefung"]
         for name, ok, text in liste:
-            print("  %-6s %-44s %s" % ("OK" if ok else "FEHLER", name, text))
+            print("  %-6s %-44s %s" % ("OK" if ok else "ERROR", name, text))
     name = os.path.splitext(os.path.basename(args.ziel))[0]
     pfad = os.path.join(HIER, "ergebnisse", "paket_%s.md" % name)
     with open(pfad, "w", encoding="utf-8", newline="\n") as f:

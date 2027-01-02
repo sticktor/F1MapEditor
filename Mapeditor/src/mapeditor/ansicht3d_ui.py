@@ -20,11 +20,13 @@ from PySide6.QtCore import Q_ARG, Q_RETURN_ARG, QByteArray, QEvent, QMetaObject,
 from PySide6.QtGui import QAction, QColor, QKeySequence, QVector3D
 from PySide6.QtQuick3D import QQuick3DGeometry
 from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QInputDialog, QLabel, QMainWindow, QMenu, QProgressBar,
-                               QSlider, QToolBar, QToolButton, QVBoxLayout)
+from PySide6.QtWidgets import (QApplication, QFrame, QInputDialog, QLabel, QMainWindow, QMenu, QProgressBar,
+                               QPushButton, QSlider, QToolBar, QToolButton, QVBoxLayout)
 
+from .eingaben import QComboBox
 from . import ansicht3d, umgebung
-from .i18n import N_, tr
+from .i18n import N_, dezimal, meldung, tr
+from .ux import ElidedLabel
 
 A = QQuick3DGeometry.Attribute
 KAMERAS = (("frei", N_("Editor (orbit · fly)")), ("onboard", N_("Onboard")), ("verfolger", N_("Chase")),
@@ -44,7 +46,10 @@ HILFE_KAMERA = N_("Editor camera: left drag orbits around the point under the mo
 HINWEIS_EDITOR = N_("Left drag: orbit · right drag + W A S D: fly · middle drag: pan · wheel: zoom · double-click: "
                     "fly there · Home: whole track · F: focus · Tab: edit")
 HINWEIS_BEARBEITEN = N_("Edit: click selects · drag moves · R / Shift+R: rotate · Del: delete · Tab: back to the camera")
+#: so lange bleibt die Bedienhilfe unten im Bild
+HINWEIS_DAUER_MS = 15_000
 HINWEIS_FAHRT = N_("Space: play / pause · slider: position on the lap · drag with the mouse to move freely")
+HINWEIS_ORIGINAL = N_("The original track is shown in plain colours here. In the game it has all its surfaces and models.")
 
 
 def _datei_kennung(pfad):
@@ -175,9 +180,10 @@ def szene_qml(texturen: dict) -> str:
     # Barrierenreihen (I8-15): beleuchtet, aber mit Alpha (Fangzaun durchscheinend)
     durchscheinend = ("PrincipledMaterial { vertexColorsEnabled: true; roughness: 0.7; alphaMode: PrincipledMaterial.Blend; "
                       "cullMode: Material.NoCulling }")
-    ebenen = "\n".join('    Model { objectName: "e_%s"; materials: %s }' % (n, unbeleuchtet if n in ("ideallinie", "drs", "bereich", "startplaetze")
+    ebenen = "\n".join('    Model { objectName: "e_%s"; materials: %s }' % (n, unbeleuchtet if n in ("ideallinie", "drs", "drs_rand", "bereich",
+                                                                                                                         "startplaetze")
                                                                           else durchscheinend if n == "barrieren" else farbe_mat)
-                       for n in ("ideallinie", "drs", "bremstafeln", "startplaetze", "sektoren", "bereich", "barrieren"))
+                       for n in ("ideallinie", "drs", "drs_rand", "bremstafeln", "startplaetze", "sektoren", "bereich", "barrieren"))
     # Spielmodelle (27.11.2026): je Teil (Modell × Material) ein Netz im Modellraum, Lagen als Instanztabelle
     # (FileInstancing, XML im Zwischenspeicher); Blätter mit Alpha-Maske (``maske``/``schwelle`` setzt Python)
     spiel = "\n".join('    Model { id: s_%d; objectName: "s_%d"; visible: false; pickable: true; property bool maske: false; '
@@ -224,6 +230,7 @@ Item {
     PerspectiveCamera { id: cam; objectName: "cam"; clipNear: 0.3; clipFar: 25000; fieldOfView: 62 }
     DirectionalLight { objectName: "sonne"; eulerRotation.x: -45; eulerRotation.y: -30; brightness: 1.15
                        castsShadow: true; shadowMapQuality: Light.ShadowMapQualityHigh; shadowFactor: 55 }
+    Node { objectName: "inhalt"; visible: false                 // alles außer Kamera und Licht: beim Projektwechsel aus
 %s
     Model { objectName: "boden"; pickable: true; materials: PrincipledMaterial { objectName: "btm"; vertexColorsEnabled: true
             roughness: 1.0; baseColorMap: bt } }
@@ -238,6 +245,7 @@ Item {
     Model { objectName: "auswahl"; source: "#Cube"; visible: false; opacity: 0.45
             materials: PrincipledMaterial { baseColor: "#ffd400"; lighting: PrincipledMaterial.NoLighting
                                             alphaMode: PrincipledMaterial.Blend } }
+    }
   }
   function treffer(x, y) {
     var r = view.pick(x, y)
@@ -269,14 +277,24 @@ class Ladeanzeige(QFrame):
         lay.addWidget(self.titel)
         lay.addWidget(self.text)
         lay.addWidget(self.balken)
+        self.knopf = QPushButton()
+        self.knopf.clicked.connect(lambda: self._funktion() if self._funktion else None)
+        self._funktion = None
+        lay.addWidget(self.knopf, 0, Qt.AlignLeft)
         self.mitte = True
+        self.ueber = None                         # Widget am unteren Rand, über dem der kleine Hinweis steht
         self.hide()
         eltern.installEventFilter(self)
 
-    def zeigen(self, titel, text="", mitte=False, laeuft=True):
+    def zeigen(self, titel, text="", mitte=False, laeuft=True, knopf=None):
+        """``knopf``: (Beschriftung, Funktion) für die Abhilfe, sonst ohne Knopf."""
         self.titel.setText("<b>%s</b>" % titel)
         self.text.setText(text)
         self.text.setVisible(bool(text))
+        beschriftung, self._funktion = knopf or ("", None)
+        self.knopf.setText(beschriftung)
+        self.knopf.setToolTip(beschriftung)
+        self.knopf.setVisible(bool(knopf))
         self.balken.setVisible(laeuft)
         self.balken.setRange(0, 0)
         self.mitte = mitte
@@ -293,8 +311,9 @@ class Ladeanzeige(QFrame):
         self.adjustSize()
         if self.mitte:
             self.move((e.width() - self.width()) // 2, (e.height() - self.height()) // 2)
-        else:
-            self.move(12, e.height() - self.height() - 12)
+        else:                                     # über der Bedienhilfe, nicht auf ihr
+            unten = self.ueber.y() if self.ueber is not None and self.ueber.isVisible() else e.height() - 4
+            self.move(12, max(0, unten - self.height() - 8))
 
     def eventFilter(self, obj, ev):
         if obj is self.parentWidget() and ev.type() == QEvent.Resize and self.isVisible():
@@ -303,11 +322,20 @@ class Ladeanzeige(QFrame):
 
 
 class Ansicht3D(QMainWindow):
-    """Zweites Fenster mit der 3D-Ansicht. ``haupt`` ist das Hauptfenster (Dokument, Analyse, Katalog, Station)."""
-    station_geaendert = Signal(float)
+    """3D-Ansicht im Bereich „3D“ (``eltern``) oder als eigenes Fenster (None). ``haupt`` ist das Hauptfenster (Dokument, Analyse,
+    Katalog, Station).
 
-    def __init__(self, haupt):
+    Die Ansicht zieht nie um: Hängt man ein ``QQuickWidget`` mit 3D-Szene in ein anderes Fenster, gehören seine Grafikpuffer noch zum alten,
+    und Qt stürzt beim nächsten Zeichnen ab (Qt 6.12, zweiter Erstnutzer-Test, Befund 1). Am neuen Ort entsteht deshalb eine neue Ansicht
+    mit demselben ``stand()`` (Kamera, Station, Ebenen …)."""
+    station_geaendert = Signal(float)
+    geschlossen = Signal()                # eigenes Fenster zugemacht
+
+    def __init__(self, haupt, eltern=None, stand=None):
         super().__init__(None)
+        if eltern is not None:
+            self.setParent(eltern, Qt.Widget)              # vor dem QQuickWidget, das sonst das Fenster wechselte
+        stand = stand or {}
         self.haupt = haupt
         self.setWindowTitle(tr("3D view"))
         self.resize(1280, 760)
@@ -315,31 +343,36 @@ class Ansicht3D(QMainWindow):
         self.szene_pfad = None
         self.szene_stand = None          # Pfad und Zeitstempel des geladenen Netzes
         self._env_schluessel = None
-        self.s = 0.0
+        self.s = stand.get("s", 0.0)
         self.spielt = False
-        self.tempo = 1.0
-        self.kamera_art = "frei"
-        self.kam = ansicht3d.Kamerafuehrung()
-        self._pose = None                # (Position, Ziel) der letzten Fahrkamera
+        self.tempo = stand.get("tempo", 1.0)
+        self.kamera_art = stand.get("kamera_art", "frei")
+        self.kam = stand.get("kam") or ansicht3d.Kamerafuehrung()
+        self._pose = stand.get("pose")   # (Position, Ziel) der letzten Fahrkamera
         self._maus_aktion = None         # kreisen / blick / schieben / objekt
         self._maus = (0.0, 0.0)
         self._knopf = 0
         self._tasten = {}
-        self._erstes_bild = True
+        self._erstes_bild = not stand.get("gezeigt", False)
+        self._ganze_strecke = bool(stand.get("ganze_strecke", False))      # Blick auf alles: folgt der Größe des Fensters
         self.ebenen = {n: n not in ("bereich",) for n, _ in EBENEN}
+        self.ebenen.update(stand.get("ebenen") or {})
         self.ebenen["echte"] = False      # echte Modelle: mit „Game look“
         self._echte_versucht = set()       # Spielmodelle, die schon angefragt wurden (kein erneuter Lauf bei Fehlern)
         self._im_nachladen = False
         self.geometrien = {}
         self.boden_hoehe = None
-        self.auswahl = None
+        self.auswahl = stand.get("auswahl")
         self.ziehen = None
+        self._setzen_beim_los = False
         self.spielmodelle = {}           # Modell → {"teile": [{"npz", "png", "maske"}]} im Zwischenspeicher
         self.modell_jobs = []
         self.modell_job = None
         self.spielgrafik = _einstellung_spielgrafik()
         self.assets = None               # Ergebnis von ``spielassets_3d`` (docs/3d_spielassets.md)
         self.assets_anfrage = None       # Signatur der Anfrage, zu der ``assets`` gehört
+        self.assets_fehler = None        # Grund, warum die Spielgrafik fehlt; ohne_grundpaket: Abhilfe ist der Dialog
+        self.ohne_grundpaket = False
         self.assets_job = None
         self.original = None             # Original der Spielstrecke: Vierecke der geänderten Abschnitte, Bodenhöhe
         self.original_signatur = None    # Strecke und Netz, zu denen es gehört (oder gerade geladen wird)
@@ -367,12 +400,17 @@ class Ansicht3D(QMainWindow):
                                    "border: 1px solid rgba(255, 255, 255, 40); border-radius: 6px; padding: 4px 10px; }")
         self.hinweis.setWordWrap(True)
         self.hinweis.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.ladeanzeige.ueber = self.hinweis
+        self._hinweis_uhr = QTimer(self)                     # verschwindet von selbst (Erstnutzer-Test, Befund 26)
+        self._hinweis_uhr.setSingleShot(True)
+        self._hinweis_uhr.setInterval(HINWEIS_DAUER_MS)
+        self._hinweis_uhr.timeout.connect(self._hinweis_weg)
         self._hinweis_an = bool(getattr(getattr(haupt, "map", None), "show_hints", True))
         self._echte_warten = False
         self.wurzel = self.view.rootObject()
         self._werkzeugleiste()
         self._hinweis_text()
-        self.status = QLabel()
+        self.status = ElidedLabel(mode=Qt.ElideRight, blass=False)           # lange Sätze enden mit „…“, ganz im Tooltip (Befund 30)
         self.statusBar().addWidget(self.status, 1)
         self.takt = QTimer(self)
         self.takt.setInterval(16)
@@ -382,7 +420,36 @@ class Ansicht3D(QMainWindow):
         self.wache.setInterval(500)
         self.wache.timeout.connect(self.aktualisieren)
         self.wache.start()
+        if stand:
+            self.tageszeit.setValue(stand.get("tageszeit", self.tageszeit.value()))
+            self.bearbeiten.setChecked(bool(stand.get("bearbeiten")))
         self.aktualisieren()
+        if stand and self.kamera_art == "frei":
+            self._kamera_anwenden()
+        if stand.get("spielt"):
+            self.abspielen.setChecked(True)
+
+    def stand(self) -> dict:
+        """Was beim Wechsel zwischen Bereich „3D“ und eigenem Fenster (oder der Sprache) mitgeht. Netze, Texturen und Modelle lädt die neue
+        Ansicht aus dem Zwischenspeicher."""
+        return {"s": self.s, "tempo": self.tempo, "kamera_art": self.kamera_art, "kam": self.kam, "pose": self._pose,
+                "gezeigt": not self._erstes_bild, "ganze_strecke": self._ganze_strecke, "auswahl": self.auswahl, "spielt": self.spielt,
+                "ebenen": {k: v for k, v in self.ebenen.items() if k != "echte"}, "tageszeit": self.tageszeit.value(),
+                "bearbeiten": self.bearbeiten.isChecked()}
+
+    def abbauen(self):
+        """Ansicht am alten Ort schließen und löschen; laufende Hilfsprozesse enden mit ihr."""
+        self._anhalten()
+        for name in ("assets_job", "modell_job", "original_job"):
+            job = getattr(self, name)
+            setattr(self, name, None)
+            if job is not None:
+                job.done.disconnect()
+                job.done.connect(job.deleteLater)
+                job.setParent(self.haupt)     # sonst stirbt der Prozess samt Warteschleife in Qts Destruktor
+                job.cancel()
+        self.hide()
+        self.deleteLater()                    # erst nach dem laufenden Ereignis: Es kann aus dieser Ansicht selbst kommen
 
     # ------------------------------------------------------------------ Bedienleiste
     def _werkzeugleiste(self):
@@ -411,10 +478,17 @@ class Ansicht3D(QMainWindow):
         self.abspielen.setCheckable(True)
         self.abspielen.toggled.connect(self._abspielen)
         leiste.addAction(self.abspielen)
+        knopf = leiste.widgetForAction(self.abspielen)
+        if knopf is not None:                 # „Pause“ und „Abspielen“ gleich breit, sonst rutschen die Knöpfe daneben unter der Maus weg
+            breiten = []
+            for text in (tr("Pause"), tr("Play")):
+                self.abspielen.setText(text)
+                breiten.append(knopf.sizeHint().width())
+            knopf.setFixedWidth(max(breiten))
         self.tempo_wahl = QComboBox()
         for f in TEMPO:
             self.tempo_wahl.addItem("×%s" % ("%g" % f).replace(".", ","), f)
-        self.tempo_wahl.setCurrentIndex(TEMPO.index(1.0))
+        self.tempo_wahl.setCurrentIndex(TEMPO.index(self.tempo) if self.tempo in TEMPO else TEMPO.index(1.0))
         self.tempo_wahl.currentIndexChanged.connect(lambda _i: setattr(self, "tempo", self.tempo_wahl.currentData()))
         self.tempo_wahl.setToolTip(tr("Playback speed (×1 = speed of the racing line)"))
         leiste.addWidget(self.tempo_wahl)
@@ -498,6 +572,8 @@ class Ansicht3D(QMainWindow):
     def aktualisieren(self):
         """Neue Fahrlinie (Netz) oder geänderte Umgebung übernehmen."""
         pfad = getattr(self.haupt, "netz_3d", None)
+        if pfad is None and self.szene is not None:
+            self._leeren()                        # anderes Projekt: nie die Strecke des alten zeigen (Befund 6)
         stand = _datei_kennung(pfad) if pfad else None
         # neue Datei oder dieselbe Datei neu geschrieben (Netz von der Platte, danach ersetzt vom Fahrlinienlauf)
         if stand is not None and stand != self.szene_stand:
@@ -519,14 +595,32 @@ class Ansicht3D(QMainWindow):
         self._ladeanzeige_aktualisieren()
         if self.szene is None:
             self.status.setText(tr("Waiting for the racing line: the 3D view uses the latest racing-line run "
-                                   "(Tools → Recalculate preview, or switch on automatic racing line)."))
+                                   "(Tools → Recalculate preview, or switch on automatic racing line).")
+                                if self.haupt.lage_3d() == "rechnet" else self.ladeanzeige.text.text())
             return
         env = self.haupt.document.env
-        schluessel = hashlib.sha1(json.dumps([env.get("objekte"), env.get("gelaende")], sort_keys=True,
+        # mit dem Katalog kommen Arten und Größen: Objekte, die vorher nur als Punkte dastanden, werden dann neu gezeichnet
+        schluessel = hashlib.sha1(json.dumps([env.get("objekte"), env.get("gelaende"), bool(self._katalog_index())], sort_keys=True,
                                              default=str).encode()).hexdigest()
         if schluessel != self._env_schluessel:
             self._env_schluessel = schluessel
             self._umgebung_setzen()
+
+    def _leeren(self):
+        """Szene des vorigen Projekts wegnehmen; die nächste richtet die Kamera wieder auf die ganze Strecke."""
+        if self.spielt:
+            self.abspielen.setChecked(False)
+        self.szene = self.szene_pfad = self.szene_stand = None
+        self.original, self.original_signatur = None, None
+        self._env_schluessel = None
+        self._erstes_bild = True
+        self.s = 0.0
+        self._inhalt_zeigen(False)
+
+    def _inhalt_zeigen(self, an):
+        inhalt = self._obj("inhalt")
+        if inhalt is not None:
+            inhalt.setProperty("visible", bool(an))
 
     def _geo(self, name, netz):
         m = self._obj(name)
@@ -543,6 +637,7 @@ class Ansicht3D(QMainWindow):
         if sz is None:
             return
         env = self.haupt.document.env
+        self._inhalt_zeigen(True)
         self._original_anfordern()
         self._spielgrafik_anwenden()
         if self.spielgrafik and self.assets_anfrage != self._assets_signatur():
@@ -868,7 +963,9 @@ class Ansicht3D(QMainWindow):
         except ValueError as fehler:
             return None, str(fehler)
         if not traeger or not Path(traeger).is_file():
+            self.ohne_grundpaket = True
             return None, tr("no base package (Build → base package)")
+        self.ohne_grundpaket = False
         welt = ansicht3d.welt_datei(self.szene_pfad)
         return {"task": "spielassets_3d", "toolkit": str(toolkit), "traeger": str(traeger), "szene": str(self.szene_pfad),
                 "welt": str(welt) if welt.exists() else None, "umgebung": doc.env,
@@ -889,8 +986,10 @@ class Ansicht3D(QMainWindow):
             self._assets_neu = True
             return
         anfrage, fehler = self._assets_eingaben()
+        self.assets_fehler = fehler
         if anfrage is None:
             self.status.setText(tr("Game look not available: {fehler}", fehler=fehler))
+            self._ladeanzeige_aktualisieren()
             return
         from .adapter import ProcessJob, worker_command
         signatur = self._assets_signatur()
@@ -916,12 +1015,16 @@ class Ansicht3D(QMainWindow):
         except (ValueError, TypeError):
             erg = {"error": (text or "").strip()[-300:] or tr("no answer")}
         if code != 0 or "error" in erg:
-            self.status.setText(tr("Game look not available: {fehler}", fehler=erg.get("error", "?")))
+            self.assets_fehler = str(erg.get("error", "?"))
+            self.status.setText(tr("Game look not available: {fehler}", fehler=self.assets_fehler))
         else:
+            self.assets_fehler = None
             self.assets, self.assets_anfrage = erg, signatur
             self._lochrand = (None, None)
             welt = erg.get("welt") or {}
-            self.status.setText(tr("Game look: real surfaces, outer terrain and {modelle} base package models "
+            original = self.haupt.kept_original() if hasattr(self.haupt, "kept_original") else None
+            self.status.setText(tr("Game look: your changed sections with real surfaces.") + " " + tr(HINWEIS_ORIGINAL) if original else
+                                tr("Game look: real surfaces, outer terrain and {modelle} base package models "
                                    "({instanzen} placed as in the build).", modelle=welt.get("modelle", 0),
                                    instanzen=welt.get("instanzen", 0)))
             if self.spielgrafik:
@@ -935,16 +1038,18 @@ class Ansicht3D(QMainWindow):
         anz = getattr(self, "ladeanzeige", None)
         if anz is None:
             return
+        lage = self.haupt.lage_3d()
         if self.szene is None:
-            if getattr(self.haupt, "analysis_job", None) is not None or getattr(self.haupt, "auto_analysis", False):
+            if lage in ("offen", "fehler", "aus"):    # „Calculating …“ stand sonst endlos da
+                self._lage_zeigen(lage, mitte=True)
+            else:
                 anz.zeigen(tr("Calculating the racing line …"),
                            tr("The 3D view shows the track as soon as its mesh is ready. This takes up to a minute "
                               "the first time, later the last state appears right away."), mitte=True)
-            else:
-                anz.zeigen(tr("No track mesh yet"), tr("Run the racing line (Check, or switch on the automatic racing "
-                                                       "line) to see the track in 3D."), mitte=True, laeuft=False)
             return
-        if self.assets_job is not None:
+        if lage in ("offen", "fehler", "aus"):
+            self._lage_zeigen(lage)
+        elif self.assets_job is not None:
             anz.zeigen(tr("Preparing the game look …"),
                        tr("Textures, outer terrain and pit buildings from the base package (the first time about "
                           "15 seconds)."))
@@ -953,8 +1058,39 @@ class Ansicht3D(QMainWindow):
                                                              "10 seconds)."))
         elif self.modell_job is not None or self._echte_warten:
             anz.zeigen(tr("Loading real models …"), self.status.text())
+        elif self.spielgrafik and self.assets_fehler:
+            # Befund 7: Der Knopf war an, und nichts änderte sich; der Grund stand nur kurz in der Statuszeile
+            if self.ohne_grundpaket:
+                anz.zeigen(tr("Game look needs a base package"),
+                           tr("Without it the 3D view shows simple colours, no garages and no surroundings. A base package comes from "
+                              "your own F1 25 without a download, it takes about a minute."), laeuft=False,
+                           knopf=(tr("Set up base package …"), self.grundpaket_einrichten))
+            else:
+                anz.zeigen(tr("Game look not available"), meldung(self.assets_fehler)[:300], laeuft=False)
         else:
             anz.hide()
+
+    def _lage_zeigen(self, lage, mitte=False):
+        """Warum kein oder nur ein älterer Stand zu sehen ist (``MainWindow.lage_3d``), mit dem nächsten Schritt."""
+        titel = tr("No 3D view of this track yet") if mitte else tr("3D view shows an older state")
+        text, knopf = {
+            "offen": (tr("The lap is still open. Close it, then the track appears here."), None),
+            "fehler": (tr("The track can't be calculated as it is now. The check list says why."),
+                       (tr("Show check list"), self._pruefliste_zeigen)),
+            "aus": (tr("The racing line is only calculated on request."),
+                    (tr("Calculate now"), lambda: self.haupt.request_analysis(force=True)))}[lage]
+        self.ladeanzeige.zeigen(titel, text, mitte=mitte, laeuft=False, knopf=knopf)
+
+    def _pruefliste_zeigen(self):
+        haupt = self.haupt
+        haupt.show_check_result()
+        haupt.raise_()                                    # 3D im eigenen Fenster: Hauptfenster nach vorn
+        haupt.activateWindow()
+
+    def grundpaket_einrichten(self):
+        """Dialog „Set up base package“ aus dem Hinweis; danach lädt die Spielgrafik von selbst."""
+        self.haupt.setup_carrier()
+        self._assets_anfordern()
 
     def _aktive_assets(self):
         """Ergebnis der Spielgrafik, wenn eingeschaltet und zum aktuellen Netz passend, sonst None."""
@@ -1018,6 +1154,7 @@ class Ansicht3D(QMainWindow):
             for art in ansicht3d.ORIGINAL_FARBEN:
                 self._geo("og_" + art, netze.get(art))
             self.original = {"vierecke": erg["vierecke"], "hoehe": hoehe, "arten": set(netze)}
+            self._hinweis_text()
         except (ValueError, KeyError, TypeError, OSError) as error:
             self.original = None
             self.status.setText(tr("The original track can't be shown in 3D: {error}", error=str(error)[:200]))
@@ -1200,10 +1337,21 @@ class Ansicht3D(QMainWindow):
                 if m is not None:
                     m.setProperty("visible", bool(an) and not (self.ebenen["aussen"] and (a.get("aussen") or {}).get("netze")))
             return
+        if name == "drs":
+            self._drs_sichtbar()
+            return
         for obj in ziele.get(name, ["e_" + name]):
             m = self._obj(obj)
             if m is not None:
                 m.setProperty("visible", bool(an))
+
+    def _drs_sichtbar(self):
+        """DRS-Zonen: von oben als grüne Fläche, aus den Fahrkameras als schmale Linien an den Fahrbahnrändern (Befund 31)."""
+        an, fahrt = self.ebenen.get("drs", True), self.kamera_art != "frei"
+        for obj, sichtbar in (("e_drs", an and not fahrt), ("e_drs_rand", an and fahrt)):
+            m = self._obj(obj)
+            if m is not None:
+                m.setProperty("visible", bool(sichtbar))
 
     def _sonne(self, stunde):
         hoehe = max(4.0, 62.0 * math.sin(math.pi * (float(stunde) - 6.0) / 14.0))
@@ -1225,6 +1373,7 @@ class Ansicht3D(QMainWindow):
             self._alles_zeigen()
             return
         vorher, self.kamera_art = self.kamera_art, art
+        self._ganze_strecke = False
         if self.kamera_wahl.currentData() != art:
             self.kamera_wahl.blockSignals(True)
             self.kamera_wahl.setCurrentIndex(self.kamera_wahl.findData(art))
@@ -1234,8 +1383,9 @@ class Ansicht3D(QMainWindow):
                 self.kam.blick(*self._pose)            # dort weitermachen, wo die Fahrkamera war
             self._kamera_anwenden()
             self.view.setFocus()
-            self.status.setText(tr(HILFE_KAMERA))
+            self.status.setText(tr("Editor camera · mouse buttons and keys: point at “Camera” above"))
         self._kamera_folgen()
+        self._drs_sichtbar()
         self._hinweis_text()
 
     # ------------------------------------------------------------------ Hinweiszeile (UX K8)
@@ -1249,9 +1399,21 @@ class Ansicht3D(QMainWindow):
             text = tr(HINWEIS_EDITOR)
         else:
             text = tr(HINWEIS_FAHRT)
+        if self._original_aktiv():                     # Befund 10: Monza wirkte hier wie aus Klötzen gebaut
+            text += "\n" + tr(HINWEIS_ORIGINAL)
         self.hinweis.setText(text)
         self.hinweis.setVisible(self._hinweis_an)
+        self._hinweis_uhr.start()                      # nach jedem Wechsel von Kamera oder Bearbeiten wieder eine Weile
         self._hinweis_lage()
+
+    def _hinweis_weg(self):
+        """Die Bedienhilfe ist gelesen: ausblenden. Solange die Ansicht verdeckt ist, zählt die Zeit nicht."""
+        if not self.isVisible():
+            self._hinweis_uhr.start()
+            return
+        self.hinweis.hide()
+        if self.ladeanzeige.isVisible():
+            self.ladeanzeige._lage()
 
     def _hinweis_lage(self):
         if not hasattr(self, "hinweis"):
@@ -1260,12 +1422,15 @@ class Ansicht3D(QMainWindow):
         # UX K11 (3.12.2026): adjustSize() eines umbrechenden QLabel wählte eine schmale Breite (sieben Zeilen zu je drei
         # Wörtern mitten im Bild); jetzt so breit wie der Text, höchstens ``breite``, die Höhe folgt daraus
         rand = 22
-        text_breite = self.hinweis.fontMetrics().horizontalAdvance(self.hinweis.text()) + rand
+        text_breite = max(self.hinweis.fontMetrics().horizontalAdvance(z) for z in self.hinweis.text().split("\n")) + rand
         self.hinweis.setFixedWidth(min(text_breite, breite))
+        self.hinweis.setMinimumHeight(0)      # sonst nie kleiner als beim ersten, schmalen Fenster (172 statt 40 Pixel)
         self.hinweis.setFixedHeight(self.hinweis.heightForWidth(self.hinweis.width()))
         self.hinweis.move(max(12, (self.view.width() - self.hinweis.width()) // 2),
                           self.view.height() - self.hinweis.height() - 12)
         self.hinweis.raise_()
+        if self.ladeanzeige.isVisible():
+            self.ladeanzeige._lage()                   # „Spielgrafik wird vorbereitet“ rückt mit und liegt nie auf dem Hinweis
 
     def hinweis_zeigen(self, an):
         """Ebene „Hint labels“ (Karte) schaltet auch die Hinweiszeile der 3D-Ansicht."""
@@ -1274,6 +1439,7 @@ class Ansicht3D(QMainWindow):
 
     def _editorkamera(self):
         """Vor jeder Maus- oder Tastenbewegung: Fahrkamera verlassen, Abspielen anhalten."""
+        self._ganze_strecke = False
         if self.spielt:
             self.abspielen.setChecked(False)
         if self.kamera_art != "frei":
@@ -1282,8 +1448,8 @@ class Ansicht3D(QMainWindow):
     def _alles_zeigen(self):
         if self.szene is None:
             return
-        v = self.szene.vertices
-        self.kam.alles_zeigen(v.min(0), v.max(0))
+        self.kam.alles_zeigen(self.szene.vertices, self.view.width() / max(self.view.height(), 1))
+        self._ganze_strecke = True
         self._kamera_anwenden()
 
     def fokussieren(self):
@@ -1368,8 +1534,8 @@ class Ansicht3D(QMainWindow):
         t = self.szene.zeit_bei(self.s)
         self.status.setText(tr("Station {s} m · {kmh} km/h · lap time {zeit} of {runde}", s=int(self.s),
                                kmh=int(round(self.szene.tempo_bei(self.s) * 3.6)),
-                               zeit="%d:%04.1f" % (int(t // 60), t % 60),
-                               runde="%d:%04.1f" % (int(self.szene.rundenzeit // 60), self.szene.rundenzeit % 60)))
+                               zeit=dezimal("%d:%04.1f" % (int(t // 60), t % 60)),
+                               runde=dezimal("%d:%04.1f" % (int(self.szene.rundenzeit // 60), self.szene.rundenzeit % 60))))
         self._kamera_folgen()
         if melden:
             self.station_geaendert.emit(self.s)
@@ -1409,6 +1575,8 @@ class Ansicht3D(QMainWindow):
             if typ == QEvent.FocusOut:
                 self._tasten.clear()
             if typ == QEvent.Resize:
+                if self._ganze_strecke:
+                    self._alles_zeigen()             # erst beim Anzeigen steht die Größe fest; später folgt der Blick dem Fenster
                 self._hinweis_lage()
                 self._blatt_schwellen()              # UX K12: Mipmap-Stufe hängt an der Bildhöhe
             if typ in (QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick,
@@ -1520,8 +1688,8 @@ class Ansicht3D(QMainWindow):
         if not an:
             self.auswahl = None
             self._auswahl_zeigen()
-        self.status.setText(tr("Edit: click selects, drag moves, R rotates, Del deletes, a catalogue model is placed "
-                               "with a click on the ground.") if an else "")
+        self.status.setText(tr("Edit: click selects, drag moves, R rotates, Del deletes. With a model chosen in the catalogue, a click "
+                               "places it.") if an else "")
 
     def _objekte(self):
         return self.haupt.document.env.get("objekte") or []
@@ -1532,9 +1700,10 @@ class Ansicht3D(QMainWindow):
             return False
         kennung = ansicht3d.naechstes_objekt(self._objekte(), x, z)
         modell = self.haupt.env_panel.armed_model() if hasattr(self.haupt, "env_panel") else None
-        if kennung is None and modell:
-            objekt = self.haupt.document.env_place(modell, x, z)
-            self.auswahl = objekt["id"] if objekt else None
+        # wie auf der Karte: mit gewähltem Modell setzt jeder Klick; das gewählte Objekt lässt sich trotzdem ziehen (Setzen beim Loslassen)
+        self._setzen_beim_los = bool(modell) and self.auswahl is not None and kennung == self.auswahl
+        if modell and not self._setzen_beim_los:
+            self._modell_setzen(modell, x, z)
         else:
             self.auswahl = kennung
         self.ziehen = None
@@ -1544,6 +1713,13 @@ class Ansicht3D(QMainWindow):
             self.ziehen = (x - o["x"], z - o["z"]) if o else None
         self._auswahl_zeigen()
         return self.auswahl is not None
+
+    def _modell_setzen(self, modell, x, z):
+        document = self.haupt.document
+        vorher = len(document.env_objects)
+        objekt = document.env_place(modell, x, z, ersetzen=self.haupt.env_replace_index())
+        self.auswahl = objekt["id"] if objekt else None
+        self.status.setText(self.haupt.env_placed_text(objekt, vorher + 1 - len(document.env_objects)))
 
     def _zug(self, treffer, x, y, z):
         if not treffer or self.ziehen is None or self.auswahl is None:
@@ -1562,6 +1738,10 @@ class Ansicht3D(QMainWindow):
             o = self._objekt(self.auswahl)
             if o and math.hypot(nx - o["x"], nz - o["z"]) > 0.2:
                 self.haupt.document.env_set({self.auswahl}, x=round(nx, 2), z=round(nz, 2))
+            elif self._setzen_beim_los and (modell := self.haupt.env_panel.armed_model()):
+                self._modell_setzen(modell, x, z)
+                self._auswahl_zeigen()
+        self._setzen_beim_los = False
         self.ziehen = None
         self._env_schluessel = None
         self.aktualisieren()
@@ -1672,3 +1852,5 @@ class Ansicht3D(QMainWindow):
     def closeEvent(self, event):
         self._anhalten()
         super().closeEvent(event)
+        if self.isWindow():
+            self.geschlossen.emit()

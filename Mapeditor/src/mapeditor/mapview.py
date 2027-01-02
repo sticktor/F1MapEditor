@@ -10,15 +10,16 @@ import math
 from types import SimpleNamespace
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (QBrush, QColor, QContextMenuEvent, QCursor, QImage, QPainter, QPainterPath, QPen,
                            QPixmap, QPolygonF, QRadialGradient)
 from PySide6.QtWidgets import QFrame, QGraphicsScene, QGraphicsView, QHBoxLayout, QToolButton
 
 from . import hoehenfarbe, hoehenkarte, umgebung
-from .i18n import N_, tr
+from .i18n import N_, dezimal, tr, trn
 from .project import point_xyz, shifted_point
 from .input_geometry import input_geometry
+from .ux import zahl
 
 
 MATERIALS = {0: "#596675", 1: "#D65B65", 2: "#436A50", 3: "#B49768", 4: "#A8B2BB", 5: "#48596C", 6: "#F5F5F0",
@@ -95,6 +96,7 @@ class MapView(QGraphicsView):
     env_face_track_requested = Signal()           # Taste T: gewählte Objekte mit der Vorderseite zur Strecke drehen
     terrain_place_requested = Signal(str, float, float)   # Klick mit gewählter Geländeform: Art, x, z (Definition)
     terrain_brush_done = Signal(object)            # G3: Pinselstrich fertig, neuer Eintrag ``gelaende.hoehenkarte``
+    object_clicked = Signal(int)                  # Punkt oder Segment von Hand angeklickt (nicht bei Auswahl aus dem Programm)
     hover_changed = Signal(object)                # Station unter der Maus auf der Strecke oder None
     issue_clicked = Signal(object)                # Marker einer Prüfmeldung angeklickt (die Meldung, UX M4)
 
@@ -170,6 +172,7 @@ class MapView(QGraphicsView):
         self.analysis = None
         self.analysis_stale = False
         self.analysis_note = ""
+        self.analysis_share = None     # Anteil (0 bis 1) des laufenden Fahrlinienlaufs: dünner Balken am oberen Rand
         self.show_line = self.show_race = self.show_turns = True
         # weitere Ebenen (Menü Ansicht): Eingabepunkte, Zonenbeschriftungen, Maßstab, Hinweisschilder
         self.show_points = self.show_labels = self.show_scale = self.show_hints = True
@@ -183,6 +186,8 @@ class MapView(QGraphicsView):
         self.highlight = None          # „start“ / „grid“ / „sektoren“: gewählter Eigenschaftsbereich
         self.focus_curve = None        # Kurve aus der Auswertung (Infoschild am Scheitel)
         self._line_paths = (None, None)
+        self._ziel_schild = None       # Fläche des Zielschilds dieses Bildes
+        self.zug_radius = self._zugradius_laden()      # „weiches Ziehen“ auf dichten Linien: Reichweite in m, 0 = aus
         self._placed = []              # Beschriftungen dieses Bildes (keine Überlappung)
         self._turn_hits = []           # (Rechteck, Kurvennummer) der Kurvenschilder
         # Umgebungsebene (Bäume, Gebäude …): Katalogindex für Größe/Farbe, gewähltes Modell, Bepflanzen-Einstellungen
@@ -194,6 +199,8 @@ class MapView(QGraphicsView):
         self.env_drag = None           # {"press": Ansichtspunkt, "origin": Szenenpunkt, "active": bool}
         self.env_delta = QPointF()     # Verschiebung der gewählten Objekte während des Ziehens (Meter)
         self.env_click_single = None
+        self.env_overlap = False       # Schalter „Allow overlapping models“: aus = ein neues Modell ersetzt, was es verdeckt
+        self._env_kandidat = (None, None)
         self.env_rubber = None         # {"a": Ansichtspunkt, "b": Ansichtspunkt, "basis": set, "mods": Modifier}
         self.env_area = None           # Bepflanzen-Geste: {"form", "a", "b", "punkte"} in Szenenkoordinaten
         self.env_hover = None
@@ -291,6 +298,20 @@ class MapView(QGraphicsView):
     def ausserhalb_spielflaeche(self, x, z):
         shift = self.document.project.manifest.get("versatz", [0, 0, 0])
         return self.frame_counts and not (-1024 <= x + shift[0] <= 1024 and -1024 <= z + shift[2] <= 1024)
+
+    def zeichenlaenge(self) -> str:
+        """Länge der offenen Runde beim Zeichnen: bisher und geschlossen (letzter Punkt geradeaus zum ersten), mit der Spanne der
+        Formel-1-Strecken. Leer bei geschlossener Runde oder unter zwei Punkten."""
+        pos = self.input["pos"]
+        if self.document.project.closed or len(pos) < 2:
+            return ""
+        bisher = self.input["length"]
+        if len(self.document.points) < 3 and not self.input["segments"]:
+            return tr("Length so far {bisher}", bisher=zahl(bisher, 0, "m"))
+        a, b = pos[0], pos[-1]
+        rund = bisher + math.hypot(b[0] - a[0], b[2] - a[2])
+        return tr("Length so far {bisher} · closed about {rund} (Formula 1: 3.3 to 7.0 km)", bisher=zahl(bisher, 0, "m"),
+                  rund=zahl(rund, 0, "m"))
 
     def show_notice(self, text, ms=8000):
         """Kurzen Hinweis über der Karte zeigen (grün, unter den Hinweisen), verschwindet nach ``ms``."""
@@ -504,12 +525,17 @@ class MapView(QGraphicsView):
             return self.input["objects"]
         return self.preview["objects"] if self.preview else []
 
+    def track_visible(self) -> bool:
+        """Liegt die ganze eingegebene Strecke im sichtbaren Ausschnitt?"""
+        bild = self.mapToScene(self.viewport().rect()).boundingRect()
+        return bool(self.input["pos"]) and all(bild.contains(QPointF(p[0], p[2])) for p in self.input["pos"])
+
     def fit_track(self):
         points = self.input["pos"] or self.object_positions()
         if self.preview and not points:
             points = self.preview["pos"]
-        if not points:
-            self.fitInView(QRectF(-250, -200, 500, 400), Qt.KeepAspectRatio)
+        if not points:                     # leere Strecke: die Spielfläche (beim Programmstart waren es nur 1.100 m; Befund 38)
+            self.fit_play_area()
             return
         xs, zs = [p[0] for p in points], [p[2] for p in points]
         box = QRectF(min(xs), min(zs), max(1, max(xs) - min(xs)), max(1, max(zs) - min(zs)))
@@ -785,6 +811,7 @@ class MapView(QGraphicsView):
                 painter.setBrush(QColor("#FFD184"))
                 painter.drawRect(QRectF(mid.x() - 5, mid.y() - 5, 10, 10))
                 painter.drawText(mid + QPointF(10, 18).toPoint(), tr("Drag radius"))
+        self._placed += self._grip_boxes(painter.fontMetrics())           # Griffe „move“/„rotate“: Schilder weichen ihnen aus
         # UX K10 (3.12.2026): Prüfmarker unter Beschriftungen und Hinweisen („(i)NISH“ verdeckte das Zielschild)
         self._draw_issue_marks(painter, to_view, width, height)
         if self.preview:
@@ -794,11 +821,16 @@ class MapView(QGraphicsView):
                 self._draw_analysis_marks(painter, to_view, text_color)
             self._draw_zones(painter, to_view)
             self._draw_pit_boundary_handles(painter, to_view)
+            self._draw_finish_label(painter)
         self._draw_cameras(painter, to_view)
         if self.drag_point and self.rotate_center is None:
             painter.setPen(QPen(QColor("#FFD184"), 2, Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
             painter.drawEllipse(self.mapFromScene(self.drag_point), 8, 8)
+            if self.weiches_ziehen() and self.zug_radius:              # so weit entlang der Linie folgt sie dem Punkt
+                radius = self.zug_reichweite() * abs(self.transform().m11())
+                painter.setPen(QPen(QColor(255, 209, 132, 150), 1.5, Qt.DashLine))
+                painter.drawEllipse(QPointF(self.mapFromScene(self.drag_point - self.drag_delta)), radius, radius)
         self._draw_rotation(painter, to_view, text_color)
         if self.rubber_origin is not None and self.rubber_end is not None:
             painter.setPen(QPen(QColor("#67D9F5"), 1, Qt.DashLine))
@@ -807,21 +839,30 @@ class MapView(QGraphicsView):
         gesture = self.drag_point is not None or self.rotate_center is not None
         gesture = gesture or self.env_drag is not None and self.env_drag["active"] or self.env_area is not None
         gesture = gesture or self.terrain_drag is not None and self.terrain_drag["active"]
+        offen = not self.document.project.closed
         state = (tr("Release applies · Esc cancels") if gesture else
                  tr("no track yet") if not self.document.points and not self.input["segments"] else
+                 # offene Runde zuerst: „Preview outdated“ stand sonst während des ganzen Zeichnens da (Erstnutzer-Test, Befund 22)
+                 tr("Close the lap for the preview") if offen and (len(self.document.points) >= 4 or self.input["segments"]) else
+                 tr("A lap needs at least four points") if offen else
                  tr("Preview outdated – being recalculated") if self.stale else
                  tr("Preview up to date") if self.preview else
-                 tr("Close the lap for the preview") if not self.document.project.closed and self.document.points else
                  tr("Preview pending"))
         note = f"  ·  {self.analysis_note}" if self.analysis_note and not gesture else ""
         # Oben links eine Zeile für das Wichtige: Werkzeug und aktuelle Vorschau stehen schon in Leiste und Statuszeile
-        top = 12
+        top, schilder = 12, []
+
+        def schild(text, farbe=None):
+            schilder.append(self._chip(painter, 12, top, text, farbe))
+            return top + max(30, int(schilder[-1].height()) + 4)
         if (self.show_hints or gesture) and (note or state != tr("Preview up to date") or self.mode != "auswahl"):
             names = {"punkte": tr("Set points"), "umgebung": tr("Environment"), "streuen": tr("Plant area"),
                      "nachzeichnen": tr("Trace"), "kameras": tr("Cameras")}
-            self._chip(painter, 12, top, f"{names.get(self.mode, tr('Select'))}  ·  {state}{note}",
-                       "#D6A94A" if self.stale and not gesture else None)
-            top += 30
+            top = schild(f"{names.get(self.mode, tr('Select'))}  ·  {state}{note}",
+                         "#D6A94A" if self.stale and not gesture and not offen else None)
+        laenge = self.zeichenlaenge()
+        if laenge and self.show_hints:
+            top = schild(laenge, "#67D9F5")
         count = len(selected_set)
         if self.rotate_center is not None:
             hint = tr("Rotate {winkel:+.1f}° · Shift: {raster:.0f}° steps · Esc: cancel", winkel=math.degrees(self.rotate_angle),
@@ -829,6 +870,9 @@ class MapView(QGraphicsView):
         elif self.drag_point is not None and self.drag_index >= 0 and (self.drag_group or not self.input["segments"]):
             dx, dz = self.drag_delta.x(), self.drag_delta.y()
             hint = tr("Move {weite:.1f} m (x {dx:+.1f} · z {dz:+.1f}) · Esc: cancel", weite=math.hypot(dx, dz), dx=dx, dz=dz)
+            if self.weiches_ziehen():
+                hint += " · " + (tr("the line follows within {weite} · mouse wheel: change", weite=zahl(self.zug_reichweite(), 0, "m"))
+                                 if self.zug_radius else tr("only this point · mouse wheel: take the line along"))
         elif self.mode in ENV_MODES:
             hint = self._env_hint()
         elif self.mode == "nachzeichnen" and self.trace is not None:
@@ -847,6 +891,8 @@ class MapView(QGraphicsView):
                       what=what)
         elif count == 1:
             hint = (tr("Drag end: length/angle · yellow square: radius · right-click: commands") if self.input["segments"]
+                    else tr("Drag point: the line follows within {weite} · Del: delete · right-click: commands",
+                            weite=zahl(self.zug_radius, 0, "m")) if self.zug_radius and self.document.dicht(self.document.selected)
                     else tr("Drag point: move · Del: delete · right-click: commands"))
         elif not self.document.points and not self.input["segments"]:
             hint = ""
@@ -857,30 +903,49 @@ class MapView(QGraphicsView):
                     tr("Click selects a segment · Ctrl+A: move/rotate the whole track · right-drag: pan · "
                        "right-click: commands"))
         if hint and (self.show_hints or gesture):
-            self._chip(painter, 12, top, hint)                # oben: unten lag der Hinweis über der Strecke
-            top += 30
+            top = schild(hint)                                # oben: unten lag der Hinweis über der Strecke
         if self.notice is not None:
             import time
             if time.monotonic() < self.notice[1]:
-                self._chip(painter, 12, top, self.notice[0], "#3DDC84")
+                schild(self.notice[0], "#3DDC84")
             else:
                 self.notice = None
         if self.show_frame and self.frame_counts:
             shift = self.document.project.manifest.get("versatz", [0, 0, 0])
-            corner = QPointF(*to_view(-1024 - shift[0], -1024 - shift[2]))
-            if -200 < corner.x() < width - 60 and -20 < corner.y() < height - 20:
+            ort = self._rahmenschild(painter, to_view, shift, width, height, schilder)
+            if ort is not None:
                 painter.setPen(QColor("#D4AA61"))
-                painter.drawText(corner + QPointF(6, 16), tr("Play area ±1024 m"))
+                painter.drawText(ort, tr("Play area ±1024 m"))
         if self.show_scale:
             self._scale_bar(painter, width, height, text_color)
         if self.livemap is not None:
             self.livemap.chrome(painter, width, height)
+        if self.analysis_share is not None:
+            painter.fillRect(QRectF(0, 0, width, 3), QColor(103, 217, 245, 60))
+            painter.fillRect(QRectF(0, 0, width * min(1.0, self.analysis_share), 3), QColor("#67D9F5"))
         if self.overlap_marks and self.overlap_revision == self.document.revision:
             painter.setPen(QPen(QColor("#E5484D"), 3))
             painter.setBrush(Qt.NoBrush)
             for x, z in self.overlap_marks:
                 painter.drawEllipse(QPointF(*to_view(x, z)), 9, 9)
         painter.restore()
+
+    def _rahmenschild(self, painter, to_view, shift, width, height, schilder):
+        """Platz für „Play area ±1024 m“ in einer Ecke des Rahmens: die erste, die im Bild liegt und weder unter den Hinweisen oben noch
+        auf der Zoomleiste oder dem Maßstab liegt (Erstnutzer-Test, Befund 28); None ohne freie Ecke."""
+        metrics = painter.fontMetrics()
+        breite, hoehe = metrics.horizontalAdvance(tr("Play area ±1024 m")), metrics.height()
+        x0, z0 = to_view(-1024 - shift[0], -1024 - shift[2])
+        x1, z1 = to_view(1024 - shift[0], 1024 - shift[2])
+        belegt = [r.adjusted(-4, -4, 4, 4) for r in schilder]
+        if self.show_scale:
+            strich = self._scale_length()[1] + 40.0
+            belegt += [QRectF(self.zoom_bar.geometry()).adjusted(-4, -4, 4, 4), QRectF(width - strich, height - 50, strich, 50)]
+        for links, oben in ((x0 + 6, z0 + 4), (x1 - 6 - breite, z0 + 4), (x0 + 6, z1 - 6 - hoehe), (x1 - 6 - breite, z1 - 6 - hoehe)):
+            feld = QRectF(links, oben, breite, hoehe)
+            if QRectF(0, 0, width, height).contains(feld) and not any(feld.intersects(r) for r in belegt):
+                return QPointF(links, oben + metrics.ascent())
+        return None
 
     def _draw_assistant(self, painter, to_view):
         """Ebene „Assistant preview“: Bänder, Linien, Grundrisse, Objekte, Marken und Höhenänderungen des Vorschlags;
@@ -958,6 +1023,7 @@ class MapView(QGraphicsView):
         self._issue_hits = []
         if not self.show_issues or not self.issue_marks:
             return
+        painter.save()                       # sonst bleiben danach alle Schilder der Karte fett und größer (so von 3.12.2026 bis 2.1.2027)
         font = painter.font()
         font.setPointSizeF(9.0)
         font.setBold(True)
@@ -983,6 +1049,7 @@ class MapView(QGraphicsView):
                 painter.drawText(QRectF(mitte.x() + 9, mitte.y() - 14, 24, 12), Qt.AlignLeft | Qt.AlignVCenter,
                                  str(mark["anzahl"]))
             self._issue_hits.append((mitte, mark["issue"], 11))
+        painter.restore()
 
     def issue_hit(self, pos):
         """Meldung, deren Marker unter ``pos`` (Ansicht) liegt, oder None."""
@@ -1077,15 +1144,19 @@ class MapView(QGraphicsView):
                        "delete"),
                       name=form["id"])
         if self.env_model:
-            return tr("Click places “{modell}” · click an object to select it · Esc: deselect model",
-                      modell=umgebung.kurzname(self.env_model))
+            name = umgebung.kurzname(self.env_model)
+            kandidat = self.env_candidate() if self.env_drag is None else None
+            if kandidat and kandidat["ersetzt"]:
+                return trn(len(kandidat["ersetzt"]), "Click places “{modell}” and replaces {n} object (red) · Esc: select objects again",
+                           "Click places “{modell}” and replaces {n} objects (red) · Esc: select objects again", modell=name)
+            return tr("Click places “{modell}” · Esc: select objects again", modell=name)
         if self.env_turn is not None:
             return tr("Rotate {winkel:+.1f}° · Shift: {raster:.0f}° steps · Esc: cancel",
                       winkel=self.env_turn["delta"], raster=ENV_TURN_STEP)
         if self.document.env_selected:
-            return tr(("{anzahl} objects selected · drag: move · round handle, R/Shift+R or Ctrl+wheel: rotate · "
-                       "T: face the track · Del: delete"),
-                      anzahl=len(self.document.env_selected))
+            return trn(len(self.document.env_selected),
+                       "{n} object selected · drag: move · round handle, R/Shift+R or Ctrl+wheel: rotate · T: face the track · Del: delete",
+                       "{n} objects selected · drag: move · round handle, R/Shift+R or Ctrl+wheel: rotate · T: face the track · Del: delete")
         return tr("Choose a model in the catalogue and click to place · drag a frame to select several · Esc: back")
 
     def _draw_env(self, painter, to_view, width, height):
@@ -1205,11 +1276,34 @@ class MapView(QGraphicsView):
                 painter.drawEllipse(hover, max(self.terrain_radius * scale, 4.0), max(self.terrain_radius * scale, 4.0))
                 painter.drawLine(hover + QPointF(-6, 0), hover + QPointF(6, 0))
                 painter.drawLine(hover + QPointF(0, -6), hover + QPointF(0, 6))
-            elif self.mode == "umgebung" and self.env_model:
-                radius = (self.env_index.get(self.env_model) or {}).get("radius_m") or umgebung.UNBEKANNT_RADIUS_M
-                painter.setPen(QPen(QColor("#FFFFFF"), 1.5, Qt.DashLine))
-                painter.drawEllipse(hover, max(radius * scale, 4.0), max(radius * scale, 4.0))
+            elif self.mode == "umgebung" and self.env_model and self.env_drag is None:
+                self._draw_env_candidate(painter, to_view, scale)
         painter.restore()
+
+    def _draw_env_candidate(self, painter, to_view, scale):
+        """Grundriss des gewählten Modells an der Maus, rot darunter, was ein Klick ersetzt."""
+        kandidat = self.env_candidate()
+        if kandidat is None:
+            return
+        ersetzt = kandidat["ersetzt"]
+        if ersetzt:
+            painter.setPen(QPen(QColor("#FF5A5A"), 2))
+            painter.setBrush(QColor(255, 90, 90, 110))
+            for o in self.document.env_objects:
+                if o["id"] not in ersetzt:
+                    continue
+                form, radius = self.env_shape(o), self.env_radius_m(o) * scale          # Pflanzen als Kreis, wie sonst auf der Karte
+                if form is not None and form["ecken"] and radius >= 5.0:
+                    painter.drawPolygon(QPolygonF([QPointF(*to_view(x, z)) for x, z in form["ecken"]]))
+                else:
+                    painter.drawEllipse(QPointF(*to_view(o["x"], o["z"])), max(radius, 4.0), max(radius, 4.0))
+        painter.setPen(QPen(QColor("#FFFFFF"), 1.5, Qt.DashLine))
+        painter.setBrush(Qt.NoBrush)
+        radius = (self.env_index.get(self.env_model) or {}).get("radius_m") or umgebung.UNBEKANNT_RADIUS_M
+        if kandidat["ecken"] and radius * scale >= 4.0:
+            painter.drawPolygon(QPolygonF([QPointF(*to_view(x, z)) for x, z in kandidat["ecken"]]))
+        else:
+            painter.drawEllipse(self.env_hover, max(radius * scale, 4.0), max(radius * scale, 4.0))
 
     def _draw_front_arrow(self, painter, to_view, form, scale, pen, dx=0.0, dy=0.0):
         """Pfeil vom Mittelpunkt des Grundrisses über die Vorderseite hinaus (mindestens 10 px lang)."""
@@ -1281,22 +1375,33 @@ class MapView(QGraphicsView):
         return best
 
     def _chip(self, painter, x, y, text, accent=None):
-        """Halbtransparentes Schild mit Text (oben Zustand, unten Kontext-Hinweis)."""
+        """Halbtransparentes Schild mit Text (oben Zustand, unten Kontext-Hinweis). Passt der Text nicht in die Karte, bricht er um;
+        auf schmalen Karten lief er sonst rechts aus dem Bild (Erstnutzer-Test, Befund 27). Rückgabe: Fläche des Schilds."""
         metrics = painter.fontMetrics()
-        rect = QRectF(x, y, metrics.horizontalAdvance(text) + 20, metrics.height() + 10)
+        platz = max(160, self.viewport().width() - int(x) - 32)
+        breite, hoehe = metrics.horizontalAdvance(text), metrics.height()
+        if breite > platz:
+            box = metrics.boundingRect(QRect(0, 0, platz, 2000), int(Qt.TextWordWrap), text)
+            breite, hoehe = min(platz, box.width() + 2), box.height()
+        rect = QRectF(x, y, breite + 20, hoehe + 10)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(16, 24, 32, 200) if self.dark else QColor(255, 255, 255, 215))
+        painter.setBrush(QColor(16, 24, 32, 235) if self.dark else QColor(255, 255, 255, 240))     # Schilder darunter nicht durchscheinen
         painter.drawRoundedRect(rect, 5, 5)
         painter.setPen(QColor(accent) if accent else QColor("#F1F5F9" if self.dark else "#162331"))
-        painter.drawText(rect.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
+        painter.drawText(rect.adjusted(10, 0, -9, 0), int(Qt.AlignVCenter | Qt.AlignLeft | Qt.TextWordWrap), text)
+        return rect
+
+    def _scale_length(self):
+        """Länge des Maßstabs (Meter, Pixel): runde Zahl, 60–160 Pixel."""
+        scale = abs(self.transform().m11())
+        meters = next((m for m in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000) if m * scale >= 60), 5000)
+        return meters, meters * scale
 
     def _scale_bar(self, painter, width, height, text_color):
-        """Maßstab unten rechts (runde Länge, 60–160 Pixel)."""
-        scale = abs(self.transform().m11())
-        if scale <= 0:
+        """Maßstab unten rechts."""
+        meters, pixels = self._scale_length()
+        if pixels <= 0:
             return
-        meters = next((m for m in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000) if m * scale >= 60), 5000)
-        pixels = meters * scale
         x1, y = width - 24, height - 22
         x0 = x1 - pixels
         painter.setPen(QPen(text_color, 2))
@@ -1322,11 +1427,10 @@ class MapView(QGraphicsView):
             painter.setPen(QPen(QColor("#FFFFFF"), 3, Qt.DashLine))
             painter.drawLine(a, b)
         painter.setPen(text_color)
-        anchor, label = QPointF(a) + QPointF(8, -10), tr("FINISH · 0 m")
-        metrics = painter.fontMetrics()           # Platz belegen: spätere Schilder (DRS, Straight Mode) weichen aus
-        self._placed.append(QRectF(anchor.x() - 4, anchor.y() - metrics.ascent() - 2,
-                                   metrics.horizontalAdvance(label) + 8, metrics.height() + 3))
-        painter.drawText(anchor, label)
+        # Platz belegen: spätere Schilder (DRS, Straight Mode) weichen aus. Gezeichnet wird es zuletzt (``_draw_finish_label``),
+        # Boxenplätze und Bänder lagen sonst darüber (Erstnutzer-Test, Befund 28)
+        self._ziel_schild = self._finish_box(painter.fontMetrics(), QPointF(a), QPointF(b))
+        self._placed.append(self._ziel_schild)
         if self.direction:
             stride = max(1, len(values["pos"]) // 12)
             painter.setPen(QPen(QColor("#F1F5F9"), 2))
@@ -1346,6 +1450,37 @@ class MapView(QGraphicsView):
             painter.setBrush(Qt.NoBrush)
             painter.drawEllipse(QPointF(*to_view(pos[0], pos[2])), 9, 9)
         painter.restore()
+
+    def _finish_box(self, metrics, a, b):
+        """Fläche des Schilds „FINISH · 0 m“ neben der Ziellinie a–b: auf der Seite mit den wenigsten Griffen und Boxenplätzen."""
+        breite, hoehe = metrics.horizontalAdvance(tr("FINISH · 0 m")) + 8, metrics.height() + 3
+        to_view = self._to_view()
+        stoerer = [p for _feld, p in self.zone_handles()]
+        if self.show_race and self.analysis:
+            stoerer += [QPointF(*to_view(x, z)) for x, z in (self.analysis.get("startplaetze") or []) + (self.analysis.get("boxenplaetze") or [])]
+        mitte, halb = (a + b) / 2, (a - b) / 2
+        lang = max(1.0, math.hypot(halb.x(), halb.y()))
+        orte = []
+        for vz in (1.0, -1.0):                               # beide Enden der Linie, nah und weiter weg
+            for weg in (16.0, 34.0, 56.0):
+                p = mitte + halb * (vz * (1.0 + weg / lang))
+                orte.append(QRectF(p.x() - breite / 2, p.y() - hoehe / 2, breite, hoehe))
+        # Griffe der Auswahl zuerst meiden („FINISH · 0 m“ lag unter „move“; zweiter Erstnutzer-Test, Befund 29), dann einzelne Punkte
+        return min(enumerate(orte), key=lambda o: (any(o[1].intersects(r) for r in self._placed),
+                                                   sum(o[1].adjusted(-6, -6, 6, 6).contains(p) for p in stoerer), o[0]))[1]
+
+    def _draw_finish_label(self, painter):
+        """Schild der Ziellinie über Bändern und Punkten, mit dunklem Hintergrund."""
+        box, self._ziel_schild = self._ziel_schild, None
+        if box is None:
+            return
+        painter.setOpacity(.5 if self.stale else 1.0)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(16, 24, 32, 205) if self.dark else QColor(255, 255, 255, 225))
+        painter.drawRoundedRect(box, 3, 3)
+        painter.setPen(QColor("#F1F5F9" if self.dark else "#162331"))
+        painter.drawText(box, Qt.AlignCenter, tr("FINISH · 0 m"))
+        painter.setOpacity(1.0)
 
     # ------------------------------------------------------------------ Fahrlinie (Hintergrundlauf)
     LINE_COLORS = {"b": "#F07878", "r": "#D6A94A", "g": "#5BD08A"}     # Bremsen, Rollen/Teillast, Vollgas
@@ -1412,10 +1547,18 @@ class MapView(QGraphicsView):
                 painter.drawPath(path)
         painter.restore()
 
+    def _im_bild(self, box):
+        """Schild ganz ins Bild schieben, wenn seine Stelle sichtbar ist („Straight Mode 2 (Automa“ am Rand; Befund 30)."""
+        bild = QRectF(self.viewport().rect()).adjusted(3, 3, -3, -3)
+        if not bild.intersects(box) or box.width() > bild.width() or box.height() > bild.height():
+            return box
+        return box.translated(min(0.0, bild.right() - box.right()) + max(0.0, bild.left() - box.left()),
+                              min(0.0, bild.bottom() - box.bottom()) + max(0.0, bild.top() - box.top()))
+
     def _free_box(self, point, width, height, metrics):
         """Platz für eine Beschriftung ohne Überlappung (bis zu fünf Ausweichlagen), sonst None."""
         for dx, dy in ((0, 0), (0, height + 2), (0, -height - 2), (14, 2 * height + 4), (14, -2 * height - 4)):
-            box = QRectF(point.x() + dx, point.y() + dy - metrics.ascent() - 2, width, height)
+            box = self._im_bild(QRectF(point.x() + dx, point.y() + dy - metrics.ascent() - 2, width, height))
             if not any(box.intersects(other) for other in self._placed):
                 self._placed.append(box)
                 return box
@@ -1428,7 +1571,7 @@ class MapView(QGraphicsView):
         if box is None:
             if not force:
                 return None
-            box = QRectF(point.x(), point.y() - metrics.ascent() - 2, width, height)
+            box = self._im_bild(QRectF(point.x(), point.y() - metrics.ascent() - 2, width, height))
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(16, 24, 32, 205) if self.dark else QColor(255, 255, 255, 225))
         painter.drawRoundedRect(box, 3, 3)
@@ -1575,6 +1718,21 @@ class MapView(QGraphicsView):
                 pieces.append(current)
         return pieces
 
+    def zone_at(self, position):
+        """(art, index) der Zone, deren Schild unter einer Ansichtsposition liegt, sonst None. Ein gewählter Punkt in Griffweite und jeder
+        genau getroffene Punkt gehen vor: Der Rechtsklick auf einen Punkt der Geraden öffnete sonst das Menü der Zone (zweiter
+        Erstnutzer-Test, Befund 19)."""
+        index, abstand = self.nearest_object(position)
+        if abstand < (16 if index in self.document.selected_indices else 8):
+            return None
+        for zone in self.zones if self.show_zones else ():
+            schild, anchor = zone.get("_schild"), zone.get("_anchor")
+            if schild is None and anchor is not None and not self.show_labels:          # ohne Schilder die Stelle, an der eins stünde
+                schild = QRectF(anchor.x() - 5, anchor.y() + (-30 if zone["art"] == "xmode" else 8), 90, 24)
+            if schild is not None and schild.contains(position):
+                return zone["art"], zone["index"]
+        return None
+
     def zone_handles(self):
         """[(feld, Ansichtspunkt)] der gewählten eigenen Zone."""
         if not self.preview or not self.preview.get("s") or self.zone_selected is None:
@@ -1647,6 +1805,7 @@ class MapView(QGraphicsView):
                 painter.setPen(QPen(color, 3))
                 painter.drawEllipse(QPointF(*to_view(p[0], p[2])), 5, 5)
             zone["_anchor"] = pieces[0][len(pieces[0]) // 2] if pieces and pieces[0] else None
+            zone["_schild"] = None
             if selected and zone.get("lim_bereiche"):
                 self._draw_limit_ranges(painter, zone, shift, to_view)
         # Beschriftungen nach allen Bändern, mit dunklem Hintergrund (lesbar über Bändern und Linien)
@@ -1657,7 +1816,7 @@ class MapView(QGraphicsView):
             text = zone["label"] + (tr(" (automatic)") if zone["auto"] else "")
             pos = anchor + (QPointF(10, -14) if zone["art"] == "xmode" else QPointF(10, 24))
             selected = (zone["art"], zone["index"]) == self.zone_selected
-            self._label(painter, pos, text, QColor(self.ZONE_FARBEN[zone["art"]]).lighter(130).name(), force=selected)
+            zone["_schild"] = self._label(painter, pos, text, QColor(self.ZONE_FARBEN[zone["art"]]).lighter(130).name(), force=selected)
         if self.zone_selected is not None:
             for field, point in self.zone_handles():
                 if field in ("pit_entry_boundary_m", "pit_exit_boundary_m"):
@@ -1808,6 +1967,17 @@ class MapView(QGraphicsView):
                 best, best_d = (x, y), d
         return best
 
+    def _grip_boxes(self, metrics):
+        """Flächen der beiden Griffe der Auswahl samt Beschriftung, leer ohne sichtbare Griffe."""
+        if self.rotate_center is not None or self.drag_point is not None or self.rubber_origin is not None or self.mode != "auswahl":
+            return []
+        handle = self.rotation_handle()
+        if handle is None:
+            return []
+        dreh, schieb = handle[0], self.move_handle()
+        links, rechts = metrics.horizontalAdvance(tr("move")) + 17, metrics.horizontalAdvance(tr("rotate")) + 14
+        return [QRectF(schieb.x() - links, schieb.y() - 12, links + 12, 24), QRectF(dreh.x() - 9, dreh.y() - 11, rechts + 9, 22)]
+
     def _draw_rotation(self, painter, to_view, text_color):
         if self.rotate_center is not None:
             center = QPointF(*to_view(self.rotate_center.x(), self.rotate_center.y()))
@@ -1819,7 +1989,7 @@ class MapView(QGraphicsView):
                 painter.setPen(QPen(QColor("#FFD184"), 1, Qt.DashLine))
                 painter.drawLine(center, self.mapFromScene(self.drag_point))
             painter.setPen(text_color)
-            painter.drawText(center + QPointF(12, -12), f"{math.degrees(self.rotate_angle):+.1f}°")
+            painter.drawText(center + QPointF(12, -12), dezimal(f"{math.degrees(self.rotate_angle):+.1f}°"))
             return
         if self.drag_point is not None or self.rubber_origin is not None or self.mode != "auswahl":
             return                                         # Griffe wirken nur im Auswahlwerkzeug
@@ -1855,6 +2025,12 @@ class MapView(QGraphicsView):
 
     # ------------------------------------------------------------------ Eingaben
     def wheelEvent(self, event):
+        if self.drag_point is not None and self.weiches_ziehen():
+            schritte = event.angleDelta().y() * (-1 if event.inverted() else 1)
+            if schritte:
+                self._zug_stufe(schritte)
+            event.accept()
+            return
         self._eingepasst = False
         if (event.modifiers() & Qt.ControlModifier and self.mode in ENV_MODES and self.document.env_selected
                 and self.document.env_editable):
@@ -1990,13 +2166,11 @@ class MapView(QGraphicsView):
                 self.press_position = event.position()
                 self.setCursor(Qt.SizeAllCursor)
                 return
-        for zone in self.zones:
-            anchor = zone.get("_anchor")
-            label_y = anchor.y() + (-18 if zone["art"] == "xmode" else 20) if anchor is not None else 0
-            if anchor is not None and abs(anchor.x() + 40 - event.position().x()) < 45 and abs(label_y - event.position().y()) < 12:
-                self.zone_clicked.emit(zone["art"], zone["index"])
-                return
         grip = self.grip_at(event.position())
+        zone = self.zone_at(event.position()) if grip is None else None
+        if zone is not None:
+            self.zone_clicked.emit(*zone)
+            return
         if grip == "schieben":
             self.click_single = None
             self._start_group_drag(event)
@@ -2077,6 +2251,53 @@ class MapView(QGraphicsView):
             self.document.select_many(set())
             self.station_press = QPointF(event.position())
 
+    #: Stufen der Reichweite beim Ziehen eines Punkts auf dichten Linien (Mausrad), 0 = nur dieser Punkt
+    ZUG_STUFEN = (0, 20, 40, 60, 100, 150, 250, 400)
+    ZUG_STANDARD = 60
+
+    def _zugradius_laden(self):
+        from PySide6.QtCore import QSettings
+        try:
+            wert = int(QSettings().value("karte/zugradius", self.ZUG_STANDARD))
+        except (TypeError, ValueError):
+            wert = self.ZUG_STANDARD
+        return wert if wert in self.ZUG_STUFEN else self.ZUG_STANDARD
+
+    def weiches_ziehen(self) -> bool:
+        """Zieht die Maus gerade einen einzelnen Punkt einer dichten Linie (Spielstrecke, Import)? Dann folgen die Nachbarn."""
+        return (self.drag_index >= 0 and not self.drag_group and self.document.ml.get("art") == "kontrollpunkte"
+                and self.document.selected_indices == {self.drag_index} and self.document.dicht(self.drag_index))
+
+    def zug_reichweite(self) -> float:
+        """Reichweite des laufenden Zugs: die eingestellte, bei weiten Zügen so viel mehr, dass keine enge Kurve entsteht."""
+        if not self.zug_radius:
+            return 0.0
+        return max(float(self.zug_radius), 17.0 * math.sqrt(math.hypot(self.drag_delta.x(), self.drag_delta.y())))
+
+    def _zug_anteile(self) -> dict:
+        reichweite = self.zug_reichweite() if self.weiches_ziehen() else 0.0
+        return self.document.weich(self.drag_index, reichweite) if reichweite else {i: 1.0 for i in self.document.selected_indices}
+
+    def _zug_stufe(self, schritte):
+        """Mausrad während des Zugs: nächste Stufe der Reichweite, gemerkt für das nächste Mal."""
+        from PySide6.QtCore import QSettings
+        i = self.ZUG_STUFEN.index(self.zug_radius) + (1 if schritte > 0 else -1)
+        self.zug_radius = self.ZUG_STUFEN[max(0, min(len(self.ZUG_STUFEN) - 1, i))]
+        QSettings().setValue("karte/zugradius", self.zug_radius)
+        self._zug_zeigen()
+
+    def _zug_zeigen(self):
+        """Entwurf des laufenden Punktzugs neu zeichnen."""
+        ml = dict(self.document.ml)
+        points = list(ml["punkte"])
+        dx, dz = self.drag_delta.x(), self.drag_delta.y()
+        for i, anteil in self._zug_anteile().items():
+            x, _, z = point_xyz(points[i])
+            points[i] = shifted_point(points[i], x + dx * anteil, z + dz * anteil)
+        ml["punkte"] = points
+        self.rebuild(self.preview, self._draft(ml))
+        self.draft_changed.emit()
+
     def _update_rubber(self, position):
         self.rubber_end = QPointF(position)
         indices = set()
@@ -2126,6 +2347,35 @@ class MapView(QGraphicsView):
                 best, best_d = o["id"], d
         return best
 
+    def env_selected_at(self, position):
+        """Kennung eines gewählten Objekts unter einer Ansichtsposition (Grundriss, ohne Grundriss der Kreis) oder None."""
+        if not self.show_env:
+            return None
+        to_view, scale = self._to_view(), abs(self.transform().m11())
+        point = self.mapToScene(QPointF(position).toPoint())
+        for o in self.document.env_objects:
+            if o["id"] not in self.document.env_selected:
+                continue
+            ecken = umgebung.grundriss(o, self.env_index)
+            x, y = to_view(o["x"], o["z"])
+            nah = math.hypot(x - position.x(), y - position.y())
+            if nah <= ENV_HIT_PX or (umgebung.im_grundriss(ecken, point.x(), point.y()) if ecken
+                                     else nah <= self.env_radius_m(o) * scale):
+                return o["id"]
+        return None
+
+    def env_candidate(self):
+        """Was ein Klick an der Mausstelle täte: ``{"objekt", "ecken", "ersetzt"}`` oder None (kein Modell gewählt, Maus nicht auf der Karte)."""
+        if not self.env_model or self.env_hover is None or self.mode != "umgebung" or not self.document.env_editable:
+            return None
+        point = self.mapToScene(self.env_hover.toPoint())
+        key = (self.env_model, point.x(), point.y(), self.env_overlap, self.document.env_revision, id(self.env_index))
+        if self._env_kandidat[0] != key:
+            objekt = {"id": "", "modell": self.env_model, "x": point.x(), "z": point.y(), "drehung_grad": 0.0, "skala": 1.0}
+            ersetzt = set() if self.env_overlap else umgebung.verdeckt([objekt], self.document.env_objects, self.env_index)
+            self._env_kandidat = (key, {"objekt": objekt, "ecken": umgebung.grundriss(objekt, self.env_index), "ersetzt": ersetzt})
+        return self._env_kandidat[1]
+
     def _env_press(self, event, scene_point):
         document, position = self.document, event.position()
         if self.mode == "streuen":
@@ -2149,9 +2399,16 @@ class MapView(QGraphicsView):
                                       if o["id"] in document.env_selected}}
             self.viewport().update()
             return
-        hit = self.env_nearest(position)
         selected, modifiers = document.env_selected, event.modifiers()
+        # Mit gewähltem Modell setzt jeder Klick (zweiter Erstnutzer-Test, Befund 11): vorher wählte er zwischen Bäumen den nächsten Baum.
+        # Auf dem einen gewählten Objekt (meist dem gerade gesetzten) erst beim Loslassen, ziehen lässt es sich dort weiterhin. Eine gewählte
+        # Gruppe nicht: Nach dem Bepflanzen ist der ganze Wald gewählt, ein verrutschter Klick hätte ihn verschoben.
+        setzen = bool(self.env_model) and document.env_editable and not modifiers & (Qt.ControlModifier | Qt.ShiftModifier)
+        hit = (self.env_selected_at(position) if len(selected) == 1 else None) if setzen else self.env_nearest(position)
         self.env_click_single = None
+        if setzen and hit is None:
+            self.env_place_requested.emit(scene_point.x(), scene_point.y())
+            return
         if hit is not None:
             if modifiers & Qt.ControlModifier:
                 document.env_select(selected ^ {hit}, hit)
@@ -2162,11 +2419,8 @@ class MapView(QGraphicsView):
             else:
                 document.env_select({hit}, hit)
             if hit in document.env_selected and document.env_editable:
-                self.env_drag = {"press": QPointF(position), "origin": scene_point, "active": False}
+                self.env_drag = {"press": QPointF(position), "origin": scene_point, "active": False, "setzen": setzen}
                 self.env_delta = QPointF()
-            return
-        if self.env_model and document.env_editable:
-            self.env_place_requested.emit(scene_point.x(), scene_point.y())
             return
         terrain = self.terrain_nearest(position)
         if terrain is not None:
@@ -2314,6 +2568,8 @@ class MapView(QGraphicsView):
             delta, self.env_delta = self.env_delta, QPointF()
             if drag["active"]:
                 document.env_move(document.env_selected, delta.x(), delta.y())
+            elif drag.get("setzen"):
+                self.env_place_requested.emit(drag["origin"].x(), drag["origin"].y())
             elif self.env_click_single is not None:
                 document.env_select({self.env_click_single}, self.env_click_single)
             self.viewport().update()
@@ -2388,7 +2644,7 @@ class MapView(QGraphicsView):
             painter.drawEllipse(c, 8, 8)
             painter.setPen(QColor("#F1F5F9" if self.dark else "#162331"))
             painter.drawText(c + QPointF(12, -10),
-                             "%.0f m · %+.1f m · %+.1f %%" % (self.preview["s"][i], p[1], steigung))
+                             dezimal("%.0f m · %+.1f m · %+.1f %%" % (self.preview["s"][i], p[1], steigung)))
 
     def _object_color_values(self):
         """Farbwert je Eingabepunkt: Höhe des Punkts oder Steigung der Vorschau an seiner Station."""
@@ -2510,12 +2766,8 @@ class MapView(QGraphicsView):
                 segments[self.drag_index] = segment
                 ml["segmente"] = segments
             else:
-                points = list(ml["punkte"])
-                dx, dz = self.drag_delta.x(), self.drag_delta.y()
-                for i in self.document.selected_indices:
-                    x, _, z = point_xyz(points[i])
-                    points[i] = shifted_point(points[i], x + dx, z + dz)
-                ml["punkte"] = points
+                self._zug_zeigen()
+                return
             self.rebuild(self.preview, self._draft(ml))
             self.draft_changed.emit()
         else:
@@ -2523,7 +2775,10 @@ class MapView(QGraphicsView):
 
     def mouseReleaseEvent(self, event):
         klick, self.station_press = self.station_press, None
+        angeklickt = self.drag_index if self.drag_point is None and event.button() == Qt.LeftButton else -1
         self._release(event)
+        if angeklickt >= 0 and angeklickt == self.document.selected and len(self.document.selected_indices) == 1:
+            self.object_clicked.emit(angeklickt)
         if (klick is not None and event.button() == Qt.LeftButton and self.mode == "auswahl"
                 and (event.position() - klick).manhattanLength() <= 3):
             self._station_klick(event.position())
@@ -2586,6 +2841,7 @@ class MapView(QGraphicsView):
             if self.drag_point is not None or (event.position() - self.press_position).manhattanLength() > 3:
                 self.mouseMoveEvent(event)
             index, point = self.drag_index, self.drag_point
+            anteile = self._zug_anteile() if point is not None and self.weiches_ziehen() else {}
             self.drag_index, self.drag_point = -1, None
             geometry, self.drag_geometry = self.drag_geometry, None
             group, self.drag_group = self.drag_group, False
@@ -2597,6 +2853,8 @@ class MapView(QGraphicsView):
                     self.document.move_track(self.drag_delta.x(), self.drag_delta.y())
                 elif self.document.ml.get("art") == "segmente":
                     self.document.drag_segment(index, point, self.drag_handle, geometry)
+                elif len(anteile) > 1:
+                    self.document.move_soft(anteile, self.drag_delta.x(), self.drag_delta.y())
                 else:
                     self.document.move_selection(self.drag_delta.x(), self.drag_delta.y())
             elif self.click_single is not None:
@@ -2616,12 +2874,17 @@ class MapView(QGraphicsView):
             self.trace.verlassen()
         if self.track_hover:
             self.hover_changed.emit(None)
+        if self.env_hover is not None:          # kein Grundriss und keine rote Markierung an der letzten Stelle
+            self.env_hover = None
+            self.viewport().update()
         super().leaveEvent(event)
 
     def mouseDoubleClickEvent(self, event):
         if self.mode in ("nachzeichnen", "punkte"):          # Punkte: der erste Klick hat den Punkt schon gesetzt
             return
         if self.mode in ENV_MODES:
+            if self.env_model and self.mode == "umgebung":        # der erste Klick hat gesetzt, der zweite setzt nicht noch einmal
+                return
             hit = self.env_nearest(event.position()) if self.mode == "umgebung" else None
             gruppe = (self.document.env_object(hit) or {}).get("gruppe") if hit else None
             if gruppe:
@@ -2722,14 +2985,15 @@ class MapView(QGraphicsView):
         gruppe = self.camera_at(position) if self.show_cameras else None
         if gruppe is not None:
             return dict(ziel, art="kamera", gruppe=gruppe)
+        gewaehlt, distance = self.nearest_object(position)
+        if distance < 16 and gewaehlt in self.document.selected_indices:       # gewählter Punkt vor Kurvenschild und Zone
+            return dict(ziel, art="punkt", index=gewaehlt)
         for box, number in self._turn_hits:
             if box is not None and box.adjusted(-3, -3, 3, 3).contains(position):
                 return dict(ziel, art="kurve", nummer=number)
-        for zone in self.zones:
-            anchor = zone.get("_anchor")
-            label_y = anchor.y() + (-18 if zone["art"] == "xmode" else 20) if anchor is not None else 0
-            if anchor is not None and abs(anchor.x() + 40 - position.x()) < 45 and abs(label_y - position.y()) < 12:
-                return dict(ziel, art="zone", zone=(zone["art"], zone["index"]))
+        zone = self.zone_at(position)
+        if zone is not None:
+            return dict(ziel, art="zone", zone=zone)
         index, distance = self.nearest_object(position)
         if distance < 16:
             return dict(ziel, art="punkt", index=index)

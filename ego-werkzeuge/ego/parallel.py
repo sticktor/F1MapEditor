@@ -244,28 +244,29 @@ class Arbeitsgruppe:
     def _melden(grund):
         print("Hinweis: Arbeitsprozesse nicht verfügbar (%s), rechne in einem Prozess." % grund, file=sys.stderr)
 
-    def abbilden(self, funktion, auftraege, teile_je_prozess=8, aufwand=None):
+    def abbilden(self, funktion, auftraege, teile_je_prozess=8, aufwand=None, fortschritt=None):
         """Ergebnisliste in Auftragsreihenfolge. ``aufwand`` (je Auftrag eine Zahl): teure Aufträge zuerst
-        verteilen, damit am Ende kein langer Auftrag allein läuft; die Ergebnisreihenfolge bleibt."""
+        verteilen, damit am Ende kein langer Auftrag allein läuft; die Ergebnisreihenfolge bleibt. ``fortschritt(anteil)``
+        (0 bis 1) kommt in diesem Prozess, sobald ein Teil fertig ist (Mapeditor: Balken beim Einlesen des Katalogs)."""
         auftraege = list(auftraege)
         if aufwand is not None and self.verteilt:
             folge = sorted(range(len(auftraege)), key=lambda i: -aufwand[i])
-            sortiert = self.abbilden(funktion, [auftraege[i] for i in folge], teile_je_prozess)
+            sortiert = self.abbilden(funktion, [auftraege[i] for i in folge], teile_je_prozess, fortschritt=fortschritt)
             ergebnisse = [None] * len(auftraege)
             for i, e in zip(folge, sortiert):
                 ergebnisse[i] = e
             return ergebnisse
         if os.environ.get("EGO_PARALLEL_ZEITEN") == "1":
             t = time.perf_counter()
-            paare = self._abbilden(functools.partial(_gemessen, funktion), auftraege, teile_je_prozess)
+            paare = self._abbilden(functools.partial(_gemessen, funktion), auftraege, teile_je_prozess, fortschritt)
             dauer = [d for _, d in paare]
             print("Parallel %s: %d Aufträge, %d Prozesse, Wand %.2f s, Summe %.2f s, längster %.2f s"
                   % (funktion.__name__, len(auftraege), self.n if self.verteilt else 1, time.perf_counter() - t,
                      sum(dauer), max(dauer, default=0.0)), file=sys.stderr)
             return [e for e, _ in paare]
-        return self._abbilden(funktion, auftraege, teile_je_prozess)
+        return self._abbilden(funktion, auftraege, teile_je_prozess, fortschritt)
 
-    def _abbilden(self, funktion, auftraege, teile_je_prozess):
+    def _abbilden(self, funktion, auftraege, teile_je_prozess, fortschritt=None):
         if not self.verteilt or len(auftraege) < 2:
             return _seriell(funktion, auftraege, self.daten)
         groesse = max(1, len(auftraege) // (self.n * teile_je_prozess))
@@ -273,7 +274,7 @@ class Arbeitsgruppe:
         try:
             with _hauptskript_verbergen(), _arbeiter_umgebung():
                 try:
-                    ergebnisse = self._verteilen(funktion, teile)
+                    ergebnisse = self._verteilen(funktion, teile, fortschritt)
                 finally:
                     # Umgebung und Hauptskript erst zurücksetzen, wenn alle Starts abgesetzt sind. Ein Start, der an
                     # einem gestorbenen Prozess hängt, hält hier höchstens 2 s auf
@@ -285,7 +286,7 @@ class Arbeitsgruppe:
             raise
         return [e for liste in ergebnisse for e in liste]
 
-    def _verteilen(self, funktion, teile):
+    def _verteilen(self, funktion, teile, fortschritt=None):
         """Ergebnisliste je Teil. Einen Teil bekommt nur, wer frei ist. Den Teil eines ausgefallenen Arbeiters und
         alles, wofür keiner bereit wird, rechnet am Ende dieser Prozess. Wirft wie der serielle Lauf die Ausnahme des
         vordersten Auftrags; Teile dahinter werden nicht mehr ausgegeben."""
@@ -314,6 +315,8 @@ class Arbeitsgruppe:
                     a.zustand = "frei"
                 elif art == "ergebnis":
                     ergebnisse[nr], a.zustand = inhalt, "frei"
+                    if fortschritt is not None:
+                        fortschritt(len(ergebnisse) / len(teile))
                 elif art == "fehler":
                     a.zustand = "frei"
                     if nr < grenze:
@@ -353,12 +356,12 @@ class Arbeitsgruppe:
         return [pipes[v] for v in bereit]
 
 
-def abbilden(funktion, auftraege, daten=None, prozesse=None, aufwand=None):
+def abbilden(funktion, auftraege, daten=None, prozesse=None, aufwand=None, fortschritt=None):
     """``funktion(auftrag)`` für alle Aufträge in Arbeitsprozessen (einmalige ``Arbeitsgruppe``);
     Ergebnisliste in Auftragsreihenfolge."""
     auftraege = list(auftraege)
     with Arbeitsgruppe(daten, min(prozesse or anzahl(), anzahl(len(auftraege)))) as gruppe:
-        return gruppe.abbilden(funktion, auftraege, aufwand=aufwand)
+        return gruppe.abbilden(funktion, auftraege, aufwand=aufwand, fortschritt=fortschritt)
 
 
 def prozess_kennung(_=None) -> int:

@@ -6,16 +6,19 @@ Das Widget enthält keine Dokumentlogik: es meldet Wünsche über Signale; das H
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
-from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout,
-    QWidget,
-)
+import html
+import math
 
-from . import umgebung
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFormLayout, QFrame, QGridLayout, QGroupBox,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QProgressBar, QPushButton, QScrollArea,
+                               QTabWidget, QVBoxLayout, QWidget)
+
+from .eingaben import QComboBox, QDoubleSpinBox, QSpinBox
+from . import suchwoerter, umgebung
 from .i18n import meldung, tr, trn
+from .traeger import track_name
 from .ux import zahl
 
 
@@ -26,8 +29,8 @@ GEMEINSAM = "__gemeinsam__"
 
 
 def streckenname(code):
-    """Anzeigename einer Spielstrecke aus ihrem Code („spa_francorchamps“ → „Spa Francorchamps“)."""
-    return str(code).replace("_", " ").title()
+    """Anzeigename einer Spielstrecke aus ihrem Code („spa_francorchamps“ → „Spa-Francorchamps“), wie in der Grundpaketliste."""
+    return track_name(code)
 
 
 def anzeigename(eintrag):
@@ -139,6 +142,7 @@ class EnvironmentPanel(QScrollArea):
     collision_changed = Signal(str, bool)    # M5b: Kollisionsquader eines eigenen Modells an/aus (Name ohne usr_)
     animation_changed = Signal(str, bool)    # A4: Animation eines eigenen Modells abspielen an/aus (Name ohne usr_)
     settings_changed = Signal()              # Form/Radius des Bepflanzens geändert
+    overlap_changed = Signal(bool)           # Schalter „Allow overlapping models“
     properties_requested = Signal(dict)      # Felder für die gewählten Objekte {feld: wert}
     ground_cover_toggled = Signal(bool)
     select_group_requested = Signal()
@@ -206,15 +210,17 @@ class EnvironmentPanel(QScrollArea):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Search model …"))
         self.search.setClearButtonEnabled(True)
-        self.search.setToolTip(tr("Searches the name, family and identifier of the model."))
+        self.search.setToolTip(tr("Searches the names of the models, which come from the game files, and common words such as grandstand, "
+                                  "tree, sign or lamp in English, German and Korean."))
         self.search.textChanged.connect(self.fill_list)
         self.search.setMinimumWidth(140)          # schrumpfte sonst auf „Se…“ (I8-9)
         self.category = QComboBox()
         self.category.setToolTip(tr('Show only models of this category (or your own imported models).'))
         self.category.addItem(tr("All categories"), None)
         self.category.addItem(tr("Own models"), EIGENE)
-        for key in umgebung.KATEGORIEN:
-            self.category.addItem(tr(umgebung.KATEGORIE_NAMEN[key]), key)
+        for key in umgebung.KATEGORIEN:              # mit dem Farbpunkt der Liste und der Karte (Befund 37)
+            self.category.addItem(self._icon(key), tr(umgebung.KATEGORIE_NAMEN[key]), key)
+        self.category.setIconSize(QSize(12, 12))
         self.category.currentIndexChanged.connect(self.fill_list)
         self.source = QComboBox()
         self.source.setToolTip(tr("Show only shared game objects or the objects of one game track (buildings of Baku, "
@@ -250,6 +256,18 @@ class EnvironmentPanel(QScrollArea):
         self.list.setToolTip(tr("Choose a model and click the map to place it. Choose several (Ctrl/Shift): mix for "
                                 "“Plant area”."))
         self.list.itemSelectionChanged.connect(self._list_changed)
+        self.list_state = tr("Catalogue not loaded yet")           # Grund einer leeren Liste ohne Katalog
+        self._suchtexte = None
+        self._load_share = None
+        self.list_note = QLabel(self.list_state, self.list.viewport())
+        self.list_note.setWordWrap(True)
+        self.list_note.setAlignment(Qt.AlignTop | Qt.AlignHCenter)      # oben: in kleinen Fenstern ragt die Liste unten aus dem Bild
+        self.list_note.setStyleSheet("color: #C8D2DC; background: transparent;")
+        self.list_note.linkActivated.connect(self._alle_modelle)
+        self.load_bar = QProgressBar(self.list.viewport())          # Fortschritt beim ersten Einlesen (zweiter Erstnutzer-Test, Befund 12)
+        self.load_bar.setRange(0, 100)
+        self.load_bar.hide()
+        self.list.viewport().installEventFilter(self)
         layout.addWidget(self.list, 1)
         self.status = QLabel(tr("Catalogue not loaded yet"))
         self.status.setWordWrap(True)
@@ -259,10 +277,16 @@ class EnvironmentPanel(QScrollArea):
     def _detail_box(self):
         box = QGroupBox(tr("Model"))
         layout = QVBoxLayout(box)
+        self.overlap_box = QCheckBox(tr("Allow overlapping models"))
+        self.overlap_box.setToolTip(tr("Off: a new model replaces what it covers – plants standing under it and models it covers by at least "
+                                       "half. The map marks them red before you click. On: everything stays and the models overlap. "
+                                       "Also applies to “Row along the track”."))
+        self.overlap_box.toggled.connect(self.overlap_changed)
+        layout.addWidget(self.overlap_box)
         self.preview = QLabel(tr("no preview"))
         self.preview.setFixedSize(150, 150)
         self.preview.setAlignment(Qt.AlignCenter)
-        self.preview.setStyleSheet("border: 1px solid #44566A; border-radius: 4px;")
+        self.preview.setStyleSheet("border: 1px solid #44566A; border-radius: 4px; background: #2F3D49;")
         layout.addWidget(self.preview, 0, Qt.AlignHCenter)
         self.details = QLabel()
         self.details.setWordWrap(True)
@@ -424,6 +448,7 @@ class EnvironmentPanel(QScrollArea):
         form.addRow(label, row)
         self.row_step = _spin(1, 2000, 50, 5, 1, " m")
         self.row_step.setToolTip(tr("Distance between two objects along the track"))
+        self._schritt_auto = self.row_step.value()
         form.addRow(tr("Every"), self.row_step)
         self.row_side = QComboBox()
         self.row_side.setToolTip(tr('Side of the track, seen in driving direction.'))
@@ -496,7 +521,7 @@ class EnvironmentPanel(QScrollArea):
                                         "smooth or flatten. Near the track (10 m + 40 m) the build keeps the height of "
                                         "the track. One stroke is one undo step."))
         self.brush_button.toggled.connect(self._brush_toggled)
-        layout.addWidget(self.brush_button)
+        layout.insertWidget(1, self.brush_button)       # fester Platz: direkt unter den Knöpfen, vor allem, was ein- und ausblendet
         self.brush_fields = QWidget()
         bform = QFormLayout(self.brush_fields)
         bform.setContentsMargins(0, 0, 0, 0)
@@ -692,7 +717,7 @@ class EnvironmentPanel(QScrollArea):
         self.height_box.editingFinished.connect(lambda: self._send("hoehe_m", self.height_box.value()))
         self.rotation_box.editingFinished.connect(lambda: self._send("drehung_grad", self.rotation_box.value()))
         self.scale_box.editingFinished.connect(lambda: self._send("skala", self.scale_box.value()))
-        self.group.editingFinished.connect(lambda: self._send("gruppe", self.group.text().strip()))
+        self.group.editingFinished.connect(lambda: self._send("gruppe", umgebung.gruppe_gespeichert(self.group.text().strip())))
         buttons = QGridLayout()
         self.group_button = QPushButton(tr("Select group"))
         self.group_button.setToolTip(tr('Select all objects of the same group (e.g. one scatter).'))
@@ -723,6 +748,8 @@ class EnvironmentPanel(QScrollArea):
         """Katalog setzen (None = nicht geladen); ``text`` ist die Statuszeile darunter."""
         self.models = list((katalog or {}).get("modelle", []))
         self.index = umgebung.katalog_index(katalog)
+        self._suchtexte = None
+        self.list_state = "" if katalog else text or tr("Catalogue not loaded yet")
         self._quellen_fuellen()
         self.fill_list()
         self.status.setText(text if text is not None else
@@ -749,7 +776,9 @@ class EnvironmentPanel(QScrollArea):
     def fill_list(self, *_args):
         key = self.category.currentData()
         herkunft = self.source.currentData()
-        needle = self.search.text().strip().casefold()
+        passend = None
+        if self.search.text().strip():
+            passend = {t.modell for t in suchwoerter.treffer(self.search.text(), self._suchtext_liste())}
         keep = {i.data(Qt.UserRole) for i in self.list.selectedItems()}
         self.list.blockSignals(True)
         self.list.clear()
@@ -758,7 +787,7 @@ class EnvironmentPanel(QScrollArea):
             if key == EIGENE:
                 if m.get("quelle") != "projekt":
                     continue
-            elif key and m.get("kategorie") != key:
+            elif key and umgebung.kategorie(m) != key:
                 continue
             if m.get("begleiter_von"):           # Fenster/Schilder kommen mit ihrem Gebäude (A2)
                 continue
@@ -766,16 +795,16 @@ class EnvironmentPanel(QScrollArea):
                 continue
             if herkunft not in (None, GEMEINSAM) and m.get("strecke") != herkunft:
                 continue
-            if needle and needle not in f"{m.get('name', '')} {m.get('familie', '')} {m.get('modell', '')}".casefold():
+            if passend is not None and m["modell"] not in passend:
                 continue
             size = m.get("groesse_m") or [0, 0, 0]
             eigen = m.get("quelle") == "projekt"
             item = QListWidgetItem(f"{anzeigename(m)}   ·   " + (tr("own model") + "   ·   " if eigen else "") +
                                    f"{zahl(size[0], 0)} × {zahl(size[2], 0)} × {zahl(size[1], 0)} m")
             item.setData(Qt.UserRole, m["modell"])
-            item.setIcon(self._icon(m.get("kategorie")))
+            item.setIcon(self._icon(umgebung.kategorie(m)))
             item.setToolTip(f"{m.get('name') if eigen else m['modell']}\n"
-                            f"{tr(umgebung.KATEGORIE_NAMEN.get(m.get('kategorie'), 'Sonstiges'))}")
+                            f"{tr(umgebung.KATEGORIE_NAMEN.get(umgebung.kategorie(m), 'Sonstiges'))}")
             self.list.addItem(item)
             if m["modell"] in keep:
                 item.setSelected(True)
@@ -784,7 +813,73 @@ class EnvironmentPanel(QScrollArea):
                 break
         self.list.blockSignals(False)
         self.list.setIconSize(QSize(12, 12))
+        self._list_note_zeigen()
         self._auswahl_anzeigen()
+
+    def _suchtext_liste(self):
+        """Suchtexte aller Modelle, einmal je Katalog (die Suche läuft bei jedem Tastendruck)."""
+        if self._suchtexte is None:
+            self._suchtexte = []
+            for m in self.models:
+                art = umgebung.kategorie(m)
+                t = suchwoerter.Suchtext((m.get("name"), m.get("familie"), m.get("modell"), anzeigename(m),
+                                          tr(umgebung.KATEGORIE_NAMEN.get(art, "Sonstiges")),
+                                          streckenname(m["strecke"]) if m.get("strecke") else "",
+                                          str(m.get("strecke") or "").replace("_", " ")),        # auch der englische Name im Spiel
+                                         m.get("name") or umgebung.kurzname(m.get("modell", "")), art)
+                t.modell = m["modell"]
+                self._suchtexte.append(t)
+        return self._suchtexte
+
+    def show_loading(self, text):
+        """Katalog wird geladen: groß in der Liste statt klein darunter, wo es außerhalb des Bilds lag (Befund 13)."""
+        self.status.setText(text)
+        self.list_state = text
+        self._load_share = None
+        self._list_note_zeigen()
+
+    def show_progress(self, share, rest=""):
+        """Anteil (0 bis 1) des laufenden Einlesens als Balken unter dem Hinweis; ``rest``: „about 0:20 left“."""
+        self._load_share = share
+        self.load_bar.setValue(int(round(100 * share)))
+        self.load_bar.setFormat("%p %" + (" · " + rest if rest else ""))
+        self._list_note_zeigen()
+
+    def _list_note_zeigen(self):
+        """Leere Liste erklärt sich: lädt, nicht geladen oder keine Treffer (mit Rückweg)."""
+        text = ""
+        if not self.list.count():
+            text = html.escape(self.list_state).replace("\n", "<br>")
+            if self.models:
+                suche = self.search.text().strip()
+                text = html.escape(tr("No model matches “{suche}”.", suche=suche) if suche else tr("No model in this selection."))
+                text += '<br><a href="#alle" style="color:#8FB8E0">%s</a>' % html.escape(tr("Show all models"))
+        self.list_note.setText(text)
+        self.list_note.setVisible(bool(text))
+        feld = self.list.viewport().rect().adjusted(12, 12, -12, -12)
+        self.list_note.setGeometry(feld)
+        laeuft = bool(text) and not self.models and self._load_share is not None
+        if laeuft:
+            unten = self.list_note.heightForWidth(feld.width())
+            self.load_bar.setGeometry(feld.left(), feld.top() + max(unten, 20) + 8, feld.width(), 20)
+        self.load_bar.setVisible(laeuft)
+
+    def _alle_modelle(self, *_):
+        """Suche und Filter zurücksetzen."""
+        for feld in (self.search, self.category, self.source):
+            feld.blockSignals(True)
+        self.search.clear()
+        self.category.setCurrentIndex(0)
+        self.source.setCurrentIndex(0)
+        for feld in (self.search, self.category, self.source):
+            feld.blockSignals(False)
+        self.fill_list()
+
+    def eventFilter(self, obj, event):
+        liste = getattr(self, "list", None)                   # Qt ruft den Filter schon beim Aufbau auf
+        if liste is not None and event.type() == QEvent.Resize and obj is liste.viewport():
+            self._list_note_zeigen()
+        return super().eventFilter(obj, event)
 
     def _auswahl_anzeigen(self):
         """In „Bepflanzen“ und „Reihe“ nennen, welche Modelle aus dem Katalog verwendet werden."""
@@ -795,6 +890,17 @@ class EnvironmentPanel(QScrollArea):
             return
         self.plant_models.setText(tr("Plants: {liste}", liste=", ".join(namen[:6]) + (" …" if len(namen) > 6 else "")))
         self.row_model.setText(tr("Places: {name}", name=namen[0]))
+        self._reihe_vorschlagen(self.chosen_models()[0])
+
+    def _reihe_vorschlagen(self, modell):
+        """Abstand der Reihe mindestens so groß wie das Modell breit ist (plus 1 m): 50 m bei einer 76 m breiten Tribüne ließ die
+        Modelle ineinander stecken (Erstnutzer-Test, Befund 10)."""
+        eintrag = self.index.get(modell) or {}
+        vorne = umgebung.vorderseite(modell, self.index)[0]
+        breite = umgebung.reihen_breite(eintrag, vorne, self.row_orientation.currentData() or "strecke")
+        if self.row_step.value() == self._schritt_auto:                      # nicht von Hand geändert
+            self._schritt_auto = max(50.0, float(math.ceil(breite + 1.0)))
+            self.row_step.setValue(self._schritt_auto)
 
     def show_tool_tab(self, mode):
         """Unterreiter passend zum Werkzeug: Platzieren → Modell, Bepflanzen → Bepflanzen."""
@@ -828,6 +934,19 @@ class EnvironmentPanel(QScrollArea):
         self.list.blockSignals(False)
         self._show_details(None)
         self._auswahl_anzeigen()
+
+    def keep_plants(self) -> bool:
+        """Beim Wechsel zu „Plant“ nur Pflanzen gewählt lassen: Eine zuletzt platzierte Tribüne wäre sonst flächig gesetzt worden
+        (Erstnutzer-Test, Befund 30). Andere Modelle lassen sich danach bewusst wählen. True, wenn nichts mehr gewählt ist."""
+        modelle = self.chosen_models()
+        pflanzen = [m for m in modelle if (self.index.get(m) or {}).get("kategorie") in ("baum", "busch", "palme")
+                    or (self.index.get(m) or {}).get("quelle") == "projekt"]
+        if len(pflanzen) < len(modelle):
+            self.disarm_models()
+            self.model_chosen.emit(None)
+            if pflanzen:
+                self.select_models(pflanzen)
+        return bool(modelle) and not pflanzen
 
     def select_models(self, modelle):
         """Modelle im Katalog wählen (für Tests und Sprünge); meldet wie eine Bedienung."""
@@ -871,7 +990,7 @@ class EnvironmentPanel(QScrollArea):
             return
         size = eintrag.get("groesse_m") or [0, 0, 0]
         lines = [f"<b>{anzeigename(eintrag)}</b>",
-                 tr(umgebung.KATEGORIE_NAMEN.get(eintrag.get("kategorie"), "Sonstiges")) + (f" · {eintrag['familie']}" if eintrag.get("familie") else ""),
+                 tr(umgebung.KATEGORIE_NAMEN.get(umgebung.kategorie(eintrag), "Sonstiges")) + (f" · {eintrag['familie']}" if eintrag.get("familie") else ""),
                  tr("Size {x} × {z} × {y} m (width × depth × height)", x=zahl(size[0], 1), z=zahl(size[2], 1), y=zahl(size[1], 1)),
                  tr("Radius on the map {radius} m", radius=zahl(eintrag.get("radius_m") or 0, 1))]
         if eintrag.get("quelle") == "projekt":
@@ -966,7 +1085,7 @@ class EnvironmentPanel(QScrollArea):
                 self.ground_box.setCurrentIndex(max(i, 0))
             self.selection_details.setVisible(first is not None)
             if first is None:
-                self.selection_text.setText(tr("Nothing selected · click an object with Place (U)."))
+                self.selection_text.setText(tr("Nothing selected · click an object with Place (U); if a model is chosen, press Esc first."))
                 self.group.setText("")
             else:
                 name = umgebung.kurzname(first["modell"])
@@ -976,7 +1095,7 @@ class EnvironmentPanel(QScrollArea):
                 self.rotation_box.setValue(first.get("drehung_grad", 0.0))
                 self.scale_box.setValue(first.get("skala", 1.0))
                 self.span_box.setChecked(bool(first.get("ueber_fahrbahn")))
-                self.group.setText(first.get("gruppe", ""))
+                self.group.setText(umgebung.gruppe_anzeige(first.get("gruppe", "")))
             has_group = bool(first and first.get("gruppe"))
             self.group_button.setEnabled(has_group)
             self.group_delete.setEnabled(has_group and editierbar)

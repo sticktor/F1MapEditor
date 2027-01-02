@@ -452,6 +452,8 @@ def test_bepflanzen_mit_maus_gruppe_abstand_und_loeschen(journey, monkeypatch):
     assert zweite and w.document.env_selected == zweite
     w.document.env_select(set())
     w.set_mode("umgebung")
+    QTest.keyClick(w.map, Qt.Key_Escape)                  # mit gewähltem Modell setzte der Klick, statt zu wählen (Befund 11, 2.1.2027)
+    assert not w.map.env_model
     ziel = next(o for o in w.document.env_objects if o["gruppe"] == "Streuung 1")
     QTest.mouseDClick(w.map.viewport(), Qt.LeftButton, Qt.NoModifier, pixel(w, ziel["x"], ziel["z"]))
     erste = {o["id"] for o in w.document.env_objects if o["gruppe"] == "Streuung 1"}
@@ -835,7 +837,7 @@ def test_katalog_herkunftsfilter_und_begleiter(env_window, monkeypatch):
     panel = w.env_panel
     names = lambda: {panel.list.item(r).data(Qt.UserRole) for r in range(panel.list.count())}
     quellen = [panel.source.itemText(i) for i in range(panel.source.count())]
-    assert quellen == ["Alle Herkünfte", "Gemeinsame Spielobjekte", "Strecke: Baku", "Strecke: Singapore"]
+    assert quellen == ["Alle Herkünfte", "Gemeinsame Spielobjekte", "Strecke: Baku", "Strecke: Singapur"]
     assert BAK in names() and BAK_FENSTER not in names()                       # Fenster nur über das Gebäude
     panel.source.setCurrentIndex(panel.source.findData("baku"))
     assert names() == {BAK}

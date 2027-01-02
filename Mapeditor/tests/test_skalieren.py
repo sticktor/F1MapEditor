@@ -4,7 +4,9 @@ import copy
 import math
 
 import pytest
-from PySide6.QtWidgets import QDialog
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QDialog, QDialogButtonBox
 
 from mapeditor import skalieren
 from mapeditor.document import Document
@@ -111,12 +113,32 @@ def test_dokument_ein_undo_schritt_mit_umgebung(app):
 
 def test_dialog_ziellaenge_und_faktor(app):
     dialog = skalieren.SkalierenDialog(4000)
-    assert dialog.wert() == pytest.approx(1.1)
+    ok = dialog.knoepfe.button(QDialogButtonBox.Ok)
+    assert dialog.wert() == 1.0 and not ok.isEnabled()                  # beginnt ohne Änderung
     dialog.ziel.setValue(5000)
+    assert ok.isEnabled()
     assert dialog.nach_laenge.isChecked() and dialog.wert() == pytest.approx(1.25)
     assert "5.000" in dialog.ergebnis.text()
     dialog.faktor.setValue(0.5)
     assert dialog.nach_faktor.isChecked() and dialog.wert() == pytest.approx(0.5)
+
+
+def test_dialog_nennt_die_grenzen_statt_stumm_zurueckzuspringen(app):
+    """Zweiter Erstnutzer-Test, Befund 5: aus eingetippten 300 m wurden 8.120 m."""
+    dialog = skalieren.SkalierenDialog(7382)
+    ok = dialog.knoepfe.button(QDialogButtonBox.Ok)
+    assert dialog.nach_laenge.isChecked() and dialog.ziel.value() == 6900 and ok.isEnabled()     # zu lang: kürzer vorschlagen
+    assert skalieren.SkalierenDialog(818).ziel.value() == 3400 and skalieren.vorschlag(5200) is None
+    dialog.ziel.setFocus()
+    dialog.ziel.selectAll()
+    QTest.keyClicks(dialog.ziel, "300")
+    QTest.keyClick(dialog.ziel, Qt.Key_Tab)
+    assert dialog.ziel.value() == 300 and not ok.isEnabled()                                        # bleibt stehen, OK ist zu
+    assert "300 m" in dialog.ergebnis.text() and "738" in dialog.ergebnis.text() and "73.820 m" in dialog.ergebnis.text()
+    dialog.faktor.setValue(0.05)
+    assert not ok.isEnabled() and "0,1" in dialog.ergebnis.text()
+    dialog.ziel.setValue(1200)
+    assert ok.isEnabled() and dialog.wert() == pytest.approx(1200 / 7382)
 
 
 def test_menue_skaliert_auf_ziellaenge(app, monkeypatch):
@@ -133,7 +155,7 @@ def test_menue_skaliert_auf_ziellaenge(app, monkeypatch):
         aktion = next(a for a in w.menuBar().actions()[1].menu().actions() if a.text() == "Strecke skalieren …")
         aktion.trigger()
         assert input_geometry(w.document)["length"] == pytest.approx(600, abs=0.1)
-        assert "Faktor 1.500" in w.status_label.text() and w.map.mode == "auswahl"
+        assert "Faktor 1,500" in w.status_label.text() and w.map.mode == "auswahl"
         w.document.undo.undo()
         assert input_geometry(w.document)["length"] == pytest.approx(400, abs=0.1)
     finally:

@@ -181,7 +181,7 @@ def ursprung_verschieben(n: dict, f0: float, log=print) -> Tuple[dict, dict]:
     # --- Zonen
     ende0 = [ring.fortschritt([alle[e]["position"]])[0][0] for _a, e, _x in linien_haupt]
     _zonen_verschieben(n1, h["name"], um, L, [um(f) for f in ende0], ende0)
-    log("Ziellinie: Runde beginnt %.0f m weiter, %d Haupttore (%d vorher)" % (f0 * L if f0 < 0.5 else (f0 - 1.0) * L, zahl, len(haupt)))
+    log("Finish line: the lap starts %.0f m further on, %d waypoints (%d before)" % (f0 * L if f0 < 0.5 else (f0 - 1.0) * L, zahl, len(haupt)))
     return n1, {"f0": f0, "nummern": {a: b for a, b in nummern.items() if a != b}, "tore": zahl}
 
 
@@ -454,7 +454,7 @@ def boxen_einsetzen(n: dict, teil: dict, vorher: Optional[dict] = None, log=prin
     boxenanschluesse_freihalten(ai)
     for liste in ("corner_start_lines",):
         ai[liste] = [{q: str(v) for q, v in x.items()} for x in ai[liste]]
-    log("Boxenroute: %d Tore, Abzweig an Tor %d, Einmündung an Tor %d" % (k, _pit_kette(ai)[0][0], _pit_kette(ai)[-1][1]))
+    log("Pit route: %d waypoints, leaves at waypoint %d, joins at waypoint %d" % (k, _pit_kette(ai)[0][0], _pit_kette(ai)[-1][1]))
     return n1
 
 

@@ -104,13 +104,15 @@ def test_kein_carrier_in_regeln_und_meldungen():
     assert "play area" in titel["LAGE_AUSSERHALB_AO"]["en"] and "AO" not in titel["LAGE_AUSSERHALB_AO"]["en"]
 
 
-def test_baudialog_knoepfe_blenden_aus_und_formular_klappt_ein(fenster, monkeypatch):
+def test_baudialog_knoepfe_blenden_aus_und_formular_klappt_ein(fenster, monkeypatch, tmp_path):
     from mapeditor.build import BuildDialog
+    from test_traeger import make_zip
     w = fenster
     d = BuildDialog(w)
+    d.carrier.setText(str(make_zip(tmp_path / "portimao_1.0.2.zip")))      # eigenes Grundpaket: Im öffentlichen Stand liegt keins
     d.show()
     QApplication.processEvents()
-    assert d.phase.text() == "„Prüfen und bauen“ startet den Bau."
+    assert d.phase.text() == "„Prüfen und bauen“ startet den Bau. Das Projekt wird vorher gespeichert."
     gerufen = []
     monkeypatch.setattr(w, "_issue_actions", lambda issue: [("Objekt zeigen", lambda: gerufen.append(1))])
     knoepfe = d.issue_details.aktionen({"id": "UMG_AUSSERHALB"})

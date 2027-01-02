@@ -213,9 +213,8 @@ def billboards_anpassen(archiv, toleranz_m: float = TOLERANZ_M, abstand_m: float
             res.set_fragment_data(1, werte.astype(werte.dtype.newbyteorder("<")).tobytes())
         erg["modelle"] += 1
     if protokoll:
-        protokoll("Billboard-Bäume des Grundpakets: %d von %d Baum-Dreiecken im eigenen Boden herausgenommen "
-                  "(schwebend, im Boden oder an der Strecke), %d von %d im Umland (nicht auf dem Außengelände), "
-                  "%d Modelle" % (erg["entfernt"], erg["im_eigenen_boden"], erg["entfernt_umland"],
+        protokoll("Distant trees of the base package: %d of %d tree triangles removed on the new ground (floating, "
+                  "in the ground or at the track), %d of %d in the surroundings (not on the terrain), %d models" % (erg["entfernt"], erg["im_eigenen_boden"], erg["entfernt_umland"],
                                   erg["dreiecke"] - erg["im_eigenen_boden"], erg["modelle"]))
     return erg
 
@@ -268,7 +267,8 @@ def landmarken_anpassen(archiv, code: str, im_feld, evgt_uids=(), boden: Optiona
         paket.pruefen()
         r.set_fragment_data(0, pkg.schreiben(paket))
     if protokoll and (erg["behalten"] or erg["entfernt"]):
-        protokoll("Landmarken des Grundpakets: %d auf den neuen Boden gestellt, %d entfernt (an der Strecke oder ohne Unterbau)" % (
+        protokoll("Landmarks of the base package: %d placed on the new ground, %d removed (at the track or without a "
+                  "foundation)" % (
             len(erg["behalten"]), len(erg["entfernt"])))
     return erg
 

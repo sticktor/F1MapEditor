@@ -57,7 +57,9 @@ def test_arbeitsbereich_umgebung_zeigt_aussehen(window):
     assert w.category.currentData() == "aussehen" and not w.look_panel.isHidden()
     w.set_workspace("strecke")
     w.category.setCurrentIndex(w.category.findData("fahrbahn"))
-    w.set_workspace("umgebung")                          # eine bewusst gewählte Kategorie bleibt
+    w.set_workspace("umgebung")                          # Kategorien der Strecke bleiben dort (Erstnutzer-Test, Befund 29) …
+    assert w.category.currentData() == "aussehen"
+    w.set_workspace("strecke")                           # … und kommen danach wieder
     assert w.category.currentData() == "fahrbahn"
 
 

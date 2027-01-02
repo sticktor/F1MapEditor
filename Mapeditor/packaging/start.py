@@ -27,13 +27,21 @@ def _rauchtest():
     while window.preview is None and time.perf_counter() < frist:
         app.processEvents()
         time.sleep(0.02)
-    ok = window.preview is not None
-    bericht = {"ok": ok, "fenster_s": round(t_fenster, 2),
+    # Qts eigene Übersetzungen müssen mitgeliefert sein (packaging/bauen.py beschneidet den Ordner)
+    from PySide6.QtCore import QCoreApplication
+    from mapeditor.i18n import setze_sprache, sprache
+    vorher, qt_texte = sprache(), {}
+    for code in ("de", "ko", "en"):
+        setze_sprache(code)
+        qt_texte[code] = QCoreApplication.translate("QPlatformTheme", "Cancel")
+    setze_sprache(vorher)
+    ok = window.preview is not None and qt_texte == {"de": "Abbrechen", "ko": "취소", "en": "Cancel"}
+    bericht = {"ok": ok, "qt_texte": qt_texte, "fenster_s": round(t_fenster, 2),
                "vorschau_s": round(time.perf_counter() - t0, 2),
                "werkzeugkasten": str(adapter.toolkit_path()),
                "stationen": len(window.preview["curvature"]) if ok else 0,
                "status": window.status_label.text()}
-    print(json.dumps(bericht, ensure_ascii=False))
+    print(json.dumps(bericht))              # ASCII: die Konsole der EXE kann kein Koreanisch
     window.close()
     return 0 if ok else 1
 
@@ -102,6 +110,15 @@ def _rauchtest_3d():
         farben = {bild.pixel(x, y) for x in range(0, bild.width(), 37) for y in range(0, bild.height(), 37)}
         bild_ok = bild.width() > 100 and len(farben) > 20
         bericht.update(bildgroesse=[bild.width(), bild.height()], farben=len(farben))
+        # Ortswechsel (2.1.2027): eigenes Fenster und zurück, dort stürzte Qt ab, als die Ansicht noch umgehängt wurde
+        for wechsel in (window.open_3d_view, lambda: window.ansicht_3d.close(), window.open_3d_view):
+            wechsel()
+            ende = time.perf_counter() + 2.5
+            while time.perf_counter() < ende:
+                app.processEvents()
+                time.sleep(0.02)
+        bericht["ortswechsel"] = window.ansicht_3d.isWindow() and window.ansicht_3d.isVisible() and not window.ansicht_3d.fehler
+        bild_ok = bild_ok and bericht["ortswechsel"]
     except Exception as e:  # noqa – Befund statt Absturz
         import traceback
         import_fehler = "".join(traceback.format_exception_only(type(e), e)).strip()

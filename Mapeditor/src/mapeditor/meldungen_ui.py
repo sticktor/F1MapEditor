@@ -31,6 +31,14 @@ FOLGE = {"Fehler": N_("The build stops at this point – fix it first."),
 #: Warnung ohne Ort: keine „Stelle“, die man ansehen könnte
 FOLGE_OHNE_ORT = N_("The build goes ahead; check the result in the game.")
 REGEL_HILFE = HIER / "regel_hilfe.csv"            # HIER = Ordner i18n
+#: Kategorie der Eigenschaften, in der sich eine Meldung beheben lässt: Knopf im Detailbereich, und solange die Meldung da ist, steht die
+#: Kategorie auch ohne „Advanced settings“ in der Liste
+KATEGORIEN = {
+    "GRID_IN_KURVE": "startaufstellung", "DRS_ANZAHL": "drs_zonen", "DRS_ZONE_UNGUELTIG": "drs_zonen", "DRS_ZONEN_UEBERLAPPEN": "drs_zonen",
+    "XMODE_IN_KURVE": "xmode_zonen", "XMODE_EIGENE_UNGETESTET": "xmode_zonen", "XMODE_ZONE_UNGUELTIG": "xmode_zonen",
+    "XMODE_ZONEN_UEBERLAPPEN": "xmode_zonen", "DEF_WARNUNG:klothoide_gekuerzt": "mittellinie", "GEO_KRUEMMUNG_SPRUNG": "mittellinie",
+    "GEO_HOEHE_UEBERSCHWINGT": "mittellinie", "BOX_ANZAHL_ANGEHOBEN": "boxengasse", "BOX_BEGRENZT": "boxengasse",
+    "BOX_LINIE_KURVE": "boxengasse", "BOX_SPLINE_SPRUNG": "boxengasse", "BRUECKE_ZEITNAHME": "sektoren"}
 #: Sammelregeln: eine Regel, verschiedene Meldungen. Je Art (erkannt am englischen Originaltext des Werkzeugkastens)
 #: ein eigener Titel und ein eigenes „Was tun“ (Zeile ``ID:art`` in ``regel_hilfe.csv``); M1: statt „Note from the
 #: definition loader/centreline“ steht da, was los ist.
@@ -49,9 +57,23 @@ UNTERARTEN = {
         (re.compile(r"pit entry line lies in corner"), "einfahrt", N_("White pit entry line starts in a corner")),
         (re.compile(r"pit exit line ends"), "ausfahrt", N_("White pit exit line ends too close before the next corner")),
     ),
+    # Zweiter Erstnutzer-Test, Befund 13: viermal dieselbe Zeile „Deviation from FIA Grade 1 values (width, grid width, …)“
+    "FIA_KENNWERT": (
+        (re.compile(r"^Track width"), "breite", N_("Track only {ist} wide (FIA at least {soll})")),
+        (re.compile(r"^Grid only"), "grid", N_("Starting grid only {ist} wide (FIA at least {soll})")),
+        (re.compile(r"^Track length"), "laenge", N_("Lap of {ist} (FIA {soll})")),
+        (re.compile(r"^Straight of"), "gerade", N_("Straight of {ist} (FIA at most {soll})")),
+        (re.compile(r"^Banking"), "neigung", N_("Banking of {ist} (FIA at most {soll})")),
+        (re.compile(r"^Gradient at start/finish"), "steigung", N_("Start/finish slopes by {ist} (FIA at most {soll})")),
+    ),
 }
-#: Regeln, deren Ist/Soll ein Verhältnis ohne Einheit ist (UX M10: „1.88 / <= 0.85“ erklärte nichts)
-OHNE_IST_SOLL = {"BOX_FALTET"}
+#: Meldungsarten mit Werten im Titel: Einheit von Ist und Soll
+TITEL_EINHEIT = {("FIA_KENNWERT", art): einheit for art, einheit in (
+    ("breite", " m"), ("grid", " m"), ("laenge", " m"), ("gerade", " m"), ("neigung", "°"), ("steigung", " %"))}
+#: Regeln, deren Ist/Soll ein Verhältnis ohne Einheit ist (UX M10: „1.88 / <= 0.85“ erklärte nichts) oder die es im Text schon sagen
+OHNE_IST_SOLL = {"BOX_FALTET", "LAGE_AUSSERHALB_LOCH"}
+#: Regeln, deren Ort ein Objekt der Umgebung oder ein eigenes Modell ist
+OBJEKTREGELN = ("UMG_", "MOD_")
 #: Ab so vielen gleichen Meldungen (Regel, Art, Stufe) zeigt die Liste eine Sammelzeile (UX B15)
 GRUPPE_AB = 5
 _cache = {}
@@ -87,12 +109,23 @@ def unterart(issue):
     return None, None
 
 
+def _mit_einheit(wert, einheit) -> str:
+    """„11,5 m“, „12 m“, „5,7°“; eine Spanne „3500–7000 m“ bekommt Tausenderzeichen."""
+    if isinstance(wert, str):
+        zahlen = re.findall(r"\d+(?:\.\d+)?", wert)
+        return "–".join(zahl(float(z), 0) for z in zahlen) + einheit if zahlen else wert
+    return zahl(wert, 0 if abs(float(wert) - round(float(wert))) < 0.05 else 1) + einheit
+
+
 def titel(issue) -> str:
     """Verständlicher Titel der Meldung: Titel der Meldungsart einer Sammelregel, sonst Regeltitel in der
     Oberflächensprache, sonst der erste Satz des Texts."""
     art, name = unterart(issue)
-    if art:
+    einheit = TITEL_EINHEIT.get((issue.get("id"), art))
+    if art and einheit is None:
         return tr(name)
+    if art and not issue.get("gruppe") and issue.get("ist") is not None:         # Sammelzeilen behalten den allgemeinen Titel
+        return tr(name, ist=_mit_einheit(issue["ist"], einheit), soll=_mit_einheit(issue.get("soll"), einheit))
     eintrag = _sprachwert(_tabelle("regeln").get(issue.get("id")))
     if eintrag:
         return eintrag
@@ -101,12 +134,24 @@ def titel(issue) -> str:
     return erster or str(issue.get("id", ""))
 
 
+def kategorie(issue):
+    """Kategorie der Eigenschaften zu einer Meldung (``KATEGORIEN``) oder None."""
+    art = unterart(issue)[0]
+    return KATEGORIEN.get(f"{issue.get('id')}:{art}") or KATEGORIEN.get(issue.get("id"))
+
+
 def was_tun(issue):
     """„Was tun“ für die Meldung in der Oberflächensprache (erst die Meldungsart ``ID:art``, dann die Regel) oder None."""
     art, _name = unterart(issue)
     hilfe = _tabelle("hilfe")
     zeile = hilfe.get(f"{issue.get('id')}:{art}") if art else None
     return _sprachwert(zeile or hilfe.get(issue.get("id"))) or None
+
+
+def regelnummer(issue) -> str:
+    """Kurze Nummer der Regel („BO-01“); ungeprüfte Regeln kommen nur mit ihrer Kennung, die Nummer steht im Katalog
+    (vorher stand „BOX_SPLINE_NICHT_VERLAENGERT“ in der Liste; Erstnutzer-Test, Befund 17)."""
+    return str(issue.get("kurz") or (_tabelle("regeln").get(issue.get("id")) or {}).get("kurz") or issue.get("id", ""))
 
 
 def ort(issue) -> str:
@@ -118,8 +163,11 @@ def ort(issue) -> str:
         spline = {"mittellinie": tr("Centreline"), "maintrack": tr("Track"), "pitlane": tr("Pit lane")}.get(
             location.get("spline", "mittellinie"), str(location.get("spline", "")))
         teile.append(f"{spline} {zahl(station, 0, 'm')}")
-    if location.get("objekt"):
-        teile.append(tr("object {kennung}", kennung=location["objekt"]))
+    objekt = location.get("objekt")
+    if objekt and str(issue.get("id", "")).startswith(OBJEKTREGELN):
+        teile.append(tr("object {kennung}", kennung=objekt))
+    elif objekt:                               # Ort der Rennlogik („AI braking line 3“, „pit wall“): übersetzt, kein Objekt
+        teile.append(meldung(objekt))
     return " · ".join(teile)
 
 
@@ -161,7 +209,7 @@ def zeile(issue) -> str:
         teile.append(tr("from the last build"))
     elif issue.get("bau_id"):
         teile.append(tr("from the build"))
-    teile.append(str(issue.get("kurz") or issue.get("id", "")))
+    teile.append(regelnummer(issue))
     return "  ·  ".join(teile)
 
 
@@ -190,11 +238,11 @@ def detail_html(issue) -> str:
         zeilen.append(f'<span style="color:#8D9BA9;">{html.escape(tr("What to do:"))}</span> {html.escape(hilfe)}')
     if (issue.get("ist") is not None or issue.get("soll") is not None) and issue.get("id") not in OHNE_IST_SOLL:
         zeilen.append(f'<span style="color:#8D9BA9;">{html.escape(tr("Actual / target:"))}</span> '
-                      f'{html.escape(deutsche_zahlen(issue.get("ist", "–")))} / '
-                      f'{html.escape(deutsche_zahlen(issue.get("soll", "–")))}')
+                      f'{html.escape(deutsche_zahlen(meldung(issue.get("ist", "–"))))} / '
+                      f'{html.escape(deutsche_zahlen(meldung(issue.get("soll", "–"))))}')
     # Regelnummer klein (für Fehlerberichte und die Suche); die interne Kennung nur, wenn es keine Nummer gibt
     zeilen.append(f'<span style="color:#8D9BA9; font-size:11px;">'
-                  f'{html.escape(str(issue.get("kurz") or issue.get("id", "")))}</span>')
+                  f'{html.escape(regelnummer(issue))}</span>')
     return "<br>".join(zeilen)
 
 

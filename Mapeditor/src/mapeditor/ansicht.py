@@ -36,7 +36,7 @@ FEATURES = [
      N_(("Trees, bushes, buildings … as circles at catalogue size (colour per category); edit with the “Environment” "
          "tool (U)")), True),
     ("assistent", N_("Map layers"), N_("Assistant preview"),
-     N_("Changes an assistant suggests (Assist), before you apply them; unticked entries grey"), True),
+     N_("Changes an assistant suggests, before you apply them; unticked entries grey"), True),
     ("eingabepunkte", N_("Map layers"), N_("Input points"), N_("Control points or segment ends as handles"), True),
     ("hoehenfarben", N_("Map layers"), N_("Height as colour"),
      N_("Track coloured by height (blue = lowest, yellow = highest point of the lap) or by gradient – the height "
@@ -50,6 +50,9 @@ FEATURES = [
     ("seitenleiste", N_("Areas"), N_("Side panel (display, track)"), N_(("Left panel with layers and object "
                                                                                 "list")), True),
     ("eigenschaften", N_("Areas"), N_("Properties"), N_("Right panel with settings"), True),
+    ("erweitert", N_("Areas"), N_("Advanced settings"),
+     N_("All categories in the properties, also those most tracks do not need. Off: they only appear when the project has own values "
+        "there, a check message leads to them or the track crosses itself"), True),
     ("unterer_bereich", N_("Areas"), N_("Profiles and analysis (bottom)"), N_("Tabs below the map"), True),
     ("querneigungsfeld", N_("Areas"), N_("Banking field"), N_("“Banking” field in the properties"), True),
     ("werkzeugleiste", N_("Areas"), N_("Toolbar"), N_("Buttons at the top"), True),
@@ -67,13 +70,15 @@ FEATURES = [
      N_("After every change the generator calculates racing line, corners, braking points, boards and the check in the "
         "background (10–50 s depending on the track). Off: only with “Check” (Ctrl+Enter)."), True),
     ("autosicherung", N_("Automation"), N_("Autosave"),
-     N_("Save unsaved changes every minute to a recovery file in the project folder"), True),
+     N_("Back up unsaved changes every minute. After a crash or power failure the editor offers them, also for a track that was never saved"), True),
     ("letztes_projekt", N_("Automation"), N_("Open last project on start"), N_("Without an argument the editor "
                                                                                      "starts with the last opened "
                                                                                      "project"), False),
     ("update_pruefen", N_("Automation"), N_("Check for updates on start"),
      N_("At most once a day the editor asks GitHub for a new release (no personal data is sent). Help → Check for "
         "updates … works any time"), True),
+    ("naechste_schritte", N_("Automation"), N_("Next steps after closing the lap"),
+     N_("Bar over the map with the assistants, the 3D view and the build once the lap is closed; switch it on to see it again"), True),
     ("startbildschirm", N_("Automation"), N_("Start screen for an empty project"), N_(("Choice of "
                                                                                        "Draw/Template/Suggestion")), True),
 ]
@@ -105,6 +110,39 @@ def load_language():
     """Gespeicherte Oberflächensprache (``en``/``de``/``ko``), Standard Englisch (English First, 4.11.2026)."""
     value = str(settings().value("sprache", STANDARD) or STANDARD).lower()
     return value if value in SPRACHEN else STANDARD
+
+
+def windows_language(bevorzugt=None):
+    """Erste Anzeigesprache von Windows, die der Editor kann (``bevorzugt``: Liste wie ``["de-DE", "en-US"]``), sonst
+    Englisch."""
+    from PySide6.QtCore import QLocale
+    for name in QLocale.system().uiLanguages() if bevorzugt is None else bevorzugt:
+        code = str(name).replace("_", "-").split("-")[0].lower()
+        if code in SPRACHEN:
+            return code
+    return STANDARD
+
+
+def first_start() -> bool:
+    """Allererster Start (noch keine Einstellung gespeichert)? Dann beginnen die Eigenschaften ohne „Advanced settings“, und das Fenster
+    „What's new“ entfällt. Wer den Editor schon benutzt, behält alles wie bisher. Vor ``first_language`` aufrufen, die speichert schon."""
+    return not settings().allKeys()
+
+
+def prepare_first_start(version):
+    save_state("erweitert", False)
+    settings().setValue("update/gesehen", version)
+
+
+def first_language():
+    """Sprache beim allerersten Start (noch keine einzige Einstellung gespeichert): die von Windows, sofern übersetzt.
+    Die Wahl wird gemerkt. None bei jedem späteren Start; wer den Editor schon benutzt, behält seine Sprache auch dann,
+    wenn er nie eine gewählt hat (Erstnutzer-Test, Befund 16)."""
+    if settings().allKeys():
+        return None
+    code = windows_language()
+    save_language(code)
+    return code
 
 
 def save_language(code):

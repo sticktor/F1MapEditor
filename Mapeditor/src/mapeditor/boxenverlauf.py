@@ -186,7 +186,7 @@ class PitGapView(QWidget):
         painter.drawPath(weg)
         if not self.points:
             painter.setPen(text)
-            painter.drawText(QRectF(plot.left() + 6, plot.top() + 4, plot.width() - 12, 18), Qt.AlignLeft,
+            painter.drawText(QRectF(plot.left() + 6, plot.top() + 4, plot.width() - 12, 36), int(Qt.AlignLeft | Qt.TextWordWrap),
                              tr("Fixed distance {wert} m · double-click to shape it", wert=_zahl(self.fixed, 1)))
             return
         for i, (u, a) in enumerate(self.points):

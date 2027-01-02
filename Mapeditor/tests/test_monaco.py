@@ -36,11 +36,12 @@ def waehle(dialog, code):
 def test_monaco_nicht_fuer_andere_strecken(app, mit_spiel):
     for w in (BaseChoice(None, SILVERSTONE), NewProjectDialog(None, toolkit=None, base=SILVERSTONE).base,
               SuggestionDialog(None, toolkit=None, base=SILVERSTONE).base):
-        assert w.combo.findData(MONACO) < 0 and w.combo.findData(SPIELBERG) >= 0
+        assert w.can_choose(SPIELBERG) and not w.can_choose(MONACO)
+        assert "nur beim Import von Monaco selbst" in w.combo.itemText(w.combo.findData(MONACO))      # ausgegraut mit Grund (2.1.2027)
     w = BaseChoice(None, SILVERSTONE)
     w.set_key(MONACO)                                            # altes Projekt mit Monaco: Rückfall auf die Vorgabe
     assert w.key() != MONACO
-    assert MONACO not in {c["key"] for c in traeger.base_choices(None)}
+    assert MONACO not in {c["key"] for c in traeger.base_choices(None) if c["enabled"]}
     assert traeger.self_only(MONACO) == "monaco" and traeger.self_only(SPIELBERG) is None and traeger.self_only(None) is None
 
 
@@ -61,7 +62,8 @@ def test_auswahl_zeigt_monaco_nur_fuer_sich_selbst(app, mit_spiel):
     w.set_own_track("monaco")                                    # noch einmal: kein zweiter Eintrag, Wahl bleibt
     assert w.key() == MONACO and sum(w.combo.itemData(i) == MONACO for i in range(w.combo.count())) == 1
     w.set_own_track("austria")
-    assert w.combo.findData(MONACO) < 0 and w.key() != MONACO
+    assert not w.can_choose(MONACO) and w.key() != MONACO
+    assert sum(w.combo.itemData(i) == MONACO for i in range(w.combo.count())) == 1
 
 
 def test_vorlage_monaco_behaelt_das_original(app, mit_spiel):
@@ -82,13 +84,13 @@ def test_vorlage_monaco_behaelt_das_original(app, mit_spiel):
     assert "Verlauf" in d.hint.text() and "Silverstone" in d.hint.text() and 'href="hilfe:monaco"' in d.hint.text()
     assert d.buttons.button(QDialogButtonBox.Ok).isEnabled()
     d.close()
-    # eine andere Spielstrecke schlägt sich selbst vor, Monaco verschwindet aus der Liste, die Wahl ist wieder frei
+    # eine andere Spielstrecke schlägt sich selbst vor, Monaco ist nicht mehr wählbar, die Wahl ist wieder frei
     d2 = TemplateDialog(game_tracks=lambda: EINTRAEGE, base=SILVERSTONE)
     d2._load_game_tracks()
     d2.kind.setCurrentIndex(d2.kind.findData("spiel"))
     waehle(d2, "monaco")
     waehle(d2, "austria")
-    assert d2.base.key() == SPIELBERG and d2.base.combo.findData(MONACO) < 0 and d2.keep.isEnabled()
+    assert d2.base.key() == SPIELBERG and not d2.base.can_choose(MONACO) and d2.keep.isEnabled()
 
 
 def test_vorlage_monaco_ohne_eigenes_grundpaket_in_silverstone(app, monkeypatch):
@@ -106,7 +108,7 @@ def test_vorlage_monaco_ohne_eigenes_grundpaket_in_silverstone(app, monkeypatch)
 def test_baudialog_sperrt_neubau_auf_monaco(builder, monkeypatch):  # noqa: F811
     """Monaco nur mit Monaco-Import; kann das Original nicht bleiben, ist der Bau gesperrt und sagt warum."""
     w, erster, _ = builder
-    assert erster.base.combo.findData(MONACO) < 0
+    assert not erster.base.can_choose(MONACO)
     monkeypatch.setattr(traeger, "game_carriers_available", lambda toolkit=None: True)
     raw, manifest = w.document.project.raw, w.document.project.manifest
     raw["editor_import"] = copy.deepcopy(IMPORT)

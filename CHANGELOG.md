@@ -1,5 +1,104 @@
 # Changelog
 
+## 1.5.0
+
+- Fixed: the editor closed without a word when the 3D view changed between the workspace *3D* and its own window, and unsaved work was lost. The view is
+  now built anew at its new place; the camera, the station and the layers stay. Closing the separate window puts the view back into the workspace
+- Fixed: after a crash the recovery copy was only offered if you started the editor with that project. Now the editor asks at the next start and when you
+  open the project. A track you have never saved is backed up as well, every minute like the others
+- Fixed: turning the mouse wheel over the right column changed drop-down lists and number fields on the way, for example the landscape from grass to
+  desert. The wheel now scrolls on. It never changes a list, and a number field only after you have clicked it
+- *Scale track* shows what is possible, keeps a number that is not and says why, instead of jumping back to a longer track. If your lap is too short or
+  too long for Formula 1, it suggests a length that fits; otherwise it starts without a change
+- *Sections: width / banking* count from the finish line like everything else. Until now they counted from your first point and called it "input s".
+  Existing sections stay where they are, only the numbers shown change. A new section starts at the station cursor
+- *Del* also deletes points selected in the list on the left
+- 3D view: *Whole track* really shows the whole track, whatever the shape of the window. A click on the error counter opens the check list. If you keep an
+  original track, the view says that it is shown in plain colours and keeps its real surfaces in the game
+- Empty check boxes, option buttons and the arrows of the assistants are easier to see. A message about a number that is not accepted no longer pushes the
+  table down
+- The status line follows a build to its end. It used to stop at a number such as "Light (23 %)" when you reopened the build window
+- When your first hill or object switches the ground cover on, the map says so
+- Placing a grandstand in a wood works at the first try: with a model chosen, every click places it and replaces what stands under it. The map shows the
+  footprint and marks in red what will go before you click. One *Ctrl+Z* brings it all back. *Row along the track* and the 3D view do the same. Tick
+  *Allow overlapping models* in the *Model* tab to keep everything. Press *Esc* to select objects again
+- *Next steps* also leads through the pit lane and the DRS zones
+- The racing line shows how long it still takes, on the map and in an assistant waiting for it, estimated from earlier runs on your computer. Reading
+  the model catalogue for the first time shows a progress bar
+- Check messages about FIA values say in the list what is off, such as "Starting grid only 12 m wide (FIA at least 15 m)". If the track sticks out of the
+  base package, the message says how far and on which side, and *Centre track in the play area* no longer leaves a warning behind
+- A right-click on a point always means the point, not the label of a zone beside it. The list of points has the same menu as the map
+- Seen from the car, DRS zones are thin lines at the edges of the road instead of a green track. From above they stay green areas
+- New projects suggest a base package that is already set up. Monaco is in the list too, greyed out with the reason. If the landscape does not match the
+  surroundings of the base package, such as desert in Silverstone, a note says so and names one that fits
+- The build dialog says where the package is. Checksum, report files and exit code moved to *Technical details*. The expected size counts the models you
+  have placed
+- Map: labels keep clear of the handles of a selection and stay inside the picture. An empty track starts with the whole play area in view
+- Smaller things: long check messages wrap, the buttons of the *Terrain* box and the 3D toolbar stay where they are, *checked at* follows later checks,
+  game tracks are spelled the same everywhere, group names of the assistants are translated, and the help says when a search finds nothing
+- New: once you close the lap, a line below the map leads through the next steps: run-off and kerbs, scenery, the 3D view and the build. The first two
+  open the matching assistant and calculate its suggestion at once. Finished steps get a tick. ✕ hides the line, *View → Automation* brings it back
+- New switch *Advanced settings* in the right column. Without it the properties only list the nine categories most tracks need. The other fourteen, such as
+  centreline, sectors or cameras, appear when your project has own values there, when a check message or a click on the map leads to them, and bridges
+  as soon as the track crosses itself. New users start without the tick; if you already use the editor, everything stays as it was
+- The green dot for own values no longer marks settings that the editor itself puts into every new track
+- While you draw, the map shows the length so far and roughly what it will be with the lap closed, next to the range of Formula 1 tracks
+  (3.3 to 7.0 km). It no longer says "Preview outdated" the whole time
+- The search of the environment catalogue also understands common words in English, German and Korean, such as *grandstand*, *tree*, *church* or *small*.
+  Grandstands have a category of their own. While the catalogue loads or nothing matches, the list says so
+- The build dialog explains in a sentence what Swofty Launcher does and links to it if it is not installed
+- The toolbar button *Assist* is now called *Assistants*, like the page it opens. An assistant started right after closing the lap waits for the preview
+  instead of reporting an error
+- The very first start now uses the language of Windows (German or Korean), otherwise English. A short note says where to change it. If you already use
+  the editor, nothing changes. A new language chosen in *Settings* applies at once instead of after closing the window
+- German and Korean: standard buttons (Save, Discard, Cancel) and shortcuts in the menus are translated as well
+- The build log is in the language of the editor. Until now it was German for everyone. The same goes for the check of the finished package and the
+  messages of the quick swap
+- Fixed: some values appeared as German file values in every language, such as the kerb colour *rot* or the garage model *traeger*, and the list of rules
+  checked during the build showed internal names. Both are readable now
+- About 100 check messages and rule titles are rewritten in plain words. Instead of "37498 PVS cells with a 60 m corridor" they say what happens and
+  whether there is anything to do
+- The build option *Grid* is now called *Field size* (24 or 26 cars), so it can no longer be confused with the grid of the map
+- Fixed: the advice on sector boundaries at crossings (BR-05) was cut into pieces. Some Korean messages, and one German message about a folding pit
+  lane, had their numbers swapped
+- Letters typed into a number field now get a readable message
+- New: dragging a point of a game track or an import takes the line along within 60 m, so no spike appears. Turn the mouse wheel while dragging to change
+  the distance, 0 = only this point. Tracks you draw yourself have their points further apart and behave as before
+- New check UM-14: a grandstand or building sticks through the barrier into the run-off, for example because the run-off grew after dressing the track.
+  UM-15 names grandstands and buildings that are stuck into each other. *Row along the track* now starts with a spacing that fits the width of the model
+- Numbers that make no sense, such as a pit lane 200 m wide, are no longer accepted. The field turns red and says which range is allowed; the range is
+  also in its tooltip and in the *Generate suggestion* dialog
+- *Check* now answers: "checking" while it runs, then the time and the result. Green "No problems found" only appears once all rules have been checked.
+  Until now it could appear before the racing line was finished and turn into warnings a moment later
+- 28 more check messages say what to do, among them the one about more than 3,000 objects
+- The height profile no longer blows up tiny bumps: half a metre looks like half a metre. *Smooth* works more gently, says what it changed and can be
+  repeated
+- Fixed: with a selection across the finish line, the tools of the height and banking profiles (*Smooth*, *Ramp*, *Smooth transition*) also changed the
+  points in the rest of the lap
+- Clicking a point shows its properties, unless you are working on something that uses clicks on the map, such as the finish line. The *Environment*
+  workspace no longer shows settings of the track such as DRS zones
+- Switching to *Plant* drops a grandstand or building chosen before, so you don't plant a forest of them by accident
+- *Trace* without a reference image says why it does not start and offers to load one. The cameras on the map disappear again after using the *Cameras* tool
+- Map: long hints wrap instead of running out of the picture, and the labels of the finish line and the play area no longer lie on top of others
+- Dark trees are easy to see in the model preview, and the preview of the tyre marks shows marks on asphalt instead of coloured stripes
+- The progress bar of the build shows the whole build and keeps moving during long steps. The build says that it saves the project first
+- *Playtest* is now called *Test notes*, because it does not start the game
+- The editor opens with the size and position it had when you closed it, also maximised
+- Numbers and dates follow the language everywhere (5,230 m in English, 5.230 m in German)
+- Smaller things: the mouse help in the 3D view disappears after 15 seconds, coloured dots in the catalogue filter and the assistants explain the
+  colours on the map, run-off for fast corners is orange instead of the red of errors, dividers between the panels are easier to grab, the smallest
+  radius of a rounded corner is no longer shown too small, and the question about unsaved changes names the project
+- Fixed: *Check*, *Build* and *Playtest* disappeared from the toolbar when the window was not wide enough, in German already at 1440 pixels. The other
+  buttons now shrink to their icons first
+- Fixed: after switching projects the 3D view kept showing the track of the old project. If the current draft can't be calculated, the 3D view now says so
+  and leads to the check list
+- *Game look* without a base package did nothing visible. The 3D view now says that it needs one and offers to set it up
+- Fixed: the build dialog said "Ready" while the base package was missing
+- Fixed: the filter *Not checked* of the check list stayed on, even in the next project, and hid real errors. A new project starts without a filter, and
+  the list says how many messages the filter hides
+- Fixed: the aerial view of a kept original track was missing after switching the language and after starting the editor with such a project
+- The box with the mouse controls in the 3D view was four times as high as its text
+
 ## 1.4.1
 
 - Fixed: *Place mountain* stopped the build on nine base packages from your own game, among them Silverstone, the default ("Outer terrain … is

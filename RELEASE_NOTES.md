@@ -1,5 +1,57 @@
 Mapeditor is a Windows editor for designing your own tracks for F1 25.
 
+## New in 1.5.0
+
+Easier first steps, safer work and messages in plain words. Tracks are built the same way as in 1.4.1, so you don't have to build yours again.
+
+### Your work is safer
+
+- **Fixed:** the editor closed without a word when the 3D view moved between the *3D* workspace and its own window. Unsaved work was lost
+- **Fixed:** after a crash, the backup of your work was only offered if you started the editor with that project. Now the editor asks at the next start and when you open the project. Tracks you have never saved are backed up every minute too
+- **Fixed:** the mouse wheel changed lists and numbers in the right column while you were scrolling, for example the landscape from grass to desert. It no longer touches lists, and number fields only after you have clicked them
+
+### First steps
+
+- **Next steps:** once you close the lap, a line below the map leads you through run-off and kerbs, pit lane and DRS, scenery, the 3D view and the build. The first three open an assistant: you see its suggestion on the map and decide
+- **Advanced settings:** new users see only the nine groups of settings most tracks need. One tick in the right column shows the other fourteen, and they also appear when your track needs them. If you already use the editor, you still see everything
+- While you draw, the map shows the length so far and how long the lap will be once it is closed
+- The first start uses the language of Windows if it is German or Korean, otherwise English
+- The build window explains in one sentence what Swofty Launcher does and links to it if it is not installed
+
+### Placing objects
+
+- **Every click places the chosen model**, also in the middle of a wood. It replaces what stands under it. The map marks that in red before you click, and one *Ctrl+Z* brings it back. Tick *Allow overlapping models* to keep everything
+- The search of the model catalogue understands common words in English, German and Korean, such as *grandstand*, *tree* or *church*
+- New checks for grandstands and buildings that stick through the barrier into the run-off (UM-14) or into each other (UM-15)
+
+### Drawing and editing
+
+- **No more spikes on game tracks and imports:** when you drag a point, the line follows within 60 m. Turn the mouse wheel while dragging to change the distance
+- *Sections: width / banking* count from the finish line like everything else. Your sections stay in place, only the numbers look different
+- *Scale track* shows what is possible and suggests a length that fits Formula 1
+- Impossible values, such as a pit lane 200 m wide, are refused, and the field tells you the allowed range
+- The list of points has the same right-click menu as the map, and *Del* works there too
+- The height profile no longer turns half a metre into a mountain, and *Smooth* works more gently
+- **Fixed:** with a selection across the finish line, the height and banking tools also changed the rest of the lap
+
+### Check, build and 3D view
+
+- **About 100 check messages are rewritten in plain words.** The list names the value, such as "Starting grid only 12 m wide (FIA at least 15 m)", and 28 more messages say what to do
+- *Check* says when it has finished. The green "No problems found" only appears once all rules have been checked
+- The map shows how long the racing line still takes, and the progress bar of the build covers the whole build
+- The build log is in your language. Until now it was German for everyone
+- Seen from the car, DRS zones are thin lines at the edges of the road instead of a green track. *Whole track* shows the whole track in any window
+- New projects suggest a base package that is already set up. A note tells you if the landscape does not match the land around it
+- **Fixed:** *Check* and *Build* disappeared from the toolbar in narrow windows
+- **Fixed:** the 3D view kept showing the track of the previous project
+- **Fixed:** the filter *Not checked* stayed on in the next project and hid errors
+
+### Smaller changes
+
+- Some names are clearer: *Playtest* is now *Test notes*, *Assist* is *Assistants*, and the build option *Grid* is *Field size*
+- Labels on the map stay inside the picture and keep clear of the handles of a selection
+- Numbers and dates follow your language everywhere, and the editor opens with the size and position it had when you closed it
+
 ## New in 1.4.1
 
 Fixes for the first steps with a new track and for tracks imported from Assetto Corsa.
@@ -246,7 +298,7 @@ Thanks to **fb41974-lang** for most of this release ([PR #11](https://github.com
 
 ## Download
 
-`Mapeditor-1.4.1-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
+`Mapeditor-1.5.0-win64.zip`: unpack the whole folder and start `Mapeditor.exe`. The program is not signed, so Windows may
 show a warning.
 
 ## What you need
@@ -284,4 +336,4 @@ Use offline and at your own risk. Back up your save data and game database first
 
 ## Licence
 
-GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v1.4.1`.
+GPL-3.0-only for this project's code, see `LICENSE`. The source code of this release is in this repository at tag `v1.5.0`.

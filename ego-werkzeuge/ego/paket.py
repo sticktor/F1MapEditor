@@ -58,7 +58,7 @@ class ModPaket:
         self.zip = zipfile.ZipFile(self.pfad)
         namen = set(self.zip.namelist())
         if "manifest.json" not in namen:
-            raise PaketFehler("manifest.json fehlt")
+            raise PaketFehler("manifest.json is missing")
         self.manifest_roh = self.zip.read("manifest.json")
         self.manifest = json.loads(self.manifest_roh.decode("utf-8"))
         ui = self.manifest.get("ui") or {}
@@ -112,7 +112,7 @@ class ModPaket:
         with self.zip.open(info) as q, open(ziel, "wb") as z:
             _kopieren(q, z)
         if os.path.getsize(ziel) != info.file_size:
-            raise PaketFehler("ERP unvollständig entpackt")
+            raise PaketFehler("The track file was not unpacked completely")
         return ziel
 
     # -------------------------------------------------------------- Prüfen
@@ -124,42 +124,43 @@ class ModPaket:
             ergebnis.append((name, bool(ok), text))
 
         fehlend = [f for f in PFLICHTFELDER if f not in self.manifest]
-        melde("Manifest-Pflichtfelder", not fehlend, "fehlt: %s" % fehlend if fehlend else "vollständig")
+        melde("Required manifest fields", not fehlend, "missing: %s" % fehlend if fehlend else "complete")
         namen = self.zip.namelist()
         for datei in (self.erp_name, (self.manifest.get("ui") or {}).get("images_file"),
                       (self.manifest.get("ui") or {}).get("minimap_file")):
-            melde("Datei %s" % datei, datei in namen)
+            melde("File %s" % datei, datei in namen)
         nicht_stored = [i.filename for i in self.zip.infolist() if i.compress_type != zipfile.ZIP_STORED]
-        melde("ZIP unkomprimiert (wie Originalpakete)", not nicht_stored,
-              "%d komprimierte Einträge" % len(nicht_stored) if nicht_stored else "ja")
+        melde("ZIP not compressed (like the original)", not nicht_stored,
+              "%d compressed entries" % len(nicht_stored) if nicht_stored else "yes")
         mip = self.mipmap_eintraege()
-        melde("mipmaps vorhanden", mip, "%d Dateien, %.1f MB" % (len(mip), sum(i.file_size for i in mip) / 1e6))
+        melde("mipmaps present", mip, "%d files, %.1f MB" % (len(mip), sum(i.file_size for i in mip) / 1e6))
         if self.erp_name not in namen:
             return ergebnis
 
         erp_pfad = self.erp_entpacken(os.path.join(arbeitsordner, os.path.basename(self.erp_name)))
         try:
             with erp.open_erp(erp_pfad) as a:
-                melde("ERP lesbar", True, "%d Ressourcen, %d Fragmente, %.1f MB"
+                melde("Track file readable", True, "%d resources, %d data parts, %.1f MB"
                       % (len(a), a.fragment_count, os.path.getsize(erp_pfad) / 1e6))
-                melde("ERP-Layout lückenlos", a.layout_contiguous and a.declared_fragment_count == a.fragment_count)
+                melde("Track file without gaps", a.layout_contiguous and a.declared_fragment_count == a.fragment_count)
                 kennungen = {r.identifier for r in a}
                 fehlt = {k: v for k, v in self.ui_kennungen().items() if v not in kennungen}
-                melde("UI-Kennungen in der ERP", not fehlt,
-                      "alle %d gefunden" % len(self.ui_kennungen()) if not fehlt
-                      else "fehlen: %s" % ", ".join(sorted(fehlt)[:5]))
+                melde("Menu images in the track file", not fehlt,
+                      "all %d found" % len(self.ui_kennungen()) if not fehlt
+                      else "missing: %s" % ", ".join(sorted(fehlt)[:5]))
                 praefix = "eaid://environment_package/tracks/%s/" % self.track_code
                 eigene = sum(1 for k in kennungen if k.startswith(praefix))
-                melde("Ressourcen unter tracks/%s/" % self.track_code, eigene, "%d" % eigene)
+                melde("Resources below tracks/%s/" % self.track_code, eigene, "%d" % eigene)
                 typen = {r.resource_type for r in a}
                 ohne = [t for t in STRECKEN_TYPEN if t not in typen]
                 ohne_pvs = [t for t in OPTIONALE_TYPEN if t not in typen]
-                melde("Strecken-Ressourcentypen", not ohne,
-                      ("alle %d vorhanden" % len(STRECKEN_TYPEN) + (", ohne PVS (Träger ohne Sichtbarkeitsdaten)" if ohne_pvs else ""))
-                      if not ohne else "fehlen: %s" % ", ".join(ohne))
+                melde("Resource types of a track", not ohne,
+                      ("all %d present" % len(STRECKEN_TYPEN) + (", without visibility data (none in the base "
+                                                                    "package)" if ohne_pvs else ""))
+                      if not ohne else "missing: %s" % ", ".join(ohne))
                 # AP16: Einstiegswelt und externe Mip-Pfade müssen zum Code bzw. Kopierziel passen
                 welt = "%swep/%s_common.wep" % (praefix, self.track_code)
-                melde("Welt %s_common.wep" % self.track_code, welt in kennungen)
+                melde("World %s_common.wep" % self.track_code, welt in kennungen)
                 ziele = [c.get("destination", "") for c in self.manifest.get("copy_directories", [])]
                 namen = {i.filename.rsplit("/", 1)[-1] for i in self.mipmap_eintraege()}
                 n, falsch, fehlt = 0, [], []
@@ -175,9 +176,9 @@ class ModPaket:
                         falsch.append(pfad)
                     elif pfad.rsplit("/", 1)[-1] not in namen:
                         fehlt.append(pfad.rsplit("/", 1)[-1])
-                melde("Mip-Pfade der Texturen = Kopierziel", not falsch and not fehlt,
-                      "%d Texturen, alle Dateien im Paket" % n if not falsch and not fehlt else
-                      "%d außerhalb des Kopierziels (%s), %d Dateien fehlen (%s)" % (
+                melde("Texture paths match the copy target", not falsch and not fehlt,
+                      "%d textures, all files in the package" % n if not falsch and not fehlt else
+                      "%d outside the copy target (%s), %d files missing (%s)" % (
                           len(falsch), "; ".join(falsch[:2]), len(fehlt), "; ".join(fehlt[:2])))
                 if tief:
                     falsch = []
@@ -187,8 +188,8 @@ class ModPaket:
                                 falsch.append(r.identifier)
                         except Exception as e:  # Entpackfehler
                             falsch.append("%s (%s)" % (r.identifier, e))
-                    melde("MD5 aller Ressourcen", not falsch,
-                          "alle korrekt" if not falsch else "%d falsch: %s" % (len(falsch), "; ".join(falsch[:3])))
+                    melde("Checksums (MD5) of all resources", not falsch,
+                          "all correct" if not falsch else "%d wrong: %s" % (len(falsch), "; ".join(falsch[:3])))
         finally:
             os.remove(erp_pfad)
         return ergebnis
@@ -204,7 +205,7 @@ def paket_bauen(ziel: str, manifest: dict, images: dict, minimap: dict, erp_pfad
     mipmaps: Folge von (Name im ZIP, Quelle). Quelle ist ein Dateipfad oder ein Paar
     (zipfile.ZipFile, ZipInfo), aus dem gestreamt kopiert wird."""
     if os.path.exists(ziel) and not ueberschreiben:
-        raise FileExistsError("Zieldatei existiert bereits: %s" % ziel)
+        raise FileExistsError("The target file already exists: %s" % ziel)
     manifest_dict = json.loads(manifest.decode("utf-8")) if isinstance(manifest, (bytes, bytearray)) else manifest
     ui = manifest_dict.get("ui") or {}
     erp_name = manifest_dict["erp"]

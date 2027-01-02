@@ -12,6 +12,8 @@ bei Rot-Grün-Sehschwäche unterscheidbar (Helligkeit steigt von blau nach gelb)
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient
 
+from .i18n import dezimal
+
 #: Farbstufen (benachbarte Stücke gleicher Stufe werden zusammen gezeichnet)
 STUFEN = 32
 MODI = ("hoehe", "steigung")
@@ -87,7 +89,7 @@ def beschriftung(modus, lo, hi):
     """(oben, unten) für die Legende."""
     if modus == "steigung":
         return "≥ %.0f %%" % hi, "0 %"
-    return "%+.1f m" % hi, "%+.1f m" % lo
+    return dezimal("%+.1f m" % hi), dezimal("%+.1f m" % lo)
 
 
 def legende(painter, x, y, lo, hi, titel, hell=False, hoehe=150, modus="hoehe"):

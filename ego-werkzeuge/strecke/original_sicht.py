@@ -44,7 +44,7 @@ def gelaende_zeigen(archiv, alle: Set[Feld], neu: Set[Feld], log=print) -> dict:
         return {"felder": 0, "zellen": 0, "hinweis": "keine Sichtbarkeitsdaten"}
     nummern = nummern_im_pvs(pvs.obj_lesen(kopf[0].data()), alle)
     if nummern is None:
-        log("Sichtbarkeit: Gelände steht nicht in der Liste, es bleibt überall sichtbar")
+        log("Visibility: terrain is not in the list and stays visible everywhere")
         return {"felder": 0, "zellen": 0, "hinweis": "Gelände nicht in der Liste"}
     ids = [nummern[f] for f in neu if f in nummern]
     if not ids:
@@ -53,6 +53,6 @@ def gelaende_zeigen(archiv, alle: Set[Feld], neu: Set[Feld], log=print) -> dict:
     zellen = pvs.objekte_zeigen(vis, ids)
     if zellen:
         daten[0].set_fragment_data(0, pvs.vis_schreiben(vis))
-    log("Sichtbarkeit: %d Geländefelder mit neuer Strecke von überall sichtbar (%d von %d Zellen geändert)" % (
+    log("Visibility: %d terrain squares with new track visible from everywhere (%d of %d cells changed)" % (
         len(ids), zellen, len(vis.zellen)))
     return {"felder": len(ids), "zellen": zellen}

@@ -357,10 +357,10 @@ def ausschneiden(archiv, zustand, er, fahrraum, log=print, auslassen=(), bleibt=
             bericht["weltmodelle"] += 1
             bericht["dreiecke"] += n
     bericht["zuschauerzonen"] = _zonen_entfernen(archiv, zustand.code, bericht.pop("zonen"))
-    log("Objekte des Originals im geänderten Bereich entfernt: %s; %d Dreiecke aus %d zusammengefassten Modellen%s%s" % (
-        ", ".join("%s %d" % kv for kv in bericht["ebenen"].items()) or "keine", bericht["dreiecke"], bericht["weltmodelle"],
-        "; %d große Modelle daneben bleiben" % bericht["behalten"] if bericht["behalten"] else "",
-        "; ausgeschnitten: " + ", ".join("%s (%.1f m²)" % (k, v["m2"]) for k, v in bericht["ausgeschnitten"].items()) if bericht["ausgeschnitten"] else ""))
+    log("Objects of the original removed in the changed area: %s; %d triangles from %d combined models%s%s" % (
+        ", ".join("%s %d" % kv for kv in bericht["ebenen"].items()) or "none", bericht["dreiecke"], bericht["weltmodelle"],
+        "; %d large models beside it stay" % bericht["behalten"] if bericht["behalten"] else "",
+        "; cut out: " + ", ".join("%s (%.1f m²)" % (k, v["m2"]) for k, v in bericht["ausgeschnitten"].items()) if bericht["ausgeschnitten"] else ""))
     return bericht
 
 

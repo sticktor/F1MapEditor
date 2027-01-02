@@ -147,7 +147,7 @@ def einsetzen(archiv, code: str, punkte=None, protokoll=None) -> dict:
     b = bilder(punkte)
     mi.in_archiv(archiv, ressourcen(code, b), ersetzen=True)
     if protokoll:
-        protokoll("Menübilder selbst gezeichnet: %d Texturen" % len(b))
+        protokoll("Menu images drawn: %d textures" % len(b))
     return images_json(code)
 
 

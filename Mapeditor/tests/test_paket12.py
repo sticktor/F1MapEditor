@@ -139,7 +139,7 @@ def test_lesbare_namen_datum_und_groessen():
     assert anzeigename({"name": "usr_ente", "quelle": "projekt"}) == "ente"
     titel = PlaytestDialog._title({"datum": "2026-12-03T11:57:21+01:00", "name": "b1", "bau_status": "fehlgeschlagen",
                                    "status": "offen"})
-    assert titel.startswith("03.12.2026 11:57") and "Spieltest: —" in titel
+    assert titel.startswith("03.12.2026 11:57") and "im Spiel: —" in titel
     assert groesse_text(20_000_000) == "20 MB" and groesse_text(1_500_000_000).startswith("1,5")
 
 

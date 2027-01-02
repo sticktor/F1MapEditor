@@ -107,22 +107,21 @@ class Zustand:
 
     def text(self, code: Optional[str] = None) -> str:
         if self.art == "fehlt":
-            return "Spieldatenbank nicht gefunden"
+            return "game database not found"
         if self.art == "aktiv":
-            liste = ", ".join(self.codes_aktiv) or "unbekannt"
-            t = "aktiviert (%s)%s" % (liste, " – Aktivierung neu gemerkt" if self.neu_erfasst else "")
+            liste = ", ".join(self.codes_aktiv) or "unknown"
+            t = ("activated (%s), activation remembered again" if self.neu_erfasst else "activated (%s)") % liste
             if code and self.code_aktiv(code) is False:
-                t += "; %s ist darin NICHT aktiviert" % code
+                t += "; %s is NOT switched on in it" % code
             return t
         if self.art == "aktivierbar":
-            return "nicht aktiviert (Mod deaktiviert) – wird aus der gemerkten Aktivierung vom %s wiederhergestellt " \
-                   "(%s)" % (self.abbild.zeit, ", ".join(self.abbild.codes))
+            return "not activated (mod deactivated), will be restored from the activation remembered on %s (%s)" % (self.abbild.zeit, ", ".join(self.abbild.codes))
         if self.art == "ohne_code":
-            return "nicht aktiviert; die gemerkte Aktivierung enthält %s nicht (nur %s)" % (
-                code or "diese Strecke", ", ".join(self.codes_aktiv) or "–")
+            return "not activated; the remembered activation does not contain %s (only %s)" % (
+                code or "this track", ", ".join(self.codes_aktiv) or "–")
         if self.art == "unbekannt":
-            return "unbekannter Stand (weder Original noch gemerkte Aktivierung, z. B. nach einem Spiel-Update)"
-        return "nicht aktiviert und keine gemerkte Aktivierung"
+            return "unknown state (neither the original nor a remembered activation, e.g. after a game update)"
+        return "not activated and no remembered activation"
 
 
 # ----------------------------------------------------------------------------- Abbilder
@@ -194,7 +193,7 @@ def erfassen(spielordner: str, ablage: str, behalten: int = 3) -> Optional[Abbil
     shutil.copy2(db, os.path.join(tmp, ABBILD))
     if sha256(os.path.join(tmp, ABBILD)) != s_db:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise OSError("Datenbank beim Merken fehlerhaft kopiert")
+        raise OSError("The database was not copied correctly while remembering it")
     zeit = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     with open(os.path.join(tmp, INFO), "w", encoding="utf-8") as f:
         json.dump({"original_sha256": s_bak, "aktiviert_sha256": s_db, "codes": codes, "codes_erkannt": erkannt,
@@ -247,18 +246,18 @@ def aktivieren(spielordner: str, abbild: Abbild, melde=print) -> dict:
     db, bak = db_pfad(spielordner), bak_pfad(spielordner)
     s_db = sha256(db)
     if s_db != abbild.original_sha:
-        raise OSError("Spieldatenbank entspricht nicht dem Original des Abbilds – nichts geändert")
+        raise OSError("The game database does not match the original of the remembered activation, nothing changed")
     neu = []
     if not os.path.exists(bak):
         shutil.copy2(db, bak + ".injektion_tmp")
         os.replace(bak + ".injektion_tmp", bak)
         neu.append(bak)
     elif sha256(bak) != abbild.original_sha:
-        raise OSError("%s ist nicht das Original des Abbilds – nichts geändert" % DB_SICHERUNG)
-    melde("Datenbank aktivieren (gemerkte Aktivierung vom %s: %s) …" % (abbild.zeit, ", ".join(abbild.codes)))
+        raise OSError("%s is not the original of the remembered activation, nothing changed" % DB_SICHERUNG)
+    melde("Activating the database (remembered activation of %s: %s) …" % (abbild.zeit, ", ".join(abbild.codes)))
     shutil.copy2(abbild.datei, db + ".injektion_tmp")
     if sha256(db + ".injektion_tmp") != abbild.aktiviert_sha:
         os.remove(db + ".injektion_tmp")
-        raise OSError("Abbild fehlerhaft kopiert – nichts geändert")
+        raise OSError("The remembered database was not copied correctly, nothing changed")
     os.replace(db + ".injektion_tmp", db)
     return {"neu_angelegt": neu}

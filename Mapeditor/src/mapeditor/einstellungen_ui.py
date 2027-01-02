@@ -2,14 +2,16 @@
 
 Vorher lagen Spielordner, Grundpaket und die Update-Suche als einzelne Befehle in *Tools* bzw. *View*, der Pfad zum
 Swofty Launcher nur im Baudialog. Der Dialog zeigt den aktuellen Stand jeder Einstellung und ändert ihn über die
-bestehenden Befehle des Hauptfensters; die Sprache wechselt beim Schließen (das Fenster baut sich dann neu auf).
+bestehenden Befehle des Hauptfensters; eine neue Sprache gilt sofort: Das Hauptfenster baut sich neu auf, der Dialog
+öffnet sich in der neuen Sprache wieder (vorher erst nach „Close“, ohne Hinweis; Erstnutzer-Test, Befund 16).
 Projekteinstellungen (Werkzeugkasten, Spielweltversatz) bleiben unter *Tools → Advanced*."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout,
+                               QLabel, QPushButton, QVBoxLayout)
 from PySide6.QtCore import Qt
 
+from .eingaben import QComboBox
 from . import spielordner, traeger
 from .i18n import SPRACHEN, sprache, tr
 from .ux import help_key
@@ -43,7 +45,9 @@ class SettingsDialog(QDialog):
         for code, titel in SPRACHEN.items():
             self.language.addItem(titel, code)
         self.language.setCurrentIndex(max(0, self.language.findData(sprache())))
-        self.language.setToolTip(tr("Changes all texts of the editor when you close this dialog; nothing is lost."))
+        self.language.setToolTip(tr("Changes all texts of the editor at once; nothing is lost."))
+        self.sprache_gewechselt = False
+        self.language.activated.connect(self._sprache_wechseln)
         g.addWidget(self.language, 0, 1, 1, 2)
         self.updates = QCheckBox(tr("Check for updates on start (once a day)"))
         self.updates.setChecked(bool(fenster.view_state.get("update_pruefen", True)))
@@ -157,6 +161,12 @@ class SettingsDialog(QDialog):
         self.fenster.setup_carrier()
         self.aktualisieren()
 
+    def _sprache_wechseln(self, *_):
+        """Auswahl durch den Nutzer: Dialog schließen, ``zeigen`` wechselt die Sprache und öffnet ihn wieder."""
+        if self.language.currentData() != sprache():
+            self.sprache_gewechselt = True
+            self.accept()
+
     def gewaehlte_sprache(self):
         return self.language.currentData()
 
@@ -169,4 +179,6 @@ class SettingsDialog(QDialog):
         fenster.settings_dialog = None
         if code and code != sprache():
             fenster.change_language(code)
+            if dialog.sprache_gewechselt:
+                return cls.zeigen(fenster)
         return dialog

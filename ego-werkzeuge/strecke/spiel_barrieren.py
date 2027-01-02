@@ -73,7 +73,7 @@ def ressourcen_uebernehmen(archiv, modelle, code, spielordner=None, protokoll=No
                                   % (m.rsplit("/", 1)[-1], ", ".join(_quellen(m))))
     alle_neu, mips, offen = [], {}, []
     for pfad, liste in sorted(je_quelle.items()):
-        log("Barrieren: %d Modell(e) aus %s kopieren …" % (len(liste), os.path.relpath(pfad, so)))
+        log("Barriers: copying %d model(s) from %s …" % (len(liste), os.path.relpath(pfad, so)))
         idx = umgebung._ressourcen_index(pfad)
         try:
             start = [k for m in liste for k in _kennungen(m)]

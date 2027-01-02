@@ -62,7 +62,7 @@ def test_abbruch_der_pruefung_in_der_oberflaechensprache(app):
                      "The check found {n} errors – the build stopped. Fix them (list below) and build again.")
     assert "--pruefregeln" not in text and "2 Fehler" in text
     quelle = (WERKZEUG / "neue_strecke_tool.py").read_text(encoding="utf-8")
-    assert "Check (%s): %d error(s) – build stopped" in quelle and "Bau gestoppt" not in quelle
+    assert "Check (%s): %d error(s), the build stops here" in quelle and "Bau gestoppt" not in quelle
     assert 'stopp = re.match(r"^Check \\((\\w+)\\): (\\d+) error"' in (ROOT / "Mapeditor" / "src" / "mapeditor" /
                                                                     "build.py").read_text(encoding="utf-8")
 

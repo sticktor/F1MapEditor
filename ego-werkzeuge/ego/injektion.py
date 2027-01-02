@@ -72,20 +72,20 @@ class Plan:
         return not (self.slot_neu or self.mipmaps or self.ers or self.minimap or self.datenbank)
 
     def text(self) -> str:
-        z = ["Paket:   %s" % self.paket, "Strecke: %s → %s" % (self.code, self.slot_datei)]
-        z.append("  Slot-ERP:  %s" % ("ersetzen" if self.slot_neu else "unverändert (gleiche Größe und CRC32)"))
-        z.append("  Mipmaps:   %d kopieren, %d unverändert" % (len(self.mipmaps), self.mipmaps_gleich))
-        z.append("  ERS:       %s" % (", ".join("%s=%s" % kv for kv in self.ers.items()) or "unverändert"))
+        z = ["Package: %s" % self.paket, "Track: %s → %s" % (self.code, self.slot_datei)]
+        z.append("  Track file: %s" % ("replace" if self.slot_neu else "unchanged (same size and CRC32)"))
+        z.append("  Textures: %d to copy, %d unchanged" % (len(self.mipmaps), self.mipmaps_gleich))
+        z.append("  ERS: %s" % (", ".join("%s=%s" % kv for kv in self.ers.items()) or "unchanged"))
         if self.ers:
-            z.append("             in %d Dateien" % len(self.ers_dateien))
+            z.append("    in %d files" % len(self.ers_dateien))
         ecken = sum(1 for k in self.minimap if "." in k)
-        teile = sorted(k for k in self.minimap if "." not in k) + (["%d Eckkoordinaten" % ecken] if ecken else [])
-        z.append("  Minimap:   %s" % (", ".join(teile) or "unverändert"))
+        teile = sorted(k for k in self.minimap if "." not in k) + (["%d corner coordinates" % ecken] if ecken else [])
+        z.append("  Minimap: %s" % (", ".join(teile) or "unchanged"))
         if self.minimap:
-            z.append("             in %d Dateien" % len(self.minimap_dateien))
+            z.append("    in %d files" % len(self.minimap_dateien))
         if self.datenbank_text:
-            z.append("  Datenbank: %s" % self.datenbank_text)
-        z += ["  Hinweis:   " + h for h in self.hinweise]
+            z.append("  Database: %s" % self.datenbank_text)
+        z += ["  Note: " + h for h in self.hinweise]
         return "\n".join(z)
 
 
@@ -117,7 +117,7 @@ def _spielpfad(spielordner: str, rel: str) -> str:
 def status_lesen(spielordner: str) -> dict:
     pfad = os.path.join(spielordner, SLOT_ORDNER, STATUS)
     if not os.path.exists(pfad):
-        raise InjektionsFehler("Statusdatei des Track Installers fehlt: %s" % pfad)
+        raise InjektionsFehler("Status file of the Track Installer is missing: %s" % pfad)
     with open(pfad, encoding="utf-8") as f:
         return json.load(f)
 
@@ -163,8 +163,9 @@ def planen(paket_zip: str, spielordner: str, genau: bool = False, ablage: Option
         inst = (status.get("installations") or {}).get(code)
         if inst is None:
             raise InjektionsFehler(
-                "Streckencode %r ist laut Statusdatei nicht installiert (installiert: %s). Die erste Installation "
-                "eines Codes macht der Track Installer (Datenbank-Aktivierung); danach geht der Schnellaustausch."
+                "Track code %r is not installed according to the status file (installed: %s). The first installation "
+                "of a code is done with the Track Installer (it activates the database); after that the quick swap "
+                "works."
                 % (code, ", ".join(sorted(status.get("installations") or {})) or "keine"))
         slot = os.path.join(spielordner, SLOT_ORDNER, inst["slot_file"])
         plan = Plan(os.path.abspath(paket_zip), spielordner, code, slot)
@@ -204,11 +205,14 @@ def planen(paket_zip: str, spielordner: str, genau: bool = False, ablage: Option
             if plan.minimap:
                 plan.minimap_dateien = [_spielpfad(spielordner, r) for r in status.get("ui_backup_paths") or []]
         if p.images and p.images.get("resources") != ((inst.get("ui") or {}).get("images") or {}).get("resources"):
-            plan.hinweise.append("Bildverweise (images.json) geändert – Flaggen/Vorschaubilder ändert nur der Track Installer")
+            plan.hinweise.append("Menu images have changed (images.json): only the Track Installer replaces flags "
+                                 "and previews")
         if (p.manifest.get("activation") or {}) != (inst.get("activation") or {}):
-            plan.hinweise.append("activation im Manifest geändert – Datenbank-Aktivierung ändert nur der Track Installer")
+            plan.hinweise.append("The activation in the manifest has changed: only the Track Installer changes the "
+                                 "database activation")
         if p.manifest.get("track_name") != inst.get("track_name"):
-            plan.hinweise.append("track_name geändert (%r → %r) – Anzeige im Spiel ändert nur der Track Installer"
+            plan.hinweise.append("Track name changed (%r → %r): only the Track Installer changes the name shown in "
+                                 "the game"
                                  % (inst.get("track_name"), p.manifest.get("track_name")))
     if ablage is not None:
         _datenbank_planen(plan, ablage)
@@ -219,21 +223,21 @@ def _datenbank_planen(plan: Plan, ablage: str) -> None:
     try:
         z = datenbank_abbild.zustand(plan.spielordner, ablage, plan.code)
     except OSError as e:
-        plan.datenbank_text = "nicht lesbar (%s)" % e
+        plan.datenbank_text = "not readable (%s)" % e
         return
     plan.datenbank_text = z.text(plan.code)
     if z.art == "aktivierbar":
         plan.datenbank = z.abbild
     elif z.art in ("ohne_abbild", "ohne_code"):
-        plan.hinweise.append("Die Strecke ist im Spiel erst nach der Datenbank-Aktivierung auswählbar. Einmalig im "
-                             "EGO-Editor „Activate mod“ klicken; danach merkt sich das Werkzeug die Aktivierung "
-                             "und stellt sie auch bei deaktiviertem Mod selbst wieder her.")
+        plan.hinweise.append("The track can only be selected in the game once the database is activated. Click "
+                             "“Activate mod” in the EGO editor once; after that the tool remembers the activation "
+                             "and restores it itself, even with the mod deactivated.")
     elif z.art == "unbekannt":
-        plan.hinweise.append("Spieldatenbank weder Original noch gemerkte Aktivierung (Spiel-Update?) – einmal im "
-                             "EGO-Editor „Activate mod“ klicken, dann wird die neue Aktivierung gemerkt.")
+        plan.hinweise.append("The game database is neither the original nor a remembered activation (game update?). "
+                             "Click “Activate mod” in the EGO editor once, then the new activation is remembered.")
     elif z.art == "aktiv" and z.code_aktiv(plan.code) is False:
-        plan.hinweise.append("%s ist in der aktiven Datenbank nicht aktiviert – im EGO-Editor unter „Database "
-                             "activation“ einschalten und „Activate mod“ klicken." % plan.code)
+        plan.hinweise.append("%s is not switched on in the active database: switch it on in the EGO editor under "
+                             "“Database activation” and click “Activate mod”." % plan.code)
 
 
 # ----------------------------------------------------------------------------- Ändern
@@ -251,7 +255,7 @@ def _vtf_patchen(archiv, code: str, ers: dict) -> int:
             for k, v in ers.items():
                 e = next((e for e in ts.elements if e.name == k), None)
                 if e is None:
-                    raise InjektionsFehler("ERS-Schlüssel %s fehlt in %s (Track %s)" % (k, r.identifier, code))
+                    raise InjektionsFehler("ERS key %s is missing in %s (track %s)" % (k, r.identifier, code))
                 if e.get("value") != _ers_text(v):
                     e.set("value", _ers_text(v))
                     geaendert = True
@@ -269,7 +273,7 @@ def _pkg_eintrag(p: pkg.Paket, block, name: str):
     for v in contents.werte:                                   # Array: Liste von Einträgen
         if p.wert(p.feld(v.ziel, "Name").wert) == name:
             return v.ziel
-    raise InjektionsFehler("UIDB-Eintrag %s fehlt" % name)
+    raise InjektionsFehler("Menu database entry %s is missing" % name)
 
 
 def _pkg_float(p: pkg.Paket, variable, wert: float) -> bool:
@@ -278,7 +282,7 @@ def _pkg_float(p: pkg.Paket, variable, wert: float) -> bool:
         return False
     t = p.tabelle(f.wert)
     if t.datentyp != b"fp32":
-        raise InjektionsFehler("Minimap-Wert ist kein float32")
+        raise InjektionsFehler("Minimap value has an unexpected format")
     f.wert = p.neuer_wert(f.wert, struct.pack("<f", float(wert)))
     return True
 
@@ -305,7 +309,7 @@ def _minimap_patchen(archiv, code: str, werte: Dict[str, float]) -> int:
     p = pkg.lesen(r.fragments[0].read())
     strecke = _strecke_finden(p, code)
     if strecke is None:
-        raise InjektionsFehler("Strecke %s fehlt in %s" % (code, MINIMAP_UIDB))
+        raise InjektionsFehler("Track %s is missing in %s" % (code, MINIMAP_UIDB))
     geaendert = False
     for schluessel, wert in werte.items():
         teile = schluessel.split(".")
@@ -345,14 +349,14 @@ def _sichern(quelle: str, sicherung: str, spielordner: str, liste: list) -> None
 def ausfuehren(plan: Plan, sicherung_basis: str, melde=print, spielpruefung=True) -> dict:
     """Plan anwenden. Sichert vorher jede zu ändernde Datei nach ``sicherung_basis/<zeit>/``."""
     if plan.leer:
-        melde("Nichts zu tun – das Paket ist schon vollständig im Spiel.")
+        melde("Nothing to do: the package is already completely in the game.")
         return {"geaendert": False}
     if spielpruefung and spiel_laeuft():
-        raise InjektionsFehler("F1 25 läuft – bitte erst das Spiel beenden.")
+        raise InjektionsFehler("F1 25 is running: please quit the game first.")
     sp = plan.spielordner
     db = datenbank_abbild.db_pfad(sp)
     if plan.datenbank is not None and datenbank_abbild.sha256(db) != plan.datenbank.original_sha:
-        raise InjektionsFehler("Spieldatenbank hat sich seit dem Plan geändert – bitte neu planen.")
+        raise InjektionsFehler("The game database has changed since the plan was made: please start again.")
     zeit = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     sicherung = os.path.join(sicherung_basis, zeit)
     os.makedirs(sicherung, exist_ok=True)
@@ -366,7 +370,7 @@ def ausfuehren(plan: Plan, sicherung_basis: str, melde=print, spielpruefung=True
 
     dateien = bool(plan.slot_neu or plan.mipmaps or plan.ers or plan.minimap)
     # 1) Sicherungen
-    melde("Sichere Dateien nach %s …" % sicherung)
+    melde("Backing up files to %s …" % sicherung)
     if dateien:
         _sichern(status_pfad, sicherung, sp, protokoll["gesichert"])
     if plan.slot_neu and os.path.exists(plan.slot_datei):
@@ -392,11 +396,11 @@ def ausfuehren(plan: Plan, sicherung_basis: str, melde=print, spielpruefung=True
         try:
             datenbank_abbild.aktivieren(sp, plan.datenbank, melde)
         except OSError as e:
-            raise InjektionsFehler("Datenbank-Aktivierung fehlgeschlagen: %s" % e)
+            raise InjektionsFehler("Activating the database failed: %s" % e)
         protokoll["datenbank"] = plan.datenbank.ordner
     protokoll["fertig"] = True
     protokoll_schreiben()
-    melde("Fertig. Sicherung: %s" % sicherung)
+    melde("Done. Backup: %s" % sicherung)
     return {"geaendert": True, "sicherung": sicherung, "protokoll": protokoll}
 
 
@@ -409,18 +413,18 @@ def _dateien_schreiben(plan: Plan, protokoll: dict, ers_ziel, mm_ziel, status_pf
         manifest = json.loads(z.read("manifest.json").decode("utf-8"))
         # 2) Slot-ERP
         if plan.slot_neu:
-            melde("Slot-ERP ersetzen (%s) …" % os.path.basename(plan.slot_datei))
+            melde("Replacing the track file (%s) …" % os.path.basename(plan.slot_datei))
             info = z.getinfo(manifest["erp"])
             tmp = plan.slot_datei + ".injektion_tmp"
             with z.open(info) as q, open(tmp, "wb") as f:
                 shutil.copyfileobj(q, f, 1 << 24)
             if os.path.getsize(tmp) != info.file_size or _crc32(tmp) != info.CRC:
                 os.remove(tmp)
-                raise InjektionsFehler("Slot-ERP fehlerhaft kopiert (Größe/CRC32)")
+                raise InjektionsFehler("The track file was not copied correctly (size/CRC32)")
             os.replace(tmp, plan.slot_datei)
         # 3) Mipmaps
         if plan.mipmaps:
-            melde("Mipmaps kopieren (%d) …" % len(plan.mipmaps))
+            melde("Copying textures (%d) …" % len(plan.mipmaps))
         bekannt = {c["path"].replace("\\", "/") for c in inst.get("copied_files") or []}
         for name, ziel, da in plan.mipmaps:
             os.makedirs(os.path.dirname(ziel), exist_ok=True)
@@ -433,7 +437,7 @@ def _dateien_schreiben(plan: Plan, protokoll: dict, ers_ziel, mm_ziel, status_pf
                 inst.setdefault("copied_files", []).append({"path": kopf + "\\" + datei, "had_original": da})
     # 4) ERS
     if plan.ers:
-        melde("ERS-Werte eintragen (%d Dateien) …" % len(ers_ziel))
+        melde("Writing the ERS values (%d files) …" % len(ers_ziel))
         n = sum(_erp_umschreiben(d, lambda a: _vtf_patchen(a, plan.code, plan.ers)) for d in ers_ziel)
         protokoll["ers_dateien_geaendert"] = n
         werte = {e["key"]: e for e in inst.get("ers") or []}
@@ -444,11 +448,11 @@ def _dateien_schreiben(plan: Plan, protokoll: dict, ers_ziel, mm_ziel, status_pf
                 inst.setdefault("ers", []).append({"key": k, "value": _ers_text(v)})
     # 5) Minimap
     if plan.minimap:
-        melde("Minimap-Werte eintragen (%d Dateien prüfen) …" % len(mm_ziel))
+        melde("Writing the minimap values (checking %d files) …" % len(mm_ziel))
         n = sum(_erp_umschreiben(d, lambda a: _minimap_patchen(a, plan.code, plan.minimap)) for d in mm_ziel)
         protokoll["minimap_dateien_geaendert"] = n
         if n == 0:
-            raise InjektionsFehler("minimap.uidb mit Strecke %s in keiner UI-Datei gefunden" % plan.code)
+            raise InjektionsFehler("No menu file contains the minimap of track %s" % plan.code)
         with zipfile.ZipFile(plan.paket) as z:
             mm = json.loads(z.read((manifest.get("ui") or {})["minimap_file"]).decode("utf-8"))
         inst.setdefault("ui", {})["minimap"] = mm
@@ -465,7 +469,7 @@ def zuruecksetzen(sicherung: str, melde=print, spielpruefung=True) -> dict:
     with open(os.path.join(sicherung, "protokoll.json"), encoding="utf-8") as f:
         prot = json.load(f)
     if spielpruefung and spiel_laeuft():
-        raise InjektionsFehler("F1 25 läuft – bitte erst das Spiel beenden.")
+        raise InjektionsFehler("F1 25 is running: please quit the game first.")
     sp = prot["spielordner"]
     for rel in prot["gesichert"]:
         q = os.path.join(sicherung, "dateien", rel)
@@ -479,7 +483,7 @@ def zuruecksetzen(sicherung: str, melde=print, spielpruefung=True) -> dict:
         if os.path.exists(pfad):
             os.remove(pfad)
             weg += 1
-    melde("Zurückgesetzt: %d Dateien wiederhergestellt, %d neue Mipmaps entfernt" % (len(prot["gesichert"]), weg))
+    melde("Restored: %d files put back, %d new textures removed" % (len(prot["gesichert"]), weg))
     return {"wiederhergestellt": len(prot["gesichert"]), "entfernt": weg}
 
 

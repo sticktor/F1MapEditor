@@ -123,7 +123,7 @@ def _struktur_eindeutig(paket, inst):
                 eingang[id(r.ziel)] = eingang.get(id(r.ziel), 0)+1
     def pruefen(b):
         if eingang.get(id(b), 0) > 1:
-            raise pkg.PkgFormatError('Platzierung enthält geteilte Strukturblöcke')
+            raise pkg.PkgFormatError("The placement contains shared structure blocks")
         for r in b.verweise():
             if r.typ == 0x80:
                 pruefen(r.ziel)
@@ -155,7 +155,7 @@ def _platz_klonen(paket, inst, name, uniqueid):
         if id(block) in gesehen:
             return gesehen[id(block)]
         if block.kennung not in (b'!idi', b'!ili', b'!iar'):
-            raise pkg.PkgFormatError('Unbekannter Placement-Strukturblock')
+            raise pkg.PkgFormatError("Unknown structure block in the placement")
         neu = copy.copy(block)
         neu.offset, neu.davor = 0, b''
         gesehen[id(block)] = neu
@@ -170,7 +170,7 @@ def _platz_klonen(paket, inst, name, uniqueid):
     uf = paket.feld(neu.block, 'uniqueid')
     verlangen_woid = paket.tabelle(uf.wert)
     if verlangen_woid.datentyp != b'woid' or verlangen_woid.elementgroesse != 16:
-        raise pkg.PkgFormatError('Placement-WOID hat unerwarteten Typ')
+        raise pkg.PkgFormatError('The placement contains a reference of an unexpected type')
     nf.wert = paket.neuer_wert(nf.wert, bytes([len(encoded)])+encoded+b'\0')
     uf.wert = paket.neuer_wert(uf.wert, uid)
     stelle = paket.bloecke.index(paket.tabellen.ziel)

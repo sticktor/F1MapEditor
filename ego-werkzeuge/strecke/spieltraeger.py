@@ -118,7 +118,7 @@ def doppelte_namen_entfernen(archiv, regeln, protokoll=print) -> list:
     weg = [r.identifier for r in archiv.resources if regeln.kennung(r.identifier) != r.identifier and regeln.kennung(r.identifier) in belegt]
     if weg:
         archiv.resources[:] = [r for r in archiv.resources if r.identifier not in set(weg)]
-        protokoll("Unter beiden Namen vorhanden, eigene Fassung behalten: %s" % ", ".join(k.rsplit("/", 1)[-1] for k in weg))
+        protokoll("Exists under both names, own version kept: %s" % ", ".join(k.rsplit("/", 1)[-1] for k in weg))
     return weg
 
 
@@ -154,7 +154,7 @@ def zusammenfuehren(spiel: str, code: str, neu: str, traeger_erp: Optional[str],
                     continue
                 gesehen[r.identifier] = r
                 ziel.resources.append(r)
-        protokoll("%d ERPs, %d Ressourcen (%d doppelt, %d davon mit anderem Inhalt, %d weggelassen)" % (
+        protokoll("%d game files, %d resources (%d duplicates, %d of them with different content, %d left out)" % (
             len(pfade), len(ziel.resources), doppelt, len(doppelt_anders), weg))
         # Menübilder/Minimap des Trägers: in eigenem Archiv portimao → neu, dann anhängen; ohne Träger selbst gezeichnet
         ui = erp.ErpFile()
@@ -174,7 +174,7 @@ def zusammenfuehren(spiel: str, code: str, neu: str, traeger_erp: Optional[str],
         if minimap:
             karten = minimap_ressourcen(spiel, code, minimap)
             ui.resources += karten
-            protokoll("Minimap aus dem Spiel: %d Ressourcen" % len(karten))
+            protokoll("Minimap from the game: %d resources" % len(karten))
         for r in ui.resources:
             if r.identifier in gesehen:
                 raise SpieltraegerFehler("UI resource collides with the track: %s" % r.identifier)
@@ -186,7 +186,7 @@ def zusammenfuehren(spiel: str, code: str, neu: str, traeger_erp: Optional[str],
             if alt != code:
                 doppelte_namen_entfernen(ziel, regeln, protokoll)
             b = sc.archiv_umbenennen(ziel, regeln)
-            protokoll("Umbenannt %s → %s: %d Kennungen, %d Datenfragmente (%.0f s)" % (
+            protokoll("Renamed %s → %s: %d names, %d data parts (%.0f s)" % (
                 alt, neu, b["kennungen_summe"], b["daten_summe"], b["sekunden"]))
             bericht = dict(b, **{k: bericht[k] + b[k] for k in ("kennungen_summe", "daten_summe")})
         # Feld des Trägers (Mitte und Kante) fürs Manifest: Editor und Bau rechnen den Versatz, ohne das ERP zu öffnen
@@ -195,9 +195,9 @@ def zusammenfuehren(spiel: str, code: str, neu: str, traeger_erp: Optional[str],
             _c, haupt, _p, aussen = traegerprofil._gelaende(ziel)
             feld = traegerprofil.feld_messen(ziel, haupt)
             feld = feld + (traegerprofil.hoehe_messen(ziel, haupt, aussen or "", feld[0], feld[1]),)
-            protokoll("Feld: Mitte %s, Kante %.0f m, Grundhöhe %.1f m" % (feld[0], feld[1], feld[2]))
+            protokoll("Free area: centre %s, edge %.0f m, base height %.1f m" % (feld[0], feld[1], feld[2]))
         except (ValueError, KeyError) as e:
-            protokoll("Feld nicht messbar: %s" % e)
+            protokoll("Free area cannot be measured: %s" % e)
             feld = None
         groesse = ziel.write(ziel_erp, overwrite=True)
     finally:
@@ -258,7 +258,7 @@ def referenz_bauen(spiel: str, code: str, neu: str, name: str, traeger_zip: Opti
             p.writestr(m_ui["images_file"], json.dumps(images, ensure_ascii=False, indent=2))
             p.writestr(m_ui["minimap_file"], json.dumps(minimap, ensure_ascii=False, indent=2))
             p.write(os.path.join(tmp, erp_name), erp_name)
-    protokoll("Paket %s (%.0f MB)" % (ziel_zip, os.path.getsize(ziel_zip) / 2 ** 20))
+    protokoll("Package %s (%.0f MB)" % (ziel_zip, os.path.getsize(ziel_zip) / 2 ** 20))
     erg = {"paket": ziel_zip, "zusammenfuehren": bericht}
     if swofty_zip:
         erg["swofty"] = sc.swofty_addon_bauen(ziel_zip, swofty_zip, name=name, protokoll=protokoll, vorlage=vorlage or code,
@@ -381,11 +381,11 @@ def db_overrides_gemerkt(swofty: str, code: str, vorlage: str, protokoll=print, 
         with open(pfad, encoding="utf-8") as f:
             alt = json.load(f)
         if spiel and alt.get("spiel") == spiel and alt.get("fassung") == 1:
-            protokoll("Renndaten von %s aus dem Zwischenspeicher" % code)
+            protokoll("Race data of %s from the cache" % code)
             return {k: [e for e in v if not _behalten(e["path"])] for k, v in alt["werte"].items()}
     except (OSError, ValueError, KeyError):
         pass
-    protokoll("Renndaten von %s aus der Spieldatenbank lesen (beim ersten Mal ein bis vier Minuten) …" % code)
+    protokoll("Reading the race data of %s from the game database (one to four minutes the first time) …" % code)
     werte = db_overrides(swofty, code, vorlage, protokoll)
     if spiel and werte["overrides"]:
         try:
@@ -394,7 +394,7 @@ def db_overrides_gemerkt(swofty: str, code: str, vorlage: str, protokoll=print, 
                 json.dump({"fassung": 1, "spiel": spiel, "werte": werte}, f, ensure_ascii=False, indent=1)
             os.replace(pfad + ".neu", pfad)
         except OSError as fehler:
-            protokoll("Renndaten nicht gemerkt: %s" % fehler)
+            protokoll("Race data not stored: %s" % fehler)
     return werte
 
 
@@ -438,7 +438,7 @@ def db_overrides(swofty: str, code: str, vorlage: str, protokoll=print) -> dict:
     for e in ov:
         zusammen.setdefault((e["path"], e["value"]), []).extend(e["datasets"])
     ov = [{"datasets": sorted(set(d)), "path": p, "value": v} for (p, v), d in zusammen.items()]
-    protokoll("Datenbankwerte %s statt %s: %d Streckenwerte, %d Werte in %d Datensätzen" % (
+    protokoll("Database values of %s instead of %s: %d track values, %d values in %d records" % (
         code, vorlage, len(track_ov), len(ov), len(satzname)))
     return {"overrides": ov, "track_overrides": track_ov}
 

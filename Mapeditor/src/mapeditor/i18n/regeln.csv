@@ -1,10 +1,10 @@
 ﻿id;kurz;en;de;ko
-DEF_UNGUELTIG;IN-01;Definition cannot be loaded;Definition kann nicht geladen werden;정의를 불러올 수 없습니다
+DEF_UNGUELTIG;IN-01;The track cannot be calculated with these values;Mit diesen Werten lässt sich die Strecke nicht berechnen;이 값으로는 트랙을 계산할 수 없습니다
 DEF_WARNUNG;IN-02;Note from the definition loader/centreline (e.g. closing error distributed);Hinweis des Definitionsladers/der Mittellinie (z. B. Schließfehler verteilt);정의 로더/중심선의 안내 (예: 닫힘 오차를 나눔)
 GEO_RAND_FALTUNG;GE-01;Track edge folds over (radius smaller than half-width);Fahrbahnrand faltet sich (Radius kleiner als Halbbreite);트랙 가장자리가 접힘 (반경이 절반 너비보다 작음)
 GEO_RAENDER_SCHNITT;GE-01;Track edges intersect in plan view;Fahrbahnränder schneiden sich in der Draufsicht;트랙 가장자리가 위에서 볼 때 교차함
 LAGE_AUSSERHALB_AO;KO-01;Track partly outside the play area (±1024 m): no baked light there;Strecke teils außerhalb des Spielbereichs (±1024 m): dort kein vorberechnetes Licht;트랙 일부가 플레이 영역(±1024 m) 밖에 있음: 그곳에는 미리 계산된 조명이 없음
-LAGE_AUSSERHALB_LOCH;KO-02;Track does not lie completely inside the hole of the outer terrain;Strecke liegt nicht vollständig im Loch des Außenterrains;트랙이 바깥 지형의 구멍 안에 완전히 있지 않음
+LAGE_AUSSERHALB_LOCH;KO-02;Track does not fit completely into the free area of the base package;Strecke passt nicht vollständig in das freie Feld des Grundpakets;트랙이 기본 패키지의 빈 영역 안에 완전히 들어가지 않음
 DRS_ANZAHL;DR-01;Fewer DRS zones than requested;Weniger DRS-Zonen als gewünscht;요청한 것보다 DRS 존이 적음
 DRS_ZONE_UNGUELTIG;DR-02;Custom DRS zone unusable (too short, longer than half a lap, or detection not before activation);Eigene DRS-Zone unbrauchbar (zu kurz, länger als die halbe Runde oder Erkennung nicht vor der Aktivierung);직접 만든 DRS 존을 쓸 수 없음 (너무 짧거나, 랩의 절반보다 길거나, 감지가 활성화보다 앞에 있지 않음)
 DRS_ZONEN_UEBERLAPPEN;DR-03;Custom DRS activation zones overlap;Eigene DRS-Aktivierungszonen überlappen sich;직접 만든 DRS 활성화 존이 겹침
@@ -13,60 +13,60 @@ XMODE_ZONEN_UEBERLAPPEN;XM-02;Straight Mode zones overlap;Straight-Mode-Zonen ü
 XMODE_IN_KURVE;XM-03;Straight Mode zone reaches into a tight corner (radius < 250 m);Straight-Mode-Zone reicht in eine enge Kurve (Radius < 250 m);스트레이트 모드 존이 급한 코너까지 들어감 (반경 < 250 m)
 XMODE_EIGENE_UNGETESTET;XM-04;Custom Straight Mode zones replace the base package zones – check them in a test drive;Eigene Straight-Mode-Zonen ersetzen die Zonen des Grundpakets – im Spieltest prüfen;직접 만든 스트레이트 모드 존이 기본 패키지 존을 대체함 – 테스트 주행에서 확인하세요
 GEO_RADIUS_KLEIN;GE-02;Corner radius smaller than on any original track (7.5 m, Bahrain);Kurvenradius kleiner als bei jeder Originalstrecke (7,5 m, Bahrain);코너 반경이 어떤 오리지널 트랙보다 작음 (7.5 m, 바레인)
-GEO_KRUEMMUNG_SPRUNG;GE-03;Curvature changes more abruptly than on any original track (kink) – use approximation/clothoids;Krümmung ändert sich abrupter als bei jeder Originalstrecke (Knick) – Approximation/Klothoiden nutzen;곡률이 어떤 오리지널 트랙보다 급히 바뀜 (꺾임) – 근사/클로소이드를 쓰세요
+GEO_KRUEMMUNG_SPRUNG;GE-03;Curvature changes more abruptly than on any original track (kink): smooth the line or use clothoid transitions;Krümmung ändert sich abrupter als bei jeder Originalstrecke (Knick): Linie glätten oder Klothoiden-Übergänge nutzen;곡률이 어떤 오리지널 트랙보다 급히 바뀜 (꺾임): 선을 부드럽게 하거나 클로소이드를 쓰세요
 LAENGE_UEBER_ORIGINALEN;GE-04;Track longer than any original track (7,007 m, Spa);Strecke länger als jede Originalstrecke (7.007 m, Spa);트랙이 어떤 오리지널 트랙보다 김 (7,007 m, 스파)
 GEO_HOEHE_UEBERSCHWINGT;GE-05;Height overshoots between control points (curve through the points swings above/below them) – tick Height without overshoot;Höhe schwingt zwischen den Kontrollpunkten über (die Kurve durch die Punkte läuft über bzw. unter sie) – Höhe ohne Überschwingen ankreuzen;제어점 사이에서 높이가 넘칩니다 (점을 지나는 곡선이 점보다 위/아래로 흔들림) – 오버슈트 없는 높이를 선택하세요
 NEIGUNG_ZU_KURZ;GE-06;Banking changes so quickly at high speed that wheels lift off the road;Querneigung ändert sich bei hohem Tempo so schnell, dass Räder abheben;고속에서 뱅킹이 너무 빨리 바뀌어 바퀴가 노면에서 뜸
 NEIGUNG_VERLAENGERT;GE-07;Banking transition lengthened so the wheels stay on the road;Übergang der Querneigung verlängert, damit die Räder auf der Straße bleiben;바퀴가 노면에서 뜨지 않도록 뱅킹 전환 구간을 늘림
 FIA_KENNWERT;FI-01;Deviation from FIA Grade 1 values (width, grid width, length, straight, banking, start gradient);Abweichung von FIA-Grade-1-Kennwerten (Breite, Gridbreite, Länge, Gerade, Querneigung, Start-Steigung);FIA 그레이드 1 값에서 벗어남 (너비, 그리드 너비, 길이, 직선, 뱅킹, 스타트 경사)
 EINGABE_PUNKTLUECKE;IN-03;Large gap between two control points (the spline bridges it freely, e.g. after box deletion);Große Lücke zwischen zwei Kontrollpunkten (Spline überbrückt sie frei, z. B. nach Rahmen-Löschen);제어점 두 개 사이의 큰 간격 (스플라인이 자유롭게 잇습니다. 예: 틀로 지운 뒤)
-KI_GATES_VIELE;KI-05;More AI gates than any original track (max. 571, Madrid);Mehr KI-Gates als jede Originalstrecke (max. 571, Madrid);AI 게이트가 어떤 오리지널 트랙보다 많음 (최대 571, 마드리드)
+KI_GATES_VIELE;KI-05;More AI waypoints than on any original track (max. 571, Madrid);Mehr KI-Wegpunkte als auf jeder Originalstrecke (max. 571, Madrid);AI 경유점이 어떤 오리지널 트랙보다 많음 (최대 571, 마드리드)
 KI_KURVEN_ZUSAMMENGELEGT;KI-06;More main corners than the base package has braking lines (15) – the build merges the corners that need the least extra braking;Mehr Hauptkurven als Bremslinien im Grundpaket (15) – der Bau legt die Kurven zusammen, die am wenigsten zusätzliches Bremsen brauchen;기본 패키지의 브레이킹 라인(15)보다 주 코너가 많음 – 빌드가 추가 제동이 가장 적게 필요한 코너를 합침
-PVS_ZELLEN_VIELE;PV-01;Long track: more visibility cells than any original track (max. 36,409, Losail);Lange Strecke: mehr Sichtbarkeitszellen als jede Originalstrecke (max. 36.409, Losail);긴 트랙: 어떤 원본 트랙보다 가시성 셀이 많음 (최대 36,409, Losail)
+PVS_ZELLEN_VIELE;PV-01;Long track: more visibility data than on any original track (max. 36,409 cells, Lusail);Lange Strecke: mehr Sichtbarkeitsdaten als auf jeder Originalstrecke (max. 36.409 Zellen, Lusail);긴 트랙: 어떤 오리지널 트랙보다 가시성 데이터가 많음 (최대 36,409 셀, Lusail)
 BOX_FEHLT;BO-00;The track has no pit lane;Die Strecke hat keine Boxengasse;트랙에 피트 레인이 없음
-KI_KURVEN_FUER_BREMSLINIEN;KI-04;Too few corner gates for all main braking lines of the base package;Zu wenige Kurventore für alle Haupt-Bremslinien des Grundpakets;기본 패키지의 모든 주 브레이킹 라인에 비해 코너 게이트가 너무 적음
-BOX_MAUER_AUF_BOXENLINIE;BO-02;Wall triangles on the pit line (removed during the build);Mauerdreiecke auf der Boxenlinie (werden beim Bau entfernt);피트 라인 위의 벽 삼각형 (빌드할 때 제거됨)
+KI_KURVEN_FUER_BREMSLINIEN;KI-04;Too few corners for the AI braking lines of the base package;Zu wenige Kurven für die KI-Bremslinien des Grundpakets;기본 패키지의 AI 브레이킹 라인에 비해 코너가 너무 적음
+BOX_MAUER_AUF_BOXENLINIE;BO-02;Pieces of wall on the driving line of the pit lane (the build removes them);Mauerstücke auf der Fahrlinie der Boxengasse (der Bau entfernt sie);피트 레인 주행 라인 위의 벽 조각 (빌드가 제거함)
 STRECKENCODE_UNZULAESSIG;CO-01;Track code not allowed;Streckencode unzulässig;트랙 코드가 허용되지 않음
 STRECKENCODE_NICHT_IN_DB;CO-02;Track code not in the game database – track cannot be selected in game;Streckencode nicht in der Spieldatenbank – Strecke im Spiel nicht auswählbar;트랙 코드가 게임 데이터베이스에 없음 – 게임에서 트랙을 고를 수 없음
 STRECKENCODE_TRAEGER;CO-03;Package keeps the code portimao of the base package (collides with an installed Portimão mod);Paket behält den Code portimao des Grundpakets (kollidiert mit einem installierten Portimão-Mod);패키지가 기본 패키지의 코드 portimao를 유지함 (설치된 Portimão 모드와 충돌)
-PVS_PROFIL;PL-01;PVS not along the track (original PVS or “everything visible”);PVS nicht entlang der Strecke (Original-PVS bzw. „alles sichtbar“);PVS가 트랙을 따르지 않음 (원본 PVS 또는 “모두 보임”)
-GEOMETRIE_ABGESCHALTET;PK-03;Build without new geometry or minimap – not a complete driving package;Bau ohne neue Geometrie bzw. Minimap – kein vollständiges Fahrpaket;새 기하 또는 미니맵 없이 빌드함 – 완전한 주행 패키지가 아님
+PVS_PROFIL;PL-01;Visibility data does not follow this track (base package's own data or “everything visible”);Sichtbarkeitsdaten passen nicht zu dieser Strecke (die des Grundpakets oder „alles sichtbar“);가시성 데이터가 이 트랙을 따르지 않음 (기본 패키지의 데이터 또는 “모두 보임”)
+GEOMETRIE_ABGESCHALTET;PK-03;Build without the new road or minimap: only for diagnosis, not a complete track;Bau ohne neue Fahrbahn oder Minimap: nur zur Diagnose, keine vollständige Strecke;새 노면 또는 미니맵 없이 빌드함: 진단용이며 완전한 트랙이 아님
 FAHRBAHN_UNBEKANNT;FB-01;Unknown track surface or tyre-mark template;Unbekannte Fahrbahnoberfläche oder Reifenspuren-Vorlage;알 수 없는 트랙 표면 또는 타이어 마크 템플릿
 FAHRBAHN_ROT_KUNSTRASEN;FB-03;Red asphalt and artificial grass run-off cannot be combined;Roter Asphalt und Kunstrasen-Auslauf lassen sich nicht kombinieren;빨간 아스팔트와 인조 잔디 런오프는 함께 쓸 수 없음
 FAHRBAHN_SPIELORDNER;FB-02;Track surface/tyre marks need the F1 25 game folder;Fahrbahnoberfläche/Reifenspuren brauchen den F1-25-Spielordner;트랙 표면/타이어 마크에는 F1 25 게임 폴더가 필요함
-KI_BREMSLINIE_AUSSERHALB_KURVE;KI-01;Main braking line is not inside a corner (corner_start … next corner_end);Haupt-Bremslinie liegt nicht innerhalb einer Kurve (corner_start … nächstes corner_end);메인 브레이킹 라인이 코너 안에 있지 않음 (corner_start … 다음 corner_end)
-KI_BREMSLINIEN_ABSTAND;KI-02;Main braking lines too close (same gate or < 3 gates apart);Haupt-Bremslinien zu dicht (gleiches Gate bzw. < 3 Gates Abstand);메인 브레이킹 라인이 너무 가까움 (같은 게이트 또는 게이트 3개 미만)
-KI_BREMSLINIEN_ID_SATZ;KI-02;Braking-line IDs duplicated or not equal to the ID set of the .brakelinesettings;Bremslinien-IDs doppelt oder nicht gleich dem ID-Satz der .brakelinesettings;브레이킹 라인 ID가 중복되거나 .brakelinesettings 의 ID 집합과 같지 않음
-KI_VERWEIS_UNGUELTIG;KI-05;AI line refers to a gate that does not exist;KI-Linie verweist auf ein nicht vorhandenes Gate;AI 라인이 없는 게이트를 가리킴
-KI_BOX_KURVEN_FEHLEN;KI-03;AI pit route without corner lines (R4);KI-Boxenroute ohne Kurvenlinien (R4);AI 피트 경로에 코너 라인이 없음 (R4)
-KI_BOX_BREMSLINIE_AUSSERHALB_KURVE;KI-03;Pit braking line not inside a corner of the pit route (R4);Box-Bremslinie nicht innerhalb einer Kurve der Boxenroute (R4);피트 브레이킹 라인이 피트 경로의 코너 안에 있지 않음 (R4)
-KI_BOX_PAIR_ID_FEHLT;KI-03;pair_id links a corner of the pit route with a track corner that does not run beside it (R5);pair_id verknüpft eine Kurve der Boxenroute mit einer Streckenkurve, die nicht daneben verläuft (R5);pair_id가 피트 경로의 코너를 나란히 달리지 않는 트랙 코너와 연결함 (R5)
-KI_ROUTE_OHNE_RAUMWECHSEL;KI-07;AI route without a change of passing space;KI-Route ohne Wechsel des Überholraums;추월 공간이 바뀌지 않는 AI 경로
-ZONE_ZEITFAHR_TRIGGER_AUSSERHALB;ZO-01;ai_flying_lap_trigger does not overlap rollingstart_tt;ai_flying_lap_trigger überlappt rollingstart_tt nicht;ai_flying_lap_trigger 가 rollingstart_tt 와 겹치지 않음
-ZONE_ZEITFAHR_ABSTAND;ZO-01;Time trial/ERS/X-mode zone not at the template's distance from the finish line;Zeitfahr-/ERS-/X-Mode-Zone nicht im Meterabstand der Vorlage zur Ziellinie;타임 트라이얼/ERS/X-모드 존이 템플릿의 결승선 거리와 다름
-ZONE_BEREICH_UNGUELTIG;ZO-03;Zone with progress outside 0…1 or unknown spline;Zone mit Fortschritt außerhalb 0…1 oder unbekannter Spline;진행도가 0…1 밖이거나 알 수 없는 스플라인인 존
-ZONE_NAME_MEHRDEUTIG;ZO-02;Same zone name with different ranges;Gleicher Zonenname mit verschiedenen Bereichen;같은 존 이름에 서로 다른 범위
-ZONE_DRS_PAARE;ZO-02;DRS detection/activation without a unique ID pair;DRS-Erkennung/-Aktivierung ohne eindeutiges ID-Paar;고유한 ID 쌍이 없는 DRS 감지/활성화
-ZONE_DRL_UEBERLAPPUNG;ZO-04;drl zones of the main line overlap;drl-Zonen der Hauptlinie überlappen sich;메인 라인의 drl 존이 겹침
-TRACKSPACE_FORM;ZO-03;TrackSpace needs exactly one closed main line (without duplicate point) and one open pit line;TrackSpace braucht genau eine geschlossene Hauptlinie (ohne Doppelpunkt) und eine offene Boxenlinie;TrackSpace에는 닫힌 메인 라인 하나(점 중복 없음)와 열린 피트 라인 하나가 정확히 필요함
-TRACKSPACE_AUSSERHALB_TS;ZO-06;Points of the TrackSpace or AI line lie outside all TS volumes;Punkte der TrackSpace- oder KI-Linie liegen außerhalb aller TS-Volumen;TrackSpace 또는 AI 라인의 점이 모든 TS 볼륨 밖에 있음
-BOX_SPLINE_NICHT_VERLAENGERT;BO-01;Pit spline does not reach far enough before the entry/after the exit, or starts/ends beside the main line;Boxen-Spline reicht nicht weit genug vor die Einfahrt/hinter die Ausfahrt bzw. beginnt/endet neben der Hauptlinie;피트 스플라인이 입구 앞/출구 뒤까지 충분히 닿지 않거나, 메인 라인 옆에서 시작/끝남
-BOX_SPLINE_SPRUNG;BO-03;Pit spline jumps sideways (not continuous, R3);Boxen-Spline springt quer (nicht stetig, R3);피트 스플라인이 옆으로 튐 (연속이 아님, R3)
-BOX_TS_ABDECKUNG;BO-04;TS pit volumes do not fully cover the pit spline (R1);TS-Box-Volumes decken die Boxen-Spline nicht ganz ab (R1);TS 피트 볼륨이 피트 스플라인을 다 덮지 않음 (R1)
-BOX_IN_HAUPT_TS;BO-05;Pit lane (limiter area) lies inside the main TS volumes (R2);Boxengasse (Limiterbereich) liegt in den Haupt-TS-Volumes (R2);피트 레인(리미터 구간)이 메인 TS 볼륨 안에 있음 (R2)
-LOGIK_HOEHE_KONVENTION;PH-02;Logic lies on the driving physics (Portimão: +0.20 m, grid slots +0.03 m);Logik liegt auf der Fahrphysik (Portimão: +0,20 m, Plätze +0,03 m);로직이 주행 물리 위에 있음 (포르티망: +0.20 m, 그리드 슬롯 +0.03 m)
-PLATZ_NICHT_AUF_FLAECHE;PH-01;Car slot does not lie on a matching surface of the new mesh;Fahrzeugplatz liegt nicht auf passender Fläche des neuen Netzes;차량 슬롯이 새 메시의 맞는 면 위에 있지 않음
-TRN_HOEHE_ABWEICHEND;PH-03;Driving physics deviates > 1 m from the generator mesh on the track surface;Fahrphysik weicht auf der Fahrbahn > 1 m vom Generatornetz ab;노면에서 주행 물리가 생성기 메시와 1 m보다 더 어긋남
+KI_BREMSLINIE_AUSSERHALB_KURVE;KI-01;AI braking line lies outside every corner;KI-Bremslinie liegt außerhalb jeder Kurve;AI 브레이킹 라인이 모든 코너 밖에 있음
+KI_BREMSLINIEN_ABSTAND;KI-02;AI braking lines lie too close together;KI-Bremslinien liegen zu dicht beieinander;AI 브레이킹 라인이 서로 너무 가까움
+KI_BREMSLINIEN_ID_SATZ;KI-02;AI braking lines do not match the braking settings of the base package;KI-Bremslinien passen nicht zu den Bremseinstellungen des Grundpakets;AI 브레이킹 라인이 기본 패키지의 브레이크 설정과 맞지 않음
+KI_VERWEIS_UNGUELTIG;KI-05;AI line refers to a waypoint that does not exist;KI-Linie verweist auf einen Wegpunkt, den es nicht gibt;AI 라인이 없는 경유점을 가리킴
+KI_BOX_KURVEN_FEHLEN;KI-03;AI pit route has no corners;KI-Boxenroute hat keine Kurven;AI 피트 경로에 코너가 없음
+KI_BOX_BREMSLINIE_AUSSERHALB_KURVE;KI-03;AI braking line in the pits lies outside every corner of the pit route;KI-Bremslinie in der Box liegt außerhalb jeder Kurve der Boxenroute;피트의 AI 브레이킹 라인이 피트 경로의 모든 코너 밖에 있음
+KI_BOX_PAIR_ID_FEHLT;KI-03;Corner of the AI pit route is linked to a track corner that does not run beside it;Kurve der KI-Boxenroute ist mit einer Streckenkurve verknüpft, die nicht daneben verläuft;AI 피트 경로의 코너가 나란히 달리지 않는 트랙 코너와 연결됨
+KI_ROUTE_OHNE_RAUMWECHSEL;KI-07;AI route on which the room for passing never changes;KI-Route, auf der sich der Platz zum Überholen nie ändert;추월 공간이 한 번도 바뀌지 않는 AI 경로
+ZONE_ZEITFAHR_TRIGGER_AUSSERHALB;ZO-01;Time trial: the zone that starts the flying lap does not overlap the rolling start;Zeitfahren: Die Zone für den Beginn der fliegenden Runde überlappt den fliegenden Start nicht;타임 트라이얼: 플라잉 랩을 시작하는 존이 롤링 스타트와 겹치지 않음
+ZONE_ZEITFAHR_ABSTAND;ZO-01;Time trial, ERS or Straight Mode zone at an unusual distance from the finish line;Zone für Zeitfahren, ERS oder Straight Mode in ungewöhnlichem Abstand zur Ziellinie;타임 트라이얼, ERS 또는 스트레이트 모드 존이 결승선에서 이례적인 거리에 있음
+ZONE_BEREICH_UNGUELTIG;ZO-03;Zone with an impossible position on the lap;Zone mit einer unmöglichen Lage auf der Runde;랩에서 불가능한 위치에 있는 존
+ZONE_NAME_MEHRDEUTIG;ZO-02;Two different zones have the same name;Zwei verschiedene Zonen haben denselben Namen;서로 다른 두 존의 이름이 같음
+ZONE_DRS_PAARE;ZO-02;DRS detection and activation do not form clear pairs;DRS-Erkennung und -Aktivierung bilden keine eindeutigen Paare;DRS 감지와 활성화가 명확한 쌍을 이루지 않음
+ZONE_DRL_UEBERLAPPUNG;ZO-04;Zones of the type “drl” on the track overlap;Zonen vom Typ „drl“ auf der Strecke überlappen sich;트랙의 “drl” 유형 존이 겹침
+TRACKSPACE_FORM;ZO-03;The game needs exactly one closed track line and one open pit line;Das Spiel braucht genau eine geschlossene Streckenlinie und eine offene Boxenlinie;게임에는 닫힌 트랙 라인 하나와 열린 피트 라인 하나가 정확히 필요함
+TRACKSPACE_AUSSERHALB_TS;ZO-06;Part of the track lies outside the space in which the game recognises it;Ein Teil der Strecke liegt außerhalb des Raums, in dem das Spiel sie erkennt;트랙의 일부가 게임이 트랙으로 인식하는 공간 밖에 있음
+BOX_SPLINE_NICHT_VERLAENGERT;BO-01;Pit line does not reach far enough beyond the pit entry or exit;Boxenlinie reicht nicht weit genug über die Ein- oder Ausfahrt hinaus;피트 라인이 피트 입구 또는 출구 너머로 충분히 이어지지 않음
+BOX_SPLINE_SPRUNG;BO-03;Pit line jumps sideways;Boxenlinie springt zur Seite;피트 라인이 옆으로 튐
+BOX_TS_ABDECKUNG;BO-04;The game does not recognise the whole pit lane as pit lane;Das Spiel erkennt nicht die ganze Boxengasse als Boxengasse;게임이 피트 레인 전체를 피트 레인으로 인식하지 않음
+BOX_IN_HAUPT_TS;BO-05;Part of the pit lane counts as the main track for the game;Ein Teil der Boxengasse zählt für das Spiel zur Hauptstrecke;피트 레인의 일부가 게임에서 메인 트랙으로 처리됨
+LOGIK_HOEHE_KONVENTION;PH-02;Invisible timing and AI lines lie directly on the road (Portimão: 0.20 m above it);Unsichtbare Zeitnahme- und KI-Linien liegen direkt auf der Fahrbahn (Portimão: 0,20 m darüber);보이지 않는 계측/AI 라인이 노면 바로 위에 있음 (포르티망: 0.20 m 위)
+PLATZ_NICHT_AUF_FLAECHE;PH-01;Grid slot or pit box does not stand on the right surface;Startplatz oder Box steht nicht auf der passenden Fläche;그리드 자리 또는 피트 박스가 알맞은 표면 위에 있지 않음
+TRN_HOEHE_ABWEICHEND;PH-03;The road the cars drive on is more than 1 m off the visible road;Die befahrbare Fläche weicht um mehr als 1 m von der sichtbaren Fahrbahn ab;차가 달리는 노면이 보이는 노면과 1 m 넘게 어긋남
 PHYSIK_VERBLIEBEN;PH-04;Remaining objects of the base package with collision;Verbliebene Objekte des Grundpakets mit Kollision;충돌이 있는 기본 패키지의 남은 오브젝트
-ERP_PARSE_FEHLER;PK-01;Changed resource cannot be read back;Geänderte Ressource lässt sich nicht neu lesen;바뀐 리소스를 다시 읽을 수 없음
-ERP_MD5_FALSCH;PK-02;Resource with wrong MD5;Ressource mit falschem MD5;MD5가 잘못된 리소스
-ERP_MD5_TRAEGER_ALTLAST;PK-02;Known wrong MD5 of the unchanged Portimão base package (“checked with a deviation from the base package”);Bekannte falsche MD5 des unveränderten Portimão-Grundpakets („mit Abweichung vom Grundpaket geprüft“);변경되지 않은 Portimão 기본 패키지의 알려진 잘못된 MD5 (“기본 패키지와 차이 있음으로 검사됨”)
-MINIMAP_ECKEN_UNGERUNDET;MM-01;Minimap corner points not rounded to mm;Minimap-Eckpunkte nicht auf mm gerundet;미니맵 꼭짓점이 mm 단위로 반올림되지 않음
-ZONE_MANIFEST_ERS;ZO-02;Manifest ERS values do not match the ERS zones;Manifest-ERS-Werte passen nicht zu den ERS-Zonen;매니페스트 ERS 값이 ERS 존과 맞지 않음
-PAKET_PRUEFUNG;PK-01;Deep package check reports an error;Tiefe Paketprüfung meldet einen Fehler;패키지 정밀 검사가 오류를 알림
+ERP_PARSE_FEHLER;PK-01;A changed part of the track file cannot be read back;Ein geänderter Teil der Streckendatei lässt sich nicht neu lesen;트랙 파일의 바뀐 부분을 다시 읽을 수 없음
+ERP_MD5_FALSCH;PK-02;Part of the track file has a wrong checksum;Ein Teil der Streckendatei hat eine falsche Prüfsumme;트랙 파일 일부의 체크섬이 잘못됨
+ERP_MD5_TRAEGER_ALTLAST;PK-02;Known wrong checksums in the unchanged Portimão mod;Bekannte falsche Prüfsummen im unveränderten Portimão-Mod;변경되지 않은 포르티망 모드의 알려진 잘못된 체크섬
+MINIMAP_ECKEN_UNGERUNDET;MM-01;Corner points of the minimap are not rounded to millimetres;Eckpunkte der Minimap sind nicht auf Millimeter gerundet;미니맵 꼭짓점이 밀리미터 단위로 반올림되지 않음
+ZONE_MANIFEST_ERS;ZO-02;ERS values of the package do not match the ERS zones;ERS-Werte des Pakets passen nicht zu den ERS-Zonen;패키지의 ERS 값이 ERS 존과 맞지 않음
+PAKET_PRUEFUNG;PK-01;The check of the finished package found an error;Die Prüfung des fertigen Pakets hat einen Fehler gefunden;완성된 패키지 검사에서 오류가 발견됨
 UMG_DATEI;UM-01;umgebung.json unreadable or invalid;umgebung.json nicht lesbar oder ungültig;umgebung.json 을 읽을 수 없거나 올바르지 않음
 UMG_MODELL_UNBEKANNT;UM-02;Environment model not in the catalogue;Umgebungsmodell nicht im Katalog;환경 모델이 카탈로그에 없음
-UMG_AUSSERHALB;UM-03;Environment object outside the track area (hole of the outer terrain);Umgebungsobjekt außerhalb des Streckenbereichs (Loch des Außenterrains);환경 오브젝트가 트랙 영역(바깥 지형의 구멍) 밖
+UMG_AUSSERHALB;UM-03;Environment object outside the free area of the base package;Umgebungsobjekt außerhalb des freien Felds des Grundpakets;환경 오브젝트가 기본 패키지의 빈 영역 밖에 있음
 UMG_AUF_FAHRBAHN;UM-04;Environment object on the road, kerb, gravel or close to the wall;Umgebungsobjekt auf der Fahrbahn, Randstein, Kies oder nahe an der Mauer;환경 오브젝트가 노면, 커브, 자갈 위이거나 벽에 가까움
 UMG_VIELE;UM-05;Very many environment objects (more than 3,000, performance);Sehr viele Umgebungsobjekte (mehr als 3.000, Leistung);환경 오브젝트가 매우 많음 (3,000개 초과, 성능)
 UMG_HUEGEL_LAGE;UM-06;Hill/hollow with its centre outside the track area;Hügel/Senke mit Mitte außerhalb des Streckenbereichs;언덕/움푹한 곳의 중심이 트랙 영역 밖
@@ -76,15 +76,17 @@ UMG_SCHIEF;UM-09;Environment object on a slope: the ground under its footprint v
 UMG_OHNE_BODEN;UM-10;Environment object left out: no ground under it;Umgebungsobjekt ausgelassen: kein Boden darunter;환경 오브젝트 제외됨: 아래에 지면이 없음
 UMG_STRECKENOBJEKTE;UM-12;Many models of game tracks: their textures make the track add-on bigger;Viele Modelle aus Spielstrecken: ihre Texturen machen das Strecken-Addon größer;게임 트랙 모델이 많음: 텍스처 때문에 트랙 애드온이 커짐
 UMG_BERG_OHNE_LAND;UM-13;Mountain left out or cut short: no land there in the base package;Berg ausgelassen oder gekappt: Das Grundpaket hat dort kein Land;산 제외 또는 축소됨: 기본 패키지의 그 위치에는 땅이 없음
+UMG_RAGT_IN_STRECKE;UM-14;Grandstand or building sticks through the barrier into the track;Tribüne oder Gebäude ragt durch die Barriere in die Strecke;관중석이나 건물이 방벽을 뚫고 트랙 쪽으로 튀어나옴
+UMG_INEINANDER;UM-15;Two grandstands or buildings are stuck into each other;Zwei Tribünen oder Gebäude stecken ineinander;관중석이나 건물 두 개가 서로 겹쳐 있음
 UMG_KOLLISION_FAHRBAHN;UM-11;Collision box of an own model overlaps the road or the pit lane;Kollisionsbox eines eigenen Modells überdeckt Fahrbahn oder Boxengasse;자체 모델의 충돌 상자가 노면 또는 피트 레인과 겹침
 GRID_IN_KURVE;SA-01;Starting grid is longer than the straight: grid slots lie in a corner or on banking;Startaufstellung länger als die Gerade: Startplätze liegen in einer Kurve oder auf Querneigung;출발 그리드가 직선보다 김: 그리드 자리가 코너나 뱅크 위에 있음
 BOX_BEGRENZT;BO-06;Pit lane shortened to stay on the straight;Boxengasse gekürzt, damit sie auf der Geraden bleibt;직선에 머물도록 피트 레인을 줄임
 BOX_ANZAHL_ANGEHOBEN;BO-07;Fewer pit boxes than the base package's teams – the build places 11 boxes;Weniger Boxen als Teams im Grundpaket – der Bau setzt 11 Boxen;기본 패키지의 팀보다 피트 박스가 적음 – 빌드가 11개를 배치함
 KI_OHNE_BREMSZONE;KI-08;No braking zone on the lap: the AI drives flat out all the way round;Keine Bremszone auf der Runde: Die KI fährt die ganze Runde Vollgas;랩에 브레이킹 존이 없음: AI가 한 바퀴 내내 풀 스로틀로 달림
 KI_BREMSVORGANG_OHNE_LINIE;KI-09;Braking zone without its own AI braking line, or a braking line that hides the slower corner behind it;Bremszone ohne eigene Bremslinie der KI, oder eine Bremslinie verdeckt die langsamere Kurve dahinter;AI 브레이킹 라인이 없는 제동 구간, 또는 뒤의 더 느린 코너를 가리는 브레이킹 라인
-KI_BOX_ANSCHLUSS;KI-10;AI pit route leaves or joins the track at a gate that carries a corner, braking or retirement line;Die KI-Boxenroute zweigt an einem Tor ab oder mündet in eines, auf dem eine Kurven-, Brems- oder Ausfalllinie liegt;AI 피트 경로가 코너·브레이킹·리타이어 라인이 있는 게이트에서 트랙을 벗어나거나 합류함
+KI_BOX_ANSCHLUSS;KI-10;AI pit route leaves or joins the track where a corner, braking or retirement line lies;KI-Boxenroute zweigt dort ab oder mündet dort, wo eine Kurven-, Brems- oder Ausfalllinie liegt;AI 피트 경로가 코너·브레이킹·리타이어 라인이 있는 곳에서 트랙을 벗어나거나 합류함
 MOD_DATEI;MO-01;Own model cannot be used: file missing, unreadable or too large;Eigenes Modell nicht verwendbar: Datei fehlt, unlesbar oder zu groß;
-MOD_DREIECKE;MO-02;Own model has many triangles (more than 50,000 in LOD 0);Eigenes Modell hat viele Dreiecke (über 50.000 in LOD 0);
+MOD_DREIECKE;MO-02;Own model has many triangles (more than 50,000 at full detail);Eigenes Modell hat viele Dreiecke (über 50.000 in voller Detailstufe);자체 모델의 삼각형이 많음 (최고 디테일에서 50,000개 초과)
 MOD_GROESSE;MO-03;Own model is implausibly small or large (check the unit);Eigenes Modell ist unplausibel klein oder groß (Einheit prüfen);
 MOD_URSPRUNG;MO-04;Origin of an own model lies far beside the model;Ursprung eines eigenen Modells liegt weit neben dem Modell;
 MOD_HINWEIS;MO-05;Note on an own model (adapted or left out by the conversion);Hinweis zu einem eigenen Modell (von der Umsetzung angepasst oder ausgelassen);
@@ -92,7 +94,7 @@ MOD_SPEICHER;MO-06;Own models need a lot of memory (more than 256 MB);Eigene Mod
 MOD_UNBENUTZT;MO-07;Own model is not placed anywhere;Eigenes Modell ist nirgends platziert;
 MOD_ANIM_KOLLISION;MO-08;Own model moves, but its collision box stays at the rest pose;Eigenes Modell bewegt sich, seine Kollisionsbox bleibt aber in der Ruhelage;
 WULST_AUF_IDEALLINIE;WU-01;Sausage kerb within reach of the racing line: cars that use the edge of the track hit it;Wulstrandstein in Reichweite der Ideallinie: Autos, die den Fahrbahnrand nutzen, treffen ihn;레이싱 라인 가까이에 소시지 연석: 트랙 가장자리를 쓰는 차가 부딪힘
-ZONE_SC_AUSFAHRT;ZO-05;Safety car zone (safety_car_main) does not end just after the pit exit (originals: −44 … +355 m);Safety-Car-Zone (safety_car_main) endet nicht kurz hinter der Boxenausfahrt (Originale: −44 … +355 m);세이프티카 구역(safety_car_main)이 피트 출구 바로 뒤에서 끝나지 않습니다 (오리지널: −44 … +355 m)
+ZONE_SC_AUSFAHRT;ZO-05;Safety car zone does not end just after the pit exit (originals: −44 … +355 m);Safety-Car-Zone endet nicht kurz hinter der Boxenausfahrt (Originale: −44 … +355 m);세이프티카 구역이 피트 출구 바로 뒤에서 끝나지 않음 (오리지널: −44 … +355 m)
 BOX_LINIE_KURVE;BO-08;White pit entry line starts in a corner or the white pit exit line ends close before the next corner;Weiße Einfahrtslinie beginnt in einer Kurve oder weiße Ausfahrtslinie endet kurz vor der nächsten Kurve;흰색 피트 진입선이 코너 안에서 시작하거나 흰색 피트 출구선이 다음 코너 바로 앞에서 끝남
 BOX_FALTET;BO-09;Pit lane lies further out than the corner radius on its side: the side band folds;Boxengasse liegt weiter außen als der Kurvenradius auf ihrer Seite: das Seitenband faltet;피트 레인이 그쪽 코너 반경보다 바깥에 있어 측면 띠가 접힘
 BOX_LIMITER_VERSCHOBEN;BO-10;Pit speed limit moved: it starts after the white entry line and covers all pit boxes and garages;Tempolimit der Boxengasse verschoben: Es beginnt nach der weißen Einfahrtslinie und schließt alle Boxen und Garagen ein;피트 속도 제한 위치 이동: 흰색 진입선 뒤에서 시작하며 모든 피트 박스와 차고를 포함함

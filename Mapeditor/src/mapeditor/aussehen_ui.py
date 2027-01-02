@@ -12,17 +12,19 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QVBoxLayout, QWidget)
 
+from .eingaben import QComboBox
 from .adapter import toolkit_path
 from .i18n import N_, tr
 from .project import atomic_write
-from .traeger import game_track, track_name
+from .traeger import game_track, kept_original, landscape_note, track_name
 
 #: Schlüssel in ``manifest["bauen"]`` mit ihren Vorgaben (wie bisher im Baudialog)
 LOOK_DEFAULTS = {"streckenname": "", "flagge": "", "weltkarten": True, "biom": "standard", "farbton": "standard",
@@ -110,6 +112,22 @@ def getoent(datei, farbe):
     neu = roh.astype(np.float32)
     neu[..., :3] *= np.asarray(farbe, np.float32)
     daten = np.ascontiguousarray(np.clip(neu, 0, 255).astype(np.uint8))
+    return QPixmap.fromImage(QImage(daten.data, w, h, w * 4, QImage.Format_RGBA8888).copy())
+
+
+def spuren_auf_asphalt(datei):
+    """Vorschau der Reifenspuren: dunkle Spuren auf grauem Asphalt. Das Vorschaubild enthält die drei Masken der Spieltextur als Rot,
+    Grün und Blau (Streifen, einzelne Bremsspuren, Gummiband); bunt gezeigt sah es aus wie ein Grafikfehler (Befund 38)."""
+    import numpy as np
+    bild = QImage(str(datei)).convertToFormat(QImage.Format_RGBA8888)
+    w, h = bild.width(), bild.height()
+    roh = np.frombuffer(bild.constBits(), np.uint8).reshape(h, bild.bytesPerLine())[:, :w * 4].reshape(h, w, 4)
+    masken = roh[..., :3].astype(np.float32) / 255.0
+    dunkel = np.clip(masken @ np.array([0.35, 0.45, 0.35], np.float32), 0.0, 0.85)
+    aus = np.empty((h, w, 4), np.uint8)
+    aus[..., :3] = (np.array([128, 130, 133], np.float32) * (1.0 - dunkel[..., None])).astype(np.uint8)
+    aus[..., 3] = 255
+    daten = np.ascontiguousarray(aus)
     return QPixmap.fromImage(QImage(daten.data, w, h, w * 4, QImage.Format_RGBA8888).copy())
 
 
@@ -246,6 +264,11 @@ class LookPanel(QWidget):
         for text, key in BIOMES:
             self.biome.addItem(tr(text), key)
         form.addRow(tr("Landscape"), self.biome)
+        self.biome_note = QLabel()                           # passt nicht zum Umland des Grundpakets (Befund 32)
+        self.biome_note.setWordWrap(True)
+        self.biome_note.setStyleSheet("color: #D6A94A;")
+        self.biome_note.hide()
+        form.addRow("", self.biome_note)
         self.tint = QComboBox()
         self.tint.setToolTip(tr('Colour tone of grass and surroundings.'))
         for text, key in TINTS:
@@ -259,7 +282,7 @@ class LookPanel(QWidget):
         form.addRow(tr("Grandstand crowd"), self.crowd)
         self.crowd_colours = QComboBox()
         for key, label in (("traeger", N_("Inherited")), ("silverstone", N_("Silverstone")),
-                           ("brazil", N_("Interlagos")), ("austria", N_("Austria")),
+                           ("brazil", N_("Interlagos")), ("austria", N_("Spielberg")),
                            ("hungaroring", N_("Hungaroring")), ("abu_dhabi", N_("Abu Dhabi")),
                            ("zandvoort", N_("Zandvoort"))):
             self.crowd_colours.addItem(tr(label), key)
@@ -283,7 +306,7 @@ class LookPanel(QWidget):
         self.asphalt_tone.toggled.connect(self._asphalt_tone_changed)
         self.skid.currentIndexChanged.connect(self._skid_changed)
         self.world_maps.toggled.connect(self._world_maps_changed)
-        self.biome.currentIndexChanged.connect(lambda _i: self._store("biom", self.biome.currentData()))
+        self.biome.currentIndexChanged.connect(self._biome_changed)
         self.tint.currentIndexChanged.connect(lambda _i: self._store("farbton", self.tint.currentData()))
         self.load()
 
@@ -459,6 +482,14 @@ class LookPanel(QWidget):
         self._store_loading_photo(value)
 
     # ------------------------------------------------------------------ Fahrbahn
+    @staticmethod
+    def _strecken_name(key, eintrag):
+        """Name einer Oberfläche aus ihren Strecken, geschrieben wie in der Grundpaketliste (Befund 23); gleiche Strecken zusammengefasst."""
+        namen = [track_name(a) for a in eintrag.get("aliase") or [key] if not re.fullmatch(r"type\d+|traeger|portimao", str(a))]
+        if not namen:
+            return eintrag.get("name") or track_name(key)
+        return " / ".join(namen) if len(namen) <= 3 else "%s / %s (+%d)" % (namen[0], namen[1], len(namen) - 2)
+
     def _fill_asphalt(self, gewählt):
         """Fahrbahnoberflächen aus fahrbahn.json, Anzeige als Streckenname."""
         self._asphalt_katalog, self._asphalt_alias = {}, {}
@@ -478,9 +509,7 @@ class LookPanel(QWidget):
             data = "traeger" if eintrag.get("traeger") else key
             for alt in eintrag.get("aliase") or []:
                 self._asphalt_alias[alt] = data
-            label = (tr("As the base package") if eintrag.get("traeger")
-                     else eintrag.get("name") or key.replace("_", " ").title())
-            self.asphalt.addItem(label, data)
+            self.asphalt.addItem(tr("As the base package") if eintrag.get("traeger") else self._strecken_name(key, eintrag), data)
         if self.asphalt.count() == 0:
             self.asphalt.addItem(tr("As the base package"), "traeger")
         gewählt = self._asphalt_alias.get(gewählt, gewählt)
@@ -539,7 +568,7 @@ class LookPanel(QWidget):
             eintrag = self._skid_katalog.get(key)
             if not eintrag:
                 continue
-            self.skid.addItem(tr("As the base package") if eintrag.get("traeger") else eintrag.get("name") or key, key)
+            self.skid.addItem(tr("As the base package") if eintrag.get("traeger") else self._strecken_name(key, eintrag), key)
         if self.skid.count() == 0:
             self.skid.addItem(tr("As the base package"), "traeger")
         if self.skid.findData(gewählt) < 0:
@@ -549,7 +578,7 @@ class LookPanel(QWidget):
         self._skid_preview()
 
     def _skid_preview(self, *_args):
-        """Kanalvorschau (R/Alpha/B) wie in skid_vergleich."""
+        """Spuren der gewählten Vorlage auf grauem Asphalt."""
         key = self.skid.currentData()
         self._vorschau_setzen(self.skid_preview, self._skid_katalog.get(key) or {}, "skid", key)
 
@@ -563,7 +592,8 @@ class LookPanel(QWidget):
         datei = next((ordner / name for ordner in _vorschau_ordner(self.project, art) if (ordner / name).is_file()),
                      None)
         if datei is not None:
-            pixmap = QPixmap(str(datei)) if farbe is None else getoent(datei, farbe)
+            pixmap = (spuren_auf_asphalt(datei) if art == "skid" else
+                      QPixmap(str(datei)) if farbe is None else getoent(datei, farbe))
             label.setPixmap(pixmap.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             label.setText("")
         else:
@@ -575,6 +605,20 @@ class LookPanel(QWidget):
         on = self.world_maps.isChecked() and not self.project.readonly
         self.biome.setEnabled(on)
         self.tint.setEnabled(on)
+        self._landscape_note()
+
+    def _biome_changed(self, *_args):
+        self._store("biom", self.biome.currentData())
+        self._landscape_note()
+
+    def _landscape_note(self):
+        """Hinweis unter „Landscape“; mit behaltenem Original bleibt die ganze Welt, wie sie ist."""
+        manifest = self.project.manifest
+        key = (manifest.get("bauen") or {}).get("grundpaket")
+        text = (landscape_note(key, self.biome.currentData())
+                if self.world_maps.isChecked() and not kept_original(self.project.raw, manifest) else "")
+        self.biome_note.setText(text)
+        self.biome_note.setVisible(bool(text))
 
     def _world_maps_changed(self, on):
         self._enable_maps()

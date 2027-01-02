@@ -58,11 +58,13 @@ def entwurf_wurzel():
 
 def entwurf_anlegen():
     """Neuer Ordner für die Dateien eines ungespeicherten Entwurfs; räumt dabei vergessene Entwürfe weg."""
+    from .wiederherstellung import entwurfsordner
     wurzel = entwurf_wurzel()
     wurzel.mkdir(parents=True, exist_ok=True)
+    gebraucht = entwurfsordner()
     for alt in wurzel.iterdir():
         try:
-            if alt.is_dir() and time.time() - alt.stat().st_mtime > ENTWURF_TAGE * 86400:
+            if alt.is_dir() and time.time() - alt.stat().st_mtime > ENTWURF_TAGE * 86400 and str(alt.resolve()) not in gebraucht:
                 shutil.rmtree(alt, ignore_errors=True)
         except OSError:
             pass
@@ -75,13 +77,17 @@ def entwurf_loeschen(ordner):
         shutil.rmtree(ordner, ignore_errors=True)
 
 
+#: Werte, die der Editor jeder neuen Strecke mitgibt. Sie zählen nicht als eigene Werte (``uebersicht_ui.eigene_werte``)
+NEUE_STRECKE = {"mittellinie": {"hoehe_monoton": True},   # formtreue Höhe (I8-7)
+                "boxengasse": {"aktiv": True},            # UX E11: jedes Grundpaket braucht eine Boxengasse (sonst BO-00)
+                "ideallinie": {"randstein_nutzen": KI_RANDSTEIN_NEU}}
+
+
 class Project:
     def __init__(self, raw=None, manifest=None, folder=None, source=None, entwurf=None):
         self.raw = copy.deepcopy(raw if raw is not None else {
-            "name": tr("New track"), "mittellinie": {"art": "kontrollpunkte", "punkte": [],
-                                                     "hoehe_monoton": True},   # formtreue Höhe (I8-7)
-            "boxengasse": {"aktiv": True},   # UX E11: jedes Grundpaket braucht eine Boxengasse (sonst BO-00)
-            "ideallinie": {"randstein_nutzen": KI_RANDSTEIN_NEU}})
+            "name": tr("New track"), **NEUE_STRECKE,
+            "mittellinie": {"art": "kontrollpunkte", "punkte": [], **NEUE_STRECKE["mittellinie"]}})
         self.manifest = copy.deepcopy(manifest if manifest is not None else {
             "schema": 1, "definition": "definition.json", "runde_geschlossen": False,
             "thema": "dunkel", "versatz": [0, 0, 0]})

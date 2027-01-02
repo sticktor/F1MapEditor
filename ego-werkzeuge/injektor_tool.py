@@ -37,8 +37,8 @@ SICHERUNG = os.path.join(HIER, "testausgabe", "injektion_sicherung")
 def cmd_plan(args):
     plan = injektion.planen(args.paket, args.spielordner, genau=args.genau, ablage=args.datenbank_ablage)
     print(plan.text())
-    print("\n%s" % ("Nichts zu tun – das Paket ist schon im Spiel." if plan.leer else
-                    "Zum Ausführen: injizieren %s --ausfuehren" % args.paket))
+    print("\n%s" % ("Nothing to do: the package is already in the game." if plan.leer else
+                    "To run it: injizieren %s --ausfuehren" % args.paket))
     return 0
 
 
@@ -47,23 +47,23 @@ def cmd_injizieren(args):
     print(plan.text())
     print()
     if plan.leer:
-        print("Nichts zu tun – das Paket ist schon im Spiel.")
+        print("Nothing to do: the package is already in the game.")
         return 0
     if args.fragen:
         try:
-            antwort = input("Jetzt ins Spiel schreiben? (j/n) ").strip().lower()
+            antwort = input("Write to the game now? (y/n) ").strip().lower()
         except EOFError:
             antwort = ""
         if antwort not in ("j", "ja", "y", "yes"):
-            print("Abgebrochen, nichts geändert.")
+            print("Cancelled, nothing changed.")
             return 1
     elif not args.ausfuehren:
-        print("Probelauf. Zum Ausführen --ausfuehren angeben.")
+        print("Dry run. Add --ausfuehren to run it.")
         return 0
     injektion.ausfuehren(plan, args.sicherungsordner)
     n = injektion.alte_sicherungen_loeschen(args.sicherungsordner, args.behalten)
     if n:
-        print("%d ältere Sicherung(en) gelöscht (behalten: %d)" % (n, args.behalten))
+        print("%d older backup(s) deleted (kept: %d)" % (n, args.behalten))
     return 0
 
 
@@ -72,9 +72,9 @@ def cmd_zuruecksetzen(args):
     if not ziel:
         alle = injektion.sicherungen(args.sicherungsordner)
         if not alle:
-            sys.exit("Keine Sicherung vorhanden in %s" % args.sicherungsordner)
+            sys.exit("No backup in %s" % args.sicherungsordner)
         ziel = alle[-1]
-    print("Setze zurück auf den Stand vor %s" % ziel)
+    print("Restoring the state before %s" % ziel)
     injektion.zuruecksetzen(ziel)
     if not args.sicherung:
         import shutil
@@ -91,7 +91,7 @@ def cmd_sicherungen(args):
         print("%s  %-6s %s%s" % (os.path.basename(s), p["code"], os.path.basename(p["paket"]),
                                  "" if p.get("fertig") else "  (UNVOLLSTÄNDIG)"))
     if not alle:
-        print("Keine Sicherungen in %s" % args.sicherungsordner)
+        print("No backups in %s" % args.sicherungsordner)
     return 0
 
 
@@ -110,7 +110,7 @@ def cmd_datenbank(args):
                           "gemerkt": gemerkt, "installiert": installiert,
                           "spiel_laeuft": injektion.spiel_laeuft()}, ensure_ascii=False))
         return 0
-    print("Spieldatenbank: %s" % z.text(args.code))
+    print("Game database: %s" % z.text(args.code))
     for a in datenbank_abbild.abbilder(args.datenbank_ablage):
         print("  gemerkt %s: %s%s" % (a.zeit, ", ".join(a.codes), "" if a.erkannt else " (alle installierten)"))
     for c, i in sorted(installiert.items()):
@@ -145,7 +145,7 @@ def main(argv=None):
         return {"plan": cmd_plan, "injizieren": cmd_injizieren, "zuruecksetzen": cmd_zuruecksetzen,
                 "sicherungen": cmd_sicherungen, "datenbank": cmd_datenbank}[args.befehl](args)
     except injektion.InjektionsFehler as e:
-        print("FEHLER: %s" % e)
+        print("ERROR: %s" % e)
         return 2
 
 

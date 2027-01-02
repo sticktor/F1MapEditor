@@ -649,7 +649,7 @@ def biom_wueste(a, code, spielordner=None):
     Lagen aus Bahrains Sandmaterial. Kieslagen bleiben Kies. Rückgabe: (Bericht, Mip-Dateien)."""
     spiel = umgebung.spielordner_finden(spielordner)
     if spiel is None:
-        raise umgebung.UmgebungFehler("Biom Wüste braucht den Spielordner (nur lesend)")
+        raise umgebung.UmgebungFehler("The desert landscape needs the F1 25 game folder (read only)")
     quelle = os.path.join(spiel, "2025_asset_groups", "environment_package", "tracks", "bahrain", "wep", "bahrain_common.erp")
     start, tausch, geaendert = [], {}, []
     for i, basis in BIOM_WUESTE.items():

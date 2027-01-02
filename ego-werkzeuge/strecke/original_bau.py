@@ -29,16 +29,16 @@ def _m(x: float) -> str:
 
 def kurzfassung(v: original.Vergleich) -> str:
     if v.unveraendert:
-        return "keine"
+        return "none"
     teile = []
-    for name, liste in (("Verlauf", v.verlauf), ("links", v.links), ("rechts", v.rechts)):
+    for name, liste in (("layout", v.verlauf), ("left", v.links), ("right", v.rechts)):
         if liste:
             teile.append("%s %s" % (name, ", ".join("%s–%s m" % (_m(b["von"]), _m(b["bis"])) for b in liste[:8])
                                     + (" …" if len(liste) > 8 else "")))
     if v.gegenrichtung:
-        teile.append("andersherum befahren")
+        teile.append("driven the other way")
     if v.angaben:
-        teile.append("Angaben " + ", ".join(v.angaben))
+        teile.append("settings " + ", ".join(v.angaben))
     return "; ".join(teile)
 
 
@@ -81,7 +81,7 @@ def kulisse_holen(d: dict, umgebung_daten: Optional[dict], log=print) -> tuple:
     if not gelaende.get("hoehenkarte"):
         gelaende["hoehenkarte"], _info = importe.spielstrecke_gelaende(erp, code, d)
     aus["gelaende"] = gelaende
-    log("Kulisse aus dem Spiel: %d Objekte und das Gelände der Originalstrecke" % len(neu))
+    log("Scenery from the game: %d objects and the terrain of the original track" % len(neu))
     return aus, len(neu)
 
 
@@ -275,7 +275,7 @@ class Bau:
         try:
             self.umg_daten = umg.laden(a.umgebung)
         except umg.UmgebungFehler as e:
-            raise self.fehler("Umgebung: %s" % e)
+            raise self.fehler("Environment: %s" % e)
         g = self.umg_daten.get("gelaende") or {}
         if g.get("huegel") or hoehenkarte.aus_umgebung(self.umg_daten) is not None:
             text = "Hills and the terrain brush have no effect while the original track is kept, its own terrain stays"
@@ -283,7 +283,7 @@ class Bau:
         self.kollision, self.kollision_hinweise = kol.objekte(
             self.umg_daten, getattr(a, "modelle_projekt", None) or os.path.dirname(a.umgebung))
         for h in self.kollision_hinweise:
-            self.log("Hinweis Kollision: %s" % h)
+            self.log("Note on collision: %s" % h)
 
     # ------------------------------------------------------------------------------------------ Geänderte Abschnitte
     def neu_rechnen(self):
@@ -301,7 +301,7 @@ class Bau:
             eng = original_rand.wandgrenzen(self.v, pv, pt, pc, platzierung.VERSATZ)
             if eng:
                 self.v.definition = dict(self.v.definition, ideallinie=dict(self.v.definition.get("ideallinie") or {}, wandgrenzen=eng))
-                self.log("Fahrlinie: auf %.0f m begrenzen Mauern des Originals den Platz" % (len(eng) * original_rand.WAND_SCHRITT_M))
+                self.log("Racing line: walls of the original limit the space over %.0f m" % (len(eng) * original_rand.WAND_SCHRITT_M))
             if self.v.gegenrichtung:
                 from . import original_umbau as umbau, spielformat
                 n0 = spielformat.neutral_aus_strecke(self.zustand.schreiber.original)["spielformate"]
@@ -323,7 +323,7 @@ class Bau:
         from . import definition as dfn, original_box, original_gelaende, original_start as st, original_umbau as umbau, spielformat
         neu, alt = (dfn.zusammenfuehren(dfn.STANDARD, original._stand(x)) for x in (self.v.definition, self.v.stand))
         if original_box.eigene_lage(neu["boxengasse"], alt["boxengasse"]):
-            self.log("Boxengasse nach den Angaben des Projekts, Boxen und Garagen kommen an ihren neuen Ort")
+            self.log("Pit lane as set in the project, pit boxes and garages move to their new place")
             return
         n0 = spielformat.neutral_aus_strecke(self.zustand.schreiber.original)["spielformate"]
         _dn, ml, qp = original._querschnitte(self.v.definition)
@@ -332,7 +332,7 @@ class Bau:
         m = original_box.lage(umbau.boxen_umkehren(teil) if self.v.gegenrichtung else teil, boxen,
                               original_gelaende.Linie(ml, qp, platzierung.VERSATZ), neu["boxengasse"]["seite"])
         if m is None:
-            self.log("Lage der Boxengasse des Originals nicht messbar, es gelten die Angaben des Projekts")
+            self.log("Position of the original pit lane cannot be measured, the settings of the project apply")
             return
         seite = neu["boxengasse"]["seite"]
         d, self.boxen_bleiben = original_box.angleichen(self.v.definition, neu, m, float(ml.s_start))
@@ -345,9 +345,9 @@ class Bau:
                 try:
                     stuecke = original.seite_vergleichen(d, alt_d, seite, self.v.verlauf)
                 except ValueError as e:                      # der alte Stand geht mit dieser Lage nicht auf: ganzer Boxenbereich
-                    self.log("Boxengasse: Vergleich mit dem Original nicht möglich (%s), der ganze Boxenbereich entsteht neu" % e)
+                    self.log("Pit lane: comparison with the original not possible (%s), the whole pit area is rebuilt" % e)
                 else:
-                    self.log("Boxengasse: neu nur %s" % (", ".join("%.0f–%.0f m" % (x["von"], x["bis"]) for x in stuecke) or "die Rennlogik"))
+                    self.log("Pit lane: only %s rebuilt" % (", ".join("%.0f–%.0f m" % (x["von"], x["bis"]) for x in stuecke) or "the race logic"))
                     setattr(self.v, seite, stuecke)
                     # vor oder hinter den Boxen? Dort setzt die neue Fahrspur an (``_boxenteil``)
                     mitte = m["bezug"] + sum(m["boxen_rel"]) / 2
@@ -357,13 +357,13 @@ class Bau:
                     self.box_enden = ([("aus", min(aus, key=weit))] if aus else []) + ([("ein", max(ein, key=weit))] if ein else [])
         self.v.definition = d
         b = self.v.definition["boxengasse"]
-        self.log("Boxengasse wie im Original gelegt: %.1f m breit, %.1f–%.1f m neben der Fahrbahn, Boxen %s" % (
+        self.log("Pit lane placed as in the original: %.1f m wide, %.1f–%.1f m beside the road, pit boxes %s" % (
             b["breite"], min(x[1] for x in b["verlauf"]), max(x[1] for x in b["verlauf"]),
-            "bleiben stehen" if self.boxen_bleiben else "rücken an die neue Gasse"))
+            "stay where they are" if self.boxen_bleiben else "move to the new lane"))
 
     def gelaende(self):
         from . import original_gelaende
-        self.log("Geänderte Abschnitte ins Original einsetzen …")
+        self.log("Inserting the changed sections into the original …")
         try:
             self.neu = original_gelaende.einsetzen(
                 self.a, netz_npz=self.npz, definition=self.v.definition, stand=self.v.stand, vergleich=self.v,
@@ -378,7 +378,7 @@ class Bau:
         from . import original_gelaende
         b = original_gelaende.kollision_einsetzen(self.a, self.kollision, self.kollision_hinweise, platzierung.VERSATZ)
         self.bericht["schritte"]["geometrie"] = {"physik": {"kollision": b}}
-        self.log("Kollision: %d Quader (%d SCON-Dreiecke) für eigene Modelle in der Fahrphysik" % (b["anzahl"], b["dreiecke"]))
+        self.log("Collision: %d boxes (%d triangles) for own models in the driving physics" % (b["anzahl"], b["dreiecke"]))
 
     def _im_abschnitt(self, liste: List[dict], barriere: bool = False) -> List[dict]:
         """Einträge des Generators mit Lagematrix (Barrierenstücke, Tafeln, Poller), die in einem geänderten Abschnitt stehen, auf der
@@ -468,19 +468,19 @@ class Bau:
             typen = self.zonen_typen()
             if typen:
                 zahl = vb.zonen_uebernehmen(n1, typen)
-                self.log("Zonen aus dem Projekt: %s" % ", ".join("%s %d" % kv for kv in sorted(zahl.items())))
+                self.log("Zones from the project: %s" % ", ".join("%s %d" % kv for kv in sorted(zahl.items())))
             self.verbinder, info_neu = vb, info or {"zonen": list(typen)}
             if v.box_neu:
                 n1 = umbau.boxen_einsetzen(n1, self._boxenteil(umbau.boxen_teil(n0), umbau.boxen_teil(generator["spielformate"])), log=self.log)
         if v.box_neu:
             zahl = umbau.hauptvolumen_begrenzen(n1, n0)
             if zahl:
-                self.log("Streckenvolumen neben der neuen Boxengasse begrenzt: %d Torkanten" % zahl)
+                self.log("Space recognised as track limited beside the new pit lane: %d edges" % zahl)
             spiel_welt.ts_an_boxenlinie_anpassen({"spielformate": n1})       # kein Knoten der Boxenlinie ohne Volumen (Madrid)
         if v.gegenrichtung or v.box_neu and (not self.boxen_bleiben or any(e == "ein" for e, _s in self.box_enden)):
             spaeter = umbau.boxenhinweis_freihalten(n1)
             if spaeter:
-                self.log("Boxenhinweis beginnt %.0f m später, wo die Fahrlinie der Strecke in keinem Boxenvolumen mehr liegt" % spaeter)
+                self.log("Pit notice starts %.0f m later, where the racing line has left the pit area" % spaeter)
         schreiben = lambda n, neue: spiel_welt.logik_schreiben(                                                    # noqa: E731
             self.a, self.zustand, {"spielformate": n, "koordinatensystem": {"achsen": "y_oben_rechtshaendig"}}, neue_ids=neue)
         # neue und weggefallene Nummern der Bremslinien tragen danach die KI-Daten ein
@@ -491,7 +491,7 @@ class Bau:
             self.ki = self._ki_andersherum(dict(generator, spielformate=n1))
         elif info:
             schreiben(n1, True)
-            self.log("KI-Fahrdaten umlegen …")
+            self.log("Transferring the AI driving data …")
             self.ki = original_ki.anpassen(self.a, verbunden=info, n1=n1, bereiche=[x["b"] for x in self.verbinder.stuecke], linie_l=linie.L,
                                            lg=self.lg, brems_neu=info["bremslinien"]["neue_tore"], log=self.log,
                                            neigungen=[(ng["AISplineData"]["gates"][x["gate_id"]]["position"], x["neigung"])
@@ -535,7 +535,7 @@ class Bau:
         self.knoten_hoehe = float(np.nanmedian(kn[:, 1] - h)) if np.isfinite(h).any() else 0.0
         ohne = umbau.auf_boden(lg["spielformate"], boden, self.knoten_hoehe)
         if ohne:
-            self.log("Rennlogik: %d Punkte ohne Boden darunter behalten die Höhe des Generators" % ohne)
+            self.log("Race logic: %d points without ground below keep the height of the generator" % ohne)
         self.bericht["schritte"]["generatorlogik"] = {k: protokoll.get(k) for k in ("bremsvorgaenge", "kurven_begrenzt", "anlauf_verlegt_m")}
         return lg, plaetze
 
@@ -590,7 +590,7 @@ class Bau:
 
     def _ki_andersherum(self, lg: dict) -> dict:
         from . import spiel_ki
-        self.log("KI-Fahrdaten für die andere Richtung rechnen …")
+        self.log("Calculating the AI driving data for the other direction …")
         vorher = self._vp_runde()
         extra = {"vp_abtastung": self.args.ki_vp_abtastung} if getattr(self.args, "ki_vp_abtastung", None) else {}
         b = spiel_ki.ki_daten_anpassen(self.a, lg, vorlage=self.traeger_erp, modus="profil", profil_fahrzeug="f1_25_ki_portimao",
@@ -615,7 +615,7 @@ class Bau:
             for q in n1["TM"]["markup"]:
                 if q["Name"] in namen and q["SplineName"] == h["name"]:
                     q["Start"], q["End"] = (round((float(q[k]) + schub) % 1.0, 6) for k in ("Start", "End"))
-            self.log("Anlauf im Zeitfahren %.0f m weiter, weg von der Kreuzung" % (schub * L))
+            self.log("Rolling start of the time trial moved by %.0f m, away from the crossing" % (schub * L))
 
     def _station(self, p) -> float:
         """Station der Projektstrecke (m ab Ziellinie) an einem Ort der Spielwelt."""
@@ -705,7 +705,7 @@ class Bau:
             weg = np.array([weg["abzweig"]] + [g["position"] for g in weg["tore"]] + [weg["einmuendung"]], float)
             b["staende"] = st.staende_freihalten(a, z, weg, [M[3, :3] for (art, _i), M in matrizen.items() if art == "pitbox"])
             if b["staende"]:
-                self.log("Kommandostände neben die Fahrspur gerückt: %d" % b["staende"])
+                self.log("Pit wall stands moved beside the fast lane: %d" % b["staende"])
         # --- Schilder und Lichter
         if v.gegenrichtung or self.zonen_typen():
             b["zonenschilder"] = st.zonenschilder(a, z, n0, n1, ver, v.gegenrichtung)
@@ -735,9 +735,9 @@ class Bau:
         # Boxenseite und Pole stehen auch in der Spieldatenbank
         s0, s1 = (streckencode.seitenwerte({"spielformate": n}) for n in (n0, n1))
         self.seiten = {k: s1[k] for k in s1 if s0[k] != s1[k]}
-        self.log("Umgestellt: %d Fahrzeugplätze, %d Teile an Start und Ziel, %d Teile der Bemalung%s" % (
+        self.log("Rearranged: %d car slots, %d parts at start and finish, %d painted parts%s" % (
             len(matrizen), b.get("startteile", 0), (b.get("bemalung") or {}).get("inseln", 0),
-            ", Startaufstellung %.0f m zurück hinter die Startbrücke" % b["zurueckgesetzt_m"] if b.get("zurueckgesetzt_m") else ""))
+            ", starting grid %.0f m back behind the start gantry" % b["zurueckgesetzt_m"] if b.get("zurueckgesetzt_m") else ""))
 
     def _aufstellung_aus_projekt(self, plaetze: dict, matrizen: dict, bahn, zusatz: float):
         """Geänderte Startaufstellung (Pole-Seite, Abstände): Plätze des Generators auf dem Boden des Originals."""
@@ -796,10 +796,10 @@ class Bau:
                     self.a, alt, self.neu["linie_alt"], self.neu["linie"], [b for b in self.neu["ersetzer"].liste if b.seite is None],
                     self.v, original_karten._suchordner(self.spielordner), ordner)
                 self.bericht["schritte"]["minimap"] = {"bilder": zahl, "art": "Abschnitt ersetzt"}
-                self.log("Minimap: geändertes Stück in %d Kartenbildern ersetzt" % zahl)
+                self.log("Minimap: changed section replaced in %d map images" % zahl)
                 return
             except (ValueError, OSError) as e:               # KartenFehler ist ein ValueError
-                self.log("Minimap wird neu gezeichnet: %s" % e)
+                self.log("Minimap is drawn again: %s" % e)
             v = np.asarray(platzierung.VERSATZ, float)
             haupt = next(s for s in self.n1["TrackSpace"]["splines"] if s["closed"])
             name = haupt["name"]
@@ -817,7 +817,7 @@ class Bau:
             return
         self.minimap_json = erg["minimap_json"]
         self.bericht["schritte"]["minimap"] = {"bilder": erg["bericht"]["anzahl_bilder"], "art": "neu gezeichnet"}
-        self.log("Minimap mit dem neuen Verlauf gezeichnet (%d Bilder)" % erg["bericht"]["anzahl_bilder"])
+        self.log("Minimap drawn with the new layout (%d images)" % erg["bericht"]["anzahl_bilder"])
 
     def _logik_pruefen(self, n0, n1):
         """Prüfregeln der Rennlogik: Es zählt nur, was das Original nicht selbst schon hat (gleiche Meldung, andere Zahlen: Mit der
@@ -877,7 +877,7 @@ class Bau:
                 geo["asphalt_vorlage"] = asphalt_vorlagen.einsetzen(self.a, asphalt, code=code,
                                                                     farbton=getattr(a, "asphalt_farbton", None) or "neutral")
                 geo["mipmaps"] += list(geo["asphalt_vorlage"].get("mipmaps") or [])
-                self.log("Fahrbahnoberfläche %s eingesetzt" % asphalt)
+                self.log("Road surface %s inserted" % asphalt)
             if skid and skid != "traeger":
                 geo["skid_vorlage"] = asphalt_vorlagen.skid_einsetzen(self.a, skid, code=code)
                 geo["mipmaps"] += list(geo["skid_vorlage"].get("mipmaps") or [])
@@ -904,7 +904,7 @@ class Bau:
             self.bericht["schritte"]["ladebilder"] = ui_bilder.ladebilder_einsetzen(self.a, self.zustand.code, a.ladebilder)
         if a.flagge:
             from . import spiel_flagge
-            self.log("Flagge einsetzen: %s …" % a.flagge)
+            self.log("Inserting the flag: %s …" % a.flagge)
             self.bericht["schritte"]["flagge"] = {"bild": os.path.abspath(a.flagge), "texturen": [
                 t["kennung"] for t in spiel_flagge.flagge_einsetzen(self.a, a.flagge)]}
 
@@ -920,18 +920,18 @@ class Bau:
                 try:
                     katalog = umg.katalog(protokoll=self.log)
                 except umg.UmgebungFehler as e:
-                    self.log("Hinweis: Katalog nicht verfügbar (%s)" % e)
-            self.log("Umgebung: %d Objekte aus %s …" % (len(self.umg_daten["objekte"]), a.umgebung))
+                    self.log("Note: catalogue not available (%s)" % e)
+            self.log("Environment: %d objects from %s …" % (len(self.umg_daten["objekte"]), a.umgebung))
             self.umg_bericht = umg.einsetzen(self.a, self.umg_daten, code=self.zustand.code, versatz=platzierung.VERSATZ,
                                              katalog_daten=katalog, protokoll=self.log,
                                              projekt=getattr(a, "modelle_projekt", None) or os.path.dirname(a.umgebung))
         except umg.UmgebungFehler as e:
-            raise self.fehler("Umgebung: %s" % e)
+            raise self.fehler("Environment: %s" % e)
         b = {k: v for k, v in self.umg_bericht.items() if k not in ("mipmaps", "kategorien_je_id")}
         b.update(datei=a.umgebung, mipmaps=len(self.umg_bericht["mipmaps"]))
         self.bericht["schritte"]["umgebung"] = b
         if self.umg_bericht["gesetzt"]:
-            self.log("Umgebung: %d gesetzt (%s), %d übersprungen" % (b["gesetzt"], ", ".join(
+            self.log("Environment: %d placed (%s), %d skipped" % (b["gesetzt"], ", ".join(
                 "%s %d" % kv for kv in b["je_layer"].items()), len(b["uebersprungen"])))
 
     def welt(self):
@@ -1077,4 +1077,4 @@ def bericht_md(b: dict, pfad: str, log=print):
         z.append("| Renndaten | %s |" % b["renndaten"])
     with open(pfad, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(z) + "\n")
-    log("Bericht: %s" % pfad)
+    log("Report: %s" % pfad)

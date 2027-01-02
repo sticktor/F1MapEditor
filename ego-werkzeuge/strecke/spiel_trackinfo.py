@@ -17,7 +17,7 @@ def _logikpunkte(logik, weltkoordinaten):
     if isinstance(logik, streckenlogik.Strecke):
         return np.vstack([s.punkte for s in logik.splines.values()])
     if not isinstance(logik, dict):
-        raise trackinfo.TrackInfoFehler("Neutrale Generatorlogik oder gelesene Strecke erwartet")
+        raise trackinfo.TrackInfoFehler("Track logic of the generator or a track read from the game is expected")
     sp = logik.get('spielformate', logik)
     p = np.vstack([s['position'] for s in sp['TrackSpace']['splines']])
     platziert = bool(logik.get('platzierung')) if weltkoordinaten is None else weltkoordinaten
@@ -28,7 +28,7 @@ def _physiknetz(archiv, code):
     kandidaten = [r for r in archiv if r.resource_type == 'TRN~'
                   and '/tracks/%s/terrain/' % code in r.identifier]
     if len(kandidaten) != 1:
-        raise trackinfo.TrackInfoFehler("Genau eine Strecken-TRN~ erwartet, gefunden: %d" % len(kandidaten))
+        raise trackinfo.TrackInfoFehler("Exactly one driving surface of the track is expected, found: %d" % len(kandidaten))
     p, t, codes = trn.mesh(trn.open_trn(kandidaten[0].data()).geometry())
     # Mauern tragen keinen Fahrbahnhöhenwert bei; vertikale Flächen würden
     # ohnehin entfallen, horizontale Mauerkappen müssen ebenfalls entfallen.
@@ -60,13 +60,13 @@ def trackinfo_fuer_strecke(archiv, logik, *, code='portimao', netz=None,
     for typ in ('TrackInfoBinary', 'TrackInfoTex'):
         rr = [r for r in archiv if r.resource_type == typ and '/tracks/%s/' % code in r.identifier]
         if len(rr) != 1 or len(rr[0].fragments) != 1:
-            raise trackinfo.TrackInfoFehler("Genau eine einfragmentige %s-Ressource für %s erwartet" % (typ, code))
+            raise trackinfo.TrackInfoFehler("Exactly one %s resource with a single data part is expected for %s" % (typ, code))
         ressourcen[typ] = rr[0]
     alt = trackinfo.TrackInfoBinary.aus_bytes(ressourcen['TrackInfoBinary'].data())
     tex = trackinfo.TrackInfoTex.aus_bytes(ressourcen['TrackInfoTex'].data())
     lp = np.asarray(_logikpunkte(logik, weltkoordinaten), dtype=float)
     if lp.ndim != 2 or lp.shape[1] != 3 or not len(lp) or not np.isfinite(lp).all():
-        raise trackinfo.TrackInfoFehler("Streckenlogik enthält keine endlichen XYZ-Punkte")
+        raise trackinfo.TrackInfoFehler("The track logic contains no valid points")
     if netz is None:
         p, t, quelle = _physiknetz(archiv, code)
     else:
@@ -88,12 +88,12 @@ def trackinfo_fuer_strecke(archiv, logik, *, code='portimao', netz=None,
     binaer_bytes, tex_bytes = neu.to_bytes(), neu_tex.to_bytes()
     # Parser prüfen vor der ersten ERP-Mutation.
     if trackinfo.TrackInfoBinary.aus_bytes(binaer_bytes).to_bytes() != binaer_bytes:
-        raise trackinfo.TrackInfoFehler("Neues Höhenfeld ist nicht bitstabil")
+        raise trackinfo.TrackInfoFehler("The new height field does not read back identically")
     if trackinfo.TrackInfoTex.aus_bytes(tex_bytes).to_bytes() != tex_bytes:
-        raise trackinfo.TrackInfoFehler("Neue Textur ist nicht bitstabil")
+        raise trackinfo.TrackInfoFehler("The new texture does not read back identically")
     abdeckung = neu.abdeckung(lp)
     if abdeckung['abgedeckt'] != len(lp):
-        raise trackinfo.TrackInfoFehler("Neues Höhenfeld deckt die Logik nicht vollständig ab")
+        raise trackinfo.TrackInfoFehler("The new height field does not cover the whole track logic")
     ressourcen['TrackInfoBinary'].set_fragment_data(0, binaer_bytes)
     ressourcen['TrackInfoTex'].set_fragment_data(0, tex_bytes)
     return {'ressourcen': {typ: r.identifier for typ, r in ressourcen.items()},

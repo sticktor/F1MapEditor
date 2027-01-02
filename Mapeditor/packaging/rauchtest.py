@@ -108,13 +108,13 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     probe_zip = work / "attrappe.zip"
     manifest = dict(track_code="sochi", track_name="Prüfung", author_name="Rauchtest", version="1",
-                    erp="fehlt.erp", ui={}, copy_directories=[])
+                    erp="prüfung.erp", ui={}, copy_directories=[])
     with zipfile.ZipFile(probe_zip, "w") as archive:
         archive.writestr("manifest.json", json.dumps(manifest))
     r = subprocess.run([str(EXE), str(ZIEL / "werkzeugkasten" / "paket_tool.py"), "pruefen", "--tief", str(probe_zip)],
                        capture_output=True, env=dict(umgebung(), MAPEDITOR_WERKZEUG_ARBEIT=str(work)), timeout=30)
-    out = r.stdout.decode("utf-8")  # Absichtlich strikt: Regression der Frozen-CP1252-Ausgabe.
-    assert r.returncode == 1 and "Prüfungen" in out and "vollständig" in out, (r.returncode, out, r.stderr)
+    out = r.stdout.decode("utf-8")  # Absichtlich strikt: Regression der Frozen-CP1252-Ausgabe (Umlaut im Dateinamen, die Texte sind englisch)
+    assert r.returncode == 1 and "File prüfung.erp" in out and " checks, " in out, (r.returncode, out, r.stderr)
     assert (work / "werkzeug-pruefung" / "testausgabe" / "pakete" / "_pruefen").is_dir()
     assert not (ZIEL / "werkzeugkasten" / "testausgabe").exists(), "Prüfer schreibt in die Installation"
     print("[7] Echte Paket-CLI mit kleiner Fehlerattrappe: UTF-8 und isolierter Prüfordner ok")
@@ -131,7 +131,7 @@ def main():
     zeile = r.stdout.decode("utf-8", "replace").strip().splitlines()
     ergebnis = json.loads(zeile[-1]) if zeile else {}
     assert r.returncode == 0 and ergebnis.get("ok"), (r.returncode, ergebnis, r.stderr.decode("utf-8", "replace")[-800:])
-    print("[9] 3D-Ansicht in der EXE:", json.dumps({k: ergebnis.get(k) for k in ("netz_s", "farben", "szene")}))
+    print("[9] 3D-Ansicht in der EXE:", json.dumps({k: ergebnis.get(k) for k in ("netz_s", "farben", "szene", "ortswechsel")}))
     print("[10] Assetto-Corsa-Import in der EXE:", ac_import(work))
     print("Rauchtest bestanden")
 

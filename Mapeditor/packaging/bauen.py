@@ -88,7 +88,7 @@ def beschneiden(ziel):
         if p.is_dir() and p.name not in QML_BEHALTEN:
             shutil.rmtree(p)
     for p in (qt / "translations").glob("*.qm"):
-        if p.name not in ("qt_de.qm", "qt_en.qm", "qtbase_de.qm", "qtbase_en.qm"):
+        if p.name not in ("qtbase_de.qm", "qtbase_en.qm", "qtbase_ko.qm"):     # i18n._qt_texte
             p.unlink()
     print(f"Beschnitten: {(vorher - groesse(ziel)) / 1e6:.0f} MB")
 

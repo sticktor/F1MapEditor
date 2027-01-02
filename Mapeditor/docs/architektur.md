@@ -13,6 +13,8 @@ Vertrag: `../../docs/editor_schnittstelle.md` (AP24), insbesondere §8.
 | `input_geometry.py` | Sofortige unglättete Eingabezeichnung, Profile, Segmentgriffe, Konvertierungsabtastung |
 | `adapter.py` | Einzige Werkzeugimporte, Vorschau/Prüfung, CLI-Befehl, ProcessJob und BuildJob |
 | `paths.py` | Gemeinsamer Schreibschutz für Projekt-, Bau-, Paket- und Cacheziele |
+| `wiederherstellung.py` | Sicherung ungespeicherter Arbeit (Projektordner bzw. Programmdaten), Sperre je Sitzung, Angebot nach einem Absturz |
+| `eingaben.py` | Auswahllisten, Zahlenfelder und Regler, die das Mausrad nicht im Vorbeirollen verstellt; Oberflächen nehmen sie statt der Qt-Klassen |
 | `process_group.py` | Windows Job Object für Bauprozess und alle Kindprozesse |
 | `mapview.py` | Karte: Ebenen-Zeichnung, Gesten (Ziehen, Rahmen, Drehen, Verschieben), Dreh- und Verschiebegriff |
 | `views.py` | Höhen-/Neigungsprofil und Querschnitt |

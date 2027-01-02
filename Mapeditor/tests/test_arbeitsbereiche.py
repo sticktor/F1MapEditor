@@ -56,9 +56,10 @@ def test_hauptfenster_wechselt_bereiche(app, tmp_path):
         assert a is not None and a.parent() is w.platz_3d and w.platz_3d.isVisible() and a.isVisible()
         assert not w.results.isVisible() and not w.left_panel.isVisible()
         assert w.karten_split.sizes()[1] > w.karten_split.sizes()[0]
-        w.open_3d_view()                                                        # herauslösen
-        assert a.isWindow() and not w.platz_3d.isVisible()
-        w.set_workspace("3d")                                                   # wieder einbetten
+        w.open_3d_view()                                                        # eigenes Fenster (eine neue Ansicht, nie umgehängt)
+        assert w.ansicht_3d is not a and w.ansicht_3d.isWindow() and not w.platz_3d.isVisible()
+        w.set_workspace("3d")                                                   # wieder an ihren Platz
+        a = w.ansicht_3d
         assert a.parent() is w.platz_3d and not a.isWindow()
         w.set_workspace("bauen")
         assert not w.platz_3d.isVisible() and not a.takt.isActive()             # ausgeblendet: Takt steht

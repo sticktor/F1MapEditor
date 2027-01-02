@@ -5,10 +5,12 @@
 <li><b>Create a track:</b> Project → New, then <i>Points</i> (P) and click into the map – or
     <i>From template …</i> / <i>Generate suggestion …</i>.</li>
 <li><b>Close lap</b> (from four points): the toolbar button lights up while the lap is open. The preview is then calculated
-    automatically.</li>
+    automatically. While you draw, the map shows the length so far; Formula 1 tracks are 3.3 to 7.0 km long.</li>
+<li><b>Next steps:</b> once the lap is closed, a line below the map leads to the assistants for run-off, kerbs, pit lane, DRS and
+    scenery, the 3D view and the build. ✕ hides it, <i>View → Automation → Next steps after closing the lap</i> brings it back.</li>
 <li><b>Fine-tuning:</b> drag points, change values on the right under <i>Properties</i>, check heights in the height profile.</li>
 <li><b>Check</b> (Ctrl+Enter): messages below under <i>Check</i>, a click jumps to the location.</li>
-<li><b>Build</b>: builds the track as an add-on for the Swofty Launcher and installs it there on request; start the game from the launcher, test the track and note the result under <i>Playtest</i>. (The old Track Installer target is deprecated.)</li>
+<li><b>Build</b>: builds the track as an add-on for the Swofty Launcher and installs it there on request; start the game from the launcher, test the track and note the result under <i>Test notes</i>. (The old Track Installer target is deprecated.)</li>
 </ol>
 <h3><a name="workspaces"></a>Workspaces</h3>
 <p>The tabs at the left of the toolbar switch the <b>workspace</b>: <i>Track</i> (map, properties, height and banking profiles),
@@ -24,6 +26,7 @@ workspace (panels and tabs under <i>View</i>, splitter sizes, front tab) is reme
 <tr><td><b>Right-click</b></td><td>Commands for the spot under the mouse: point or segment (properties, corner, smooth, open lap here, delete), line (insert a point), zone, camera, corner, environment object or empty map (whole track, tool); also the Menu key</td></tr>
 <tr><td><b>Home</b> · <b>F</b></td><td>Fit the whole track · show selection</td></tr>
 <tr><td><b>Drag a box</b></td><td>Select several objects (Shift adds, Ctrl toggles, Ctrl+A all)</td></tr>
+<tr><td><b>Drag a point</b></td><td>Moves the point. On game tracks and imports, where the points lie a few metres apart, the line follows within 60 m, so no spike appears; turn the mouse wheel while dragging to change the distance, 0 = only this point</td></tr>
 <tr><td><b>Drag the selection</b></td><td>Move all selected points: drag the square handle with the arrows, the yellow line between selected neighbours or one of the points; arrow keys 0.1 m, Shift+arrow 1 m</td></tr>
 <tr><td><b>Round handle</b></td><td>Rotate the selection (Shift: 15° steps, R / Shift+R: ±1°)</td></tr>
 <tr><td><b>Double-click on the line</b></td><td>Insert a point</td></tr>
@@ -46,22 +49,22 @@ properties, lower area, banking field, toolbar, header and status bar), individu
 autosave, open last project, start screen). Everything at a glance: <b>Customise view …</b> (Ctrl+Shift+A);
 <i>Show everything</i> restores everything. The settings are remembered. <b>Ctrl+M</b> or double-clicking a tab
 maximises the lower area.
-<b>View → Sprache / Language</b> switches between German and English immediately, without a restart (project,
-undo history, preview and map view stay). Without a saved choice the editor starts in English.</p>
+<b>View → Sprache / Language</b> switches between English, German and Korean immediately, without a restart (project,
+undo history, preview and map view stay). On its very first start the editor uses the language of Windows if it has a
+translation, otherwise English.</p>
 <h3><a name="colours"></a>Map colours</h3>
 <p><span style="color:#67D9F5">■</span> Input (your points, immediately) ·
 <span style="color:#4E8B5A">■</span> computed road with edge strips (pale = outdated, being recalculated) ·
 <span style="color:#D6A94A">■</span> play area ±1024 m (the track must lie inside it) ·
 <span style="color:#B48CF0">■</span> Straight Mode · <span style="color:#5BD08A">■</span> DRS</p>
-<p><i>Note:</i> the toolkit writes its messages (check details, build log) in English; the editor translates them
-into the interface language where a translation exists.</p>
 <h3><a name="undo"></a>Undo and save</h3>
 <p>Every completed change is one step: Ctrl+Z / Ctrl+Y. Save Ctrl+S, New Ctrl+N, Open Ctrl+O.</p>
 <h3><a name="find"></a>Find and recover</h3>
 <p><b>Go to</b> (field above the list): metres from the finish (e.g. 1250), corner (T4) or object (#12). The list
 shows station and corner for each point. <i>Project → Recently opened</i> and the start screen offer the last projects.
-The editor saves unsaved changes every minute to <i>.mapeditor_wiederherstellung.json</i> in the project folder;
-after a crash it offers them when opening (restoring can be undone).</p>
+The editor backs up unsaved changes every minute, also a track you have never saved. After a crash or power failure it asks about them at the next
+start, otherwise when you open the project (restoring can be undone). The backup is in the project folder
+(<i>.mapeditor_wiederherstellung.json</i>) or, without a project folder, with the program data.</p>
 <h2><a name="kap_form"></a>Shaping the track</h2>
 <h3><a name="lines"></a>Straight lines and corners</h3>
 <p>Control points are joined by a smooth curve, which bulges a little on long straights and swings out at sharp corners.
@@ -139,7 +142,8 @@ end from the first overlap on. <b>Reverse order of selection</b> turns a piece r
 <p>The track may cross itself. Where the centre line crosses, the higher part becomes a bridge: a concrete deck, the barriers on the bridge 2 m beside the road (narrowing gradually before it), and below it abutments and retaining walls in the barrier line, with embankments to the ground. Give the upper part enough height: road surface above road surface at least deck plus clear height, 5.5 m by default (Suzuka: 6.2 m; values under <b>Properties → Bridges</b>: deck thickness, clearance, barrier distance on the bridge, taper before it and abutment slope; under <b>Bridges (each)</b> every bridge (B1 …) gets its own values, the general value is shown in italics). The check reports a crossing that is too low (BR-01), at a shallow angle (BR-02), in the pit lane or starting grid (BR-03), or with more than two levels (BR-04). For a crossing that is too low, <b>Raise the upper part</b> in the check list lifts the control points of the upper part with gentle ramps (at most 5 %); the map draws the bridge deck over the lower road.</p>
 <h3><a name="scale"></a>Scale track</h3>
 <p><b>Edit → Scale track …</b> (also a button under <i>Properties → Road (whole track)</i>) makes the whole track larger or smaller by a <b>factor</b>, or brings it to a <b>length</b> in
-metres (starting value: length of the current preview). It scales around the track's centre: points or segment lengths and
+metres. What is possible is shown next to the fields. If your lap is outside the Formula 1 lengths (3.3 to 7.0 km), the dialog suggests a length that
+fits. It scales around the track's centre: points or segment lengths and
 radii, cross-section sections, finish line, DRS and Straight Mode zones, pit entry and exit, and the position of environment
 objects and hills. Heights in metres, widths and the size of objects stay, so a longer track becomes flatter. One step,
 Ctrl+Z undoes it.</p>
@@ -168,7 +172,7 @@ place on the map and the other way round.</p>
 <p>Every control point or segment end is a handle on the height line. <b>Drag horizontally</b> to select the range
 A→B, <b>drag vertically</b> to change the height (0.1 m grid, one undo step; selected points move together).
 Buttons above the profile: <b>Smooth transition A→B</b> (S-curve without a kink at the ends), ramp, same height,
-smooth. <b>↑/↓</b> 0.1 m, with Shift 1 m. <b>Right-click</b>: even gradient (ramp between the first and last
+smooth (evens out bumps over about 40 m; click again for more). <b>↑/↓</b> 0.1 m, with Shift 1 m. <b>Right-click</b>: even gradient (ramp between the first and last
 selected point), same height, smooth, enter height. Between the points the gradient is shown in % (red above 8 %).
 The <b>mouse wheel</b> zooms horizontally, the middle mouse button pans, a double-click shows the whole lap.
 The selection is linked with the map and the list.</p>
@@ -188,14 +192,22 @@ Every change is one undo step.</p>
 <p>With nothing selected the right column shows an <b>overview</b> of all settings in groups (look, track, trackside,
 race, racing line), each with one sentence; a green dot ● marks settings with your own values (also in the drop-down
 list above). Click a title to open it, <i>← Overview</i> leads back; selecting something in the map shows its
-properties as before. The <i>Starting grid</i> count follows the grid of the build (Build → Grid: 24 cars, or 26);
+properties as before. The <i>Starting grid</i> count follows the build (Build → Field size: 24 cars, or 26);
 a smaller own count is explained there. Words: <i>auto</i> = the editor decides, <i>—</i> = not changed, <i>none</i>
 = nothing is built.</p>
+<p><b>Advanced settings</b> (box below the drop-down list, also under <i>View → Areas</i>) shows all categories. Without the tick the list only holds
+those most tracks need: look, road, sections, start / finish, kerb, gravel, barrier, pit lane and your own DRS zones. The others, such as
+centreline, sectors, cameras or racing line, stay out of the way until you need them: they appear when the project has own values there, when a
+check message or a click on the map leads to them, and bridges as soon as the track crosses itself. <i>Show … more</i> opens all of them. If this
+help or a message names a category you can't find, tick the box. Nothing changes in the track itself.</p>
 <p>Large categories (pit lane, centreline, kerb, racing line) show their basic settings first; <i>▸ Fine tuning</i>
 below the table opens the rest (AI lines, boundary lines, garage sizes …) and says how many of them have your own
 values. The shape of the pit lane is set in the diagram below its table, the finish line with <i>Finish line at the
 station cursor</i> (click the track first), the clothoid transition of a segment with <i>auto / on / off</i> and an
 optional length.</p>
+<p><b>Sections: width / banking</b> change part of the lap, for example a wider start straight. <i>From</i> and <i>To</i> count in metres from the finish
+line like everywhere else in the editor; a section may run across the finish line, for example from 5,000 to 300. A new one starts at the station cursor.</p>
+<p>The mouse wheel keeps scrolling the column. It never changes a drop-down list, and a number field or slider only after you have clicked it.</p>
 <p>Double-click a value, change it, Enter. <i>Italic</i> = default value (not saved). Clearing the field restores
 the default. Yes/no and choice fields open a drop-down list. Both comma and point are accepted as decimal separator.
 For a point or segment the <i>total width</i> is shown (italic: the width there according to the preview, taken
@@ -268,9 +280,10 @@ when a sausage kerb is within 2 m of the racing line, for example right at the r
 <p><i>Properties → <b>Look and identity</b></i> (shown first in the <i>Environment</i> workspace) holds what the track looks like and is called in the game: the track name in the menus, the flag, the track surface and tyre marks of a game track, and the ground and surroundings maps. Every build uses these values, Ctrl+Z undoes a change; the build dialog only shows a summary with a <i>change …</i> link. Another track surface works on every base package; Bahrain, Imola, Madrid, Melbourne and Suzuka always keep their own tyre marks.</p>
 <p>Also here: <b>Grandstand crowd</b> fills grandstands of the game tracks (placed from the environment catalogue) with the seats of their original track, <b>Crowd clothing colours</b> takes the colours of a game track (Swofty builds), <b>Wall advertising</b> repeats the sponsors of Silverstone, Baku or Monaco on walls, guardrails and catch fences (needs Silverstone in your game folder), and <b>Loading images</b> replaces the six loading and preview pictures with your own. Thanks to fb41974-lang for these options (PR #11).</p>
 <h3><a name="env"></a>Environment (trees, buildings, tents …)</h3>
-<p>Tab <i>Environment</i>: on the left the catalogue of the game models (search, category, size; your own models on top), on the right the tabs <i>Model</i> (preview and details), <i>Plant area</i> and <i>Row along the track</i> – the tool picks the matching tab, and the right column shows the fields of a selection only when something is selected. Choose a model and click the
-map to <b>place</b> it (tool <b>U</b>); clicking an object selects it, dragging moves it, a frame selects several, Del
-deletes, double-click selects the whole group. Tool <b>B</b> <b>plants an area</b>: drag a rectangle or paint with the
+<p>Tab <i>Environment</i>: on the left the catalogue of the game models (search, category, size; your own models on top). The names come from the game files, but the search also knows common words in English, German and Korean such as <i>grandstand</i>, <i>tree</i>, <i>sign</i> or <i>small</i>; <i>Grandstands</i> is a category of its own. On the right are the tabs <i>Model</i> (preview and details), <i>Plant area</i> and <i>Row along the track</i> – the tool picks the matching tab, and the right column shows the fields of a selection only when something is selected. Choose a model and click the
+map to <b>place</b> it (tool <b>U</b>). It replaces what stands under it: plants, and models it covers by at least half. The map marks
+them red before you click. Tick <i>Allow overlapping models</i> (sub-tab <i>Model</i>) to keep everything. <b>Esc</b> drops the chosen model; then a
+click selects an object, dragging moves it, a frame selects several, Del deletes, double-click selects the whole group. Tool <b>B</b> <b>plants an area</b>: drag a rectangle or paint with the
 brush, with density (objects per hectare), model mix (choose several models), random rotation, scale range, minimum
 distance to the track (default 15 m behind the wall), spacing between objects and a seed (same value = same scatter).
 Every scatter is a <i>group</i> and one undo step. The objects appear at catalogue size (colour per
@@ -286,12 +299,13 @@ deletes. Shapes with a red outline are misplaced or are cut off at the edge of t
 <p><b>Objects of the game tracks:</b> the source list next to the category shows the shared game objects or the objects of one game track, e.g. the high-rise buildings of Baku, the cathedral of Singapore or the signs of Las Vegas (about 2,000 in total). Buildings come with their windows and signs, which the 3D view and the build place automatically. They are copied from your own F1 25 into the track when you build (read only); many large buildings make the track add-on bigger (the build log names the textures copied).</p>
 <p><b>Own 3D models:</b> <i>Import model …</i> in the catalogue adds a model from Blender (export as glTF Binary <code>.glb</code>, "+Y Up", 1 unit = 1 m, front towards −Y, origin on the ground; also <code>.gltf</code> or <code>.obj</code>). The file is copied to the subfolder <code>modelle</code> of the project; the project must be saved in a folder. The model appears under <i>Own models</i> with a preview and notes (size, triangles, textures) and is placed, turned and grounded like any other model. Objects named <code>…_LOD1</code>, <code>…_LOD2</code> in the file become simpler versions for distance. Supported: base colour, colour texture, normal map, metal/roughness, transparency (<i>Alpha Blend</i>) and cut-outs (<i>Alpha Clip</i>), double-sided faces. Tick <i>Collision</i> in the details of an own model for an invisible box around its footprint that cars bounce off (off by default, the AI does not know it, check UM-11 warns on the road). <i>Remove own model</i> deletes it from the project. The checks MO-01 … MO-07 report problems. A step-by-step guide for Blender (units, front, export settings, materials, LODs, limits) is the file <code>docs\own_models_blender.md</code> in the Mapeditor folder (German short version: <code>own_models_blender.de.md</code>).</p>
 <h3><a name="assistants"></a>Assistants</h3>
-<p><b>Assist</b> in the toolbar (Ctrl+Shift+G) or <i>Properties → Assistants</i> opens the assistants of the workspace: in <i>Track</i> <b>Run-off and barriers by speed</b>, <b>Kerbs by racing line</b>, <b>Place the pit lane</b> and <b>DRS and overtaking spots</b>, in <i>Environment</i> <b>Dress the track</b>, <b>Grandstands at the best spots</b>, <b>Fit terrain to track</b> and <b>Tree belt along the track</b>. Each one works the same way: choose the settings, <b>Preview</b> draws the suggestion into the map (layer <i>Assistant preview</i>) and lists it with ticks, <b>Apply</b> writes the ticked entries as one undo step, <b>Discard</b> forgets them. The assistants use the racing line; if it is not up to date they wait for it.</p>
+<p><b>Assistants</b> in the toolbar (Ctrl+Shift+G) or <i>Properties → Assistants</i> opens the assistants of the workspace: in <i>Track</i> <b>Run-off and barriers by speed</b>, <b>Kerbs by racing line</b>, <b>Place the pit lane</b> and <b>DRS and overtaking spots</b>, in <i>Environment</i> <b>Dress the track</b>, <b>Grandstands at the best spots</b>, <b>Fit terrain to track</b> and <b>Tree belt along the track</b>. Each one works the same way: choose the settings, <b>Preview</b> draws the suggestion into the map (layer <i>Assistant preview</i>) and lists it with ticks, <b>Apply</b> writes the ticked entries as one undo step, <b>Discard</b> forgets them. The assistants use the racing line; if it is not up to date they wait for it.</p>
 <p>What an assistant writes is normal project data: side sections in the cross-section, DRS zones, the pit lane, environment objects (group <i>Assistant: …</i>) or the height map. You can change everything by hand afterwards. Running an assistant again replaces only the entries it wrote and you did not change; changed entries stay. Corners that already have run-off or kerb values are listed too: values of an imported game track are ticked from the start, your own only when you tick them (or <i>Also replace existing values</i>). The old values stay underneath and return when you remove the assistant's entries. The pit side stays as it is. <i>Place the pit lane</i> lists only places that pass the checks; if there is none, the best ones appear with their conflicts. When the finish line moves – by the assistant or under Start / finish – your DRS and Straight Mode zones, corner settings and sector limits stay where they are; pit lane and starting grid move with it. When the track changes after applying, the card says <i>outdated</i>; <i>Remove what this assistant wrote</i> deletes its unchanged entries.</p>
 <p><i>Dress the track</i> estimates the number of objects and the package size (models of game tracks add roughly 8 MB each); <i>Also set look</i> sets wall advertising, grandstand crowd and the desert landscape under Look and identity. <i>Fit terrain to track</i> needs a height map (imported terrain or terrain brush).</p>
 <h2><a name="kap_view3d"></a>3D view</h2>
 <h3><a name="3d"></a>3D view</h3>
-<p>The 3D view shows the track as it will be built: workspace <i>3D</i> (Ctrl+3) puts it next to the map, <i>View → 3D view in its own window …</i> (Ctrl+Shift+3) opens it separately.</p>
+<p>The 3D view shows the track as it will be built: workspace <i>3D</i> (Ctrl+3) puts it next to the map, <i>View → 3D view in its own window …</i> (Ctrl+Shift+3) opens it separately. When it changes place, the editor builds the view anew there; this takes a few seconds, the camera, the station and the layers stay.</p>
+<p>If you keep the original of an F1 25 track, it appears here in plain colours without textures. In the game it has all its surfaces and models; only your changed sections are shown with real surfaces.</p>
 <p>A hint line at the bottom of the 3D view shows the controls of the current camera; <i>View → Map layers → Hint labels</i> switches it off together with the hints of the map.</p>
 <p><b>3D camera</b> (<i>Editor</i>): left drag orbits around the point under the mouse, middle or Shift+left drag pans,
 the wheel zooms towards the mouse, a double-click flies there. Hold the right mouse button to look around and fly with
@@ -310,7 +324,8 @@ and, where the fix is clear, a button such as <i>Centre track in the play area</
 <i>Put on a foundation</i> or the matching properties (Ctrl+Z takes every button back). The list is sorted by error,
 warning, hint, and by station within each level; the search also finds the full text, the rule number and the build
 ID. Above the list: how many errors, warnings and hints there are and how many rules only the build checks (not a
-defect – choose <i>Not checked</i> in the filter to see them). The tab and the status bar count the same way.</p>
+defect – click that line to see them). If the filter or the search hides messages, the line says how many; one click shows
+all again, and so does a click on the count in the status bar. The tab and the status bar count the same way.</p>
 <p>On the map, <b>✖ ▲ ⓘ</b> markers show where the check found something (several at one place show their number); a click selects the message here. <i>View → Map layers → Check messages</i> switches them off.</p>
 <h2><a name="kap_buildchap"></a>Building</h2>
 <h3><a name="build"></a>Build and transfer to the game</h3>
@@ -320,7 +335,7 @@ code is already installed in the game and whether the database is activated. Sev
 need different codes.
 <b>Transfer to game …</b> writes the last built package to F1 25 via quick swap: first the plan, then
 your confirmation (every time), with a backup of the affected game files under <i>injektion_sicherung</i>
-next to the working folder beforehand; afterwards the playtest entry opens. The EGO editor does not need to run: if
+next to the working folder beforehand; afterwards the test notes open. The EGO editor does not need to run: if
 the mod is deactivated there, the transfer restores the remembered database activation itself. Only the first
 installation of a track code and its first activation (“Activate mod”) go once through the Track Installer or EGO
 editor. <i>Tools → Clean up old builds …</i> deletes old builds and packages
@@ -337,16 +352,16 @@ name in the game's menus as well, and no installer slots. Drop the ZIP on the la
 from the launcher, offline and without EA AntiCheat. Quick swap isn't needed for this and isn't available.</p>
 <p><b>Swofty Launcher</b> loads your tracks into F1 25 without changing the game files. If it is not installed yet, get it from <i>f1.swofty.net</i>; the editor offers the link whenever it cannot find <i>swofty.exe</i>.</p>
 <p><b>Install and start</b> (the main button after the build) and <b>Install in launcher</b> (under <i>More</i>) do this for you; the first time, the editor asks for <i>swofty.exe</i>. After the game ends, the dialog shows the session summary with crash data and saves it in the work folder. <b>Read last session</b> (under <i>More</i>) does the same for a start from the launcher.
-<b>Grid 26 cars</b> adds the places to the world; the cars themselves come from an addon such as Custom Grid Size.</p>
+<b>Field size 26 cars</b> adds the places to the world; the cars themselves come from an addon such as Custom Grid Size.</p>
 <h3><a name="monaco"></a>Monaco as the base package</h3>
-<p>Your track is built into the world of a base package: it replaces the inside of a free area of 2 × 2 km, and the surroundings of the base package stay around it. Monaco has no such area – the town climbs the slope right up to the barriers, and another track there would leave houses, façades and trees floating in the air. The list therefore shows Monaco only when your project <b>is</b> Monaco.</p>
+<p>Your track is built into the world of a base package: it replaces the inside of a free area of 2 × 2 km, and the surroundings of the base package stay around it. Monaco has no such area – the town climbs the slope right up to the barriers, and another track there would leave houses, façades and trees floating in the air. Monaco can therefore only be chosen in the list when your project <b>is</b> Monaco.</p>
 <p><b>Changing Monaco itself:</b> <i>Project → New from template … → Game track from F1 25 → Monaco</i>. The base package is then Monaco too, and the original is always kept: move corners, change kerbs, barriers, run-off, zones or the pit lane, move the start/finish line or reverse the driving direction, and only that is rebuilt. If a new section touches another part of the track, the original can't be kept; the build window then says so and asks for another base package.</p>
 <p><b>Only the layout:</b> choose another base package in the same dialog. Centre line, heights, pit lane, zones and starting grid are then built into that world. Silverstone suits it best: tested in the game, the layout looks clean in its flat world. Worlds with a sea or a town at a different height (Baku, Singapore) put water over the harbour section or leave parts of their own track floating.</p>
 <h2><a name="kap_care"></a>Settings and maintenance</h2>
-<h3><a name="care"></a>Settings, playtests and cleaning up</h3>
+<h3><a name="care"></a>Settings, test notes and cleaning up</h3>
 <p><b>Tools → Settings …</b> (Ctrl+,) collects what you set up once for all projects: language, the daily update check, the F1 25 game folder, the Swofty Launcher (swofty.exe) and the base package. Each line shows the current state; <i>Change …</i> or <i>Set up …</i> starts the same steps as before. Settings of the open project – game world offset, toolkit – and opening a generator output or a project folder are under <i>Tools → Advanced</i>.</p>
-<p><b>Tools → Playtest log …</b> lists every build of the project. After driving a build, choose the <i>Result in the game</i> (open, ok, Crash, Problem) and note what you saw; the log stays with the project and shows later which change caused a problem.</p>
-<p><b>Tools → Clean up old builds …</b> lists the builds and packages in the working and package folders with project, date, size, build status and playtest. Only older builds of the open project are preselected; the newest build, builds with playtest “ok”, the package last transferred to the game, builds of other projects and base packages stay unless you tick them. Deleting asks once more and cannot be undone.</p>
+<p><b>Tools → Test notes …</b> (also <i>Test notes</i> in the toolbar) lists every build of the project; it does not start the game. After driving a build, choose the <i>Result in the game</i> (open, ok, Crash, Problem) and note what you saw; the notes stay with the project and show later which change caused a problem.</p>
+<p><b>Tools → Clean up old builds …</b> lists the builds and packages in the working and package folders with project, date, size, build status and test result. Only older builds of the open project are preselected; the newest build, builds with the result “ok”, the package last transferred to the game, builds of other projects and base packages stay unless you tick them. Deleting asks once more and cannot be undone.</p>
 <h3><a name="updates"></a>Updates</h3>
 <p>At most once a day the editor asks GitHub whether a new version exists (switch off under <i>View → Automation</i>;
 no personal data is sent). If there is one, a window shows its release notes: <b>Download and install</b> fetches it,

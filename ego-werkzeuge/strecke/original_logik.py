@@ -277,9 +277,10 @@ class Verbinder:
             "bremslinien": brems, "ts_volumen": ts,
             "stuecke": [{"alt": [round(x["fa"], 5), round(x["fe"], 5)], "neu": [round(x["ga"], 5), round(x["ge"], 5)]}
                         for x in self.stuecke]}
-        self.log("Rennlogik verbunden: Runde %.0f → %.0f m, %d von %d Toren neu, Kurven −%d +%d, Bremslinien −%d +%d%s" % (
+        self.log("Race logic joined: lap %.0f → %.0f m, %d of %d waypoints new, corners −%d +%d, braking lines −%d "
+                 "+%d%s" % (
             self.r0.L, self.r1.L, info["tore_neu"], n, len(kurven["entfernt"]), len(kurven["neu"]), brems["entfernt"], brems["neu"],
-            " (neue Nummern %s)" % ", ".join(map(str, brems["neue_ids"])) if brems["neue_ids"] else ""))
+            " (new numbers %s)" % ", ".join(map(str, brems["neue_ids"])) if brems["neue_ids"] else ""))
         return n1, info
 
     def _kurven(self, ai0, neu_nr, f0, n):

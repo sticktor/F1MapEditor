@@ -24,6 +24,8 @@ class ProfileView(QWidget):
     hover_changed = Signal(object)              # Station unter der Maus oder None (Markierung auf der Karte)
 
     GRIFF_PX = 8
+    #: kleinste Spanne der senkrechten Skala bei ganzer Runde (Höhe in m, Querneigung in °)
+    MIN_SPANNE = {"height": 12.0, "bank": 6.0}
 
     def __init__(self, kind="height"):
         super().__init__()
@@ -69,8 +71,11 @@ class ProfileView(QWidget):
         inside_raw = [v for s, v in zip(data["s"], raw_values) if s0 <= s <= s1] or list(raw_values)
         ys = inside + inside_raw + [n["y"] for n in nodes if s0 <= n["s"] <= s1]
         lo, hi = min(ys), max(ys)
-        if hi - lo < 1:
-            hi, lo = hi + 0.5, lo - 0.5
+        # Mindesthöhe der Skala: Sie passte sich immer ganz an, eine Welle von 0,5 m sah aus wie ein Berg, und ein großer Zug
+        # änderte nur ein paar Dezimeter (Erstnutzer-Test, Befund 21). Beim Hineinzoomen wird sie feiner
+        minimum = max(1.0, self.MIN_SPANNE[self.kind] * math.sqrt((s1 - s0) / max(length, 1e-9)))
+        if hi - lo < minimum:
+            hi, lo = (hi + lo + minimum) / 2, (hi + lo - minimum) / 2
         pad = (hi - lo) * (0.08 if nodes else 0)
         plot = QRectF(65, 30, max(1, self.width() - 90), max(1, self.height() - 60))   # eine Kopfzeile (E12)
         return plot, lo - pad, hi + pad, length, s0, s1
@@ -153,10 +158,10 @@ class ProfileView(QWidget):
         # Titel links, Cursorwert rechts in derselben Zeile; der Titel wird bei Platzmangel gekürzt
         i = min(range(len(data["s"])), key=lambda i: abs(data["s"][i] - self.station))
         if bank:
-            cursor = dezimal(tr("Cursor {station:.1f} m · {wert:.2f}°", station=self.station, wert=values[i]))
+            cursor = tr("Cursor {station:.1f} m · {wert:.2f}°", station=float(self.station), wert=float(values[i]))
         else:
-            cursor = dezimal(tr("Cursor {station:.1f} m · {wert:.2f} {unit} · gradient {gradient:+.1f} %",
-                                station=self.station, wert=values[i], unit="m", gradient=data['gradient'][i]))
+            cursor = tr("Cursor {station:.1f} m · {wert:.2f} {unit} · gradient {gradient:+.1f} %",
+                        station=float(self.station), wert=float(values[i]), unit="m", gradient=float(data['gradient'][i]))
         metrics = painter.fontMetrics()
         room = plot.right() - 16 - metrics.horizontalAdvance(cursor) - 16
         painter.drawText(16, 19, metrics.elidedText(title, Qt.ElideRight, max(0, int(room))))
@@ -164,15 +169,15 @@ class ProfileView(QWidget):
         painter.drawText(8, int(plot.top() + 5), dezimal(f"{hi:.1f}"))
         painter.drawText(8, int(plot.bottom()), dezimal(f"{lo:.1f}"))
         is_input = data.get("input", False)
-        origin = tr("input origin") if is_input else tr("finish")
+        origin = tr("first point") if is_input else tr("finish")
         if self.view:
-            painter.drawText(int(plot.left()), self.height() - 10, f"{s0:.0f} m")
+            painter.drawText(int(plot.left()), self.height() - 10, zahl(s0, 0, "m"))
             painter.drawText(int(plot.right() - 330), self.height() - 10,
-                             tr("{s1:.0f} m · station from {origin} · zoom (double-click: whole lap)", s1=s1, origin=origin))
+                             tr("{s1} · station from {origin} · zoom (double-click: whole lap)", s1=zahl(s1, 0, "m"), origin=origin))
         else:
             painter.drawText(int(plot.left()), self.height() - 10, "0 · " + origin)
             painter.drawText(int(plot.right() - (255 if is_input else 190)), self.height() - 10,
-                             tr("{length:.0f} m · station from ", length=data['length']) + origin)
+                             tr("{length} · station from ", length=zahl(data['length'], 0, "m")) + origin)
         painter.save()
         painter.setClipRect(QRectF(plot.left() - 8, 0, plot.width() + 16, self.height()))
         closed = data.get("closed", True)
@@ -278,7 +283,7 @@ class ProfileView(QWidget):
                 label = trn(len(moving), "{dy:+.1f} m · {n} point", "{dy:+.1f} m · {n} points", dy=dy)
             else:
                 label = trn(len(moving), "{dy:+.1f}° · {n} point", "{dy:+.1f}° · {n} points", dy=dy)
-            painter.drawText(QPointF(p.x() + 10, p.y() - 10), dezimal(label))
+            painter.drawText(QPointF(p.x() + 10, p.y() - 10), label)
 
     def _paint_band(self, painter, accent):
         if self._band:
@@ -414,7 +419,7 @@ class ProfileView(QWidget):
                 return
             # Bereich A→B: alle Punkte zwischen den beiden Stationen, unabhängig von der Höhe
             x0, x1 = sorted((a.x(), b.x()))
-            inside = {n["index"] for n in self.nodes() if x0 <= self._xy(n["s"], n["y"]).x() <= x1}
+            inside = {n["index"] for n in self.nodes() if x0 - 1 <= self._xy(n["s"], n["y"]).x() <= x1 + 1}      # Rundung der Maus
             if self._band_mods & (Qt.ControlModifier | Qt.ShiftModifier):
                 inside |= self.selected
             self._select(inside, min(inside, default=-1))
@@ -700,7 +705,7 @@ class SpeedView(QWidget):
         painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
         v_here = self.speed_at(self.station)
         if v_here is not None:
-            label = dezimal(tr("{station:.0f} m · {v_here:.0f} km/h", station=self.station % length, v_here=v_here))
+            label = tr("{station:.0f} m · {v_here:.0f} km/h", station=self.station % length, v_here=v_here)
             painter.drawText(QRectF(min(x + 6, plot.right() - 150), plot.top() + 2, 150, 16), Qt.AlignLeft, label)
 
     def speed_at(self, s):

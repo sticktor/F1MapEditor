@@ -18,9 +18,14 @@ QCoreApplication.setApplicationName("MapeditorTest")
 QSettings.setDefaultFormat(QSettings.IniFormat)
 QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tempfile.mkdtemp(prefix="mapeditor_einstellungen_"))
 
+from mapeditor import wiederherstellung
 from mapeditor.adapter import calculate_preview
 from mapeditor.project import Project
 from mapeditor.i18n import setze_sprache
+
+# Sicherungen ungespeicherter Arbeit (samt Sperrdateien) ebenfalls nie bei den echten Programmdaten
+_SICHERUNGEN = Path(tempfile.mkdtemp(prefix="mapeditor_sicherungen_"))
+wiederherstellung.ordner = lambda: _SICHERUNGEN
 
 #: Die Oberfläche startet seit 4.11.2026 auf Englisch (English First). Die Nutzerreisen prüfen die deutsche Oberfläche,
 #: also auch den Übersetzungsweg; Tests der Standardsprache setzen sie selbst (test_sprache.py).
